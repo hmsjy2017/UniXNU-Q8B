@@ -3,17 +3,17 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. The v0.4 Q8B screen showed the three XNU cold-entry markers."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.5 reached the marker before arm_vm_init."
 
 [[area]]
 id = "configuration"
 status = "implemented"
-paths = ["board.toml", "configs/**", "feeds.toml", "soc/sc8280xp/soc.toml", "scripts/checkout.sh", "scripts/check.sh", "patches/xnu/**"]
+paths = ["board.toml", "configs/**", "feeds.toml", "soc/sc8280xp/soc.toml", "scripts/checkout.sh", "scripts/check.sh", "scripts/check-xnu.py", "patches/xnu/**", "SHA256SUMS"]
 components = []
 inputs = ["UniXNU 32f40716dffe7b051b6412dc8330e80bb00a63ca"]
 configuration = ["Local SC8280XP feed, arm64e, 16 KiB CPU pages, arch/soc/os/device patch order"]
 procedure = ["scripts/check.sh"]
-findings = ["The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected."]
+findings = ["The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected. All 182 patches apply to the pinned XNU sources."]
 completion = ["Resolve board and compile selected archives."]
 limits = ["Archive build untested."]
 next_action = ["Check kernel build with Apple toolchain."]
@@ -29,8 +29,8 @@ configuration = ["UEFI removable path with a payload driver, no firmware replace
 procedure = ["scripts/build-efi.sh and scripts/smoke.sh"]
 findings = ["Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
 completion = ["Obtain a report on Q8B."]
-limits = ["Physical v0.4 reached start_first_cpu. Later XNU milestones pending."]
-next_action = ["Check the v0.5 rebase, static_if and pre-VM markers."]
+limits = ["Physical v0.5 reached the pre-VM marker. No post-VM confirmation yet."]
+next_action = ["Check for the green post-VM console marker and record the latest stage."]
 evidence = [{kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
 
 [[area]]
@@ -78,15 +78,15 @@ evidence = []
 [[area]]
 id = "display"
 status = "implemented"
-paths = ["Q8bPkg/Q8bProbe.c"]
+paths = ["Q8bPkg/Q8bProbe.c", "patches/xnu/q8b-screen.patch", "tests/screen.py"]
 components = []
 inputs = ["UEFI GOP mode and framebuffer aperture."]
 configuration = ["Report format, width, height, stride and capacity."]
 procedure = ["Compare with DarwinBoot BootVideo.h."]
-findings = ["Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive)."]
+findings = ["Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive). The isolated v0.6 display test matched all pixels after remapping in QEMU."]
 completion = ["Retain framebuffer through handoff."]
 limits = ["No native modesetting."]
-next_action = ["Record the amber v0.5 markers after the cyan entry markers."]
+next_action = ["Capture the v0.6 console and first panic on Q8B."]
 evidence = [{kind = "source", reference = "Q8bPkg/Q8bProbe.c", result = "Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive)."}]
 
 [[area]]
@@ -162,15 +162,15 @@ evidence = []
 [[area]]
 id = "packaging"
 status = "implemented"
-paths = ["scripts/stage.py", "tests/test_stage.py", "scripts/ci_usb.py", "tests/test_ci.py", ".github/workflows/q8b.yml"]
+paths = ["scripts/stage.py", "tests/test_stage.py", "scripts/ci_usb.py", "tests/test_ci.py", "ci/native.toml", "ci/USB.txt", ".github/workflows/q8b.yml"]
 components = ["XnuPrelink"]
 inputs = ["UniXNU XNU 12377.121.6, macOS 27.3 26C5035r."]
 configuration = ["Separate development directory for arm64e MH_EXECUTE and matching ADT."]
 procedure = ["Run Q8B XNU in kernel mode. Use stage.py only for separate manual builds."]
-findings = ["A synthetic input tests packaging and manual confirmation."]
+findings = ["The v0.6 menu, EFI hashes and CPU0 ADT pass staging checks. Native boot requires manual confirmation."]
 completion = ["Start real XNU and report the first kernel checkpoint."]
 limits = ["No Apple system files included."]
-next_action = ["Verify a fresh ld-classic build and capture post-rebase progress on Q8B."]
+next_action = ["Build v0.6 and check the Image4 and AMFI diagnostics on Q8B."]
 evidence = [{kind = "source", reference = "scripts/stage.py", result = "A synthetic input tests packaging and manual confirmation."}]
 
 [[area]]
@@ -183,6 +183,6 @@ configuration = ["Serial output and FAT report."]
 procedure = ["Run tests/boot_v02.py out/v03/usb and the separate QEMU virt IRQ test."]
 findings = ["EL1 handoff verified using a freestanding receiver."]
 completion = ["Match serial and USB observations on hardware."]
-limits = ["Only the portable GOP receiver ships. The PL011 fixture stays in tests/."]
-next_action = ["Record the native cold start and any fault codes."]
-evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}]
+limits = ["The PL011 fixture stays in tests/. Physical post-VM console output is unverified."]
+next_action = ["Compare the last hardware checkpoint with the v0.5 QEMU Image4 panic."]
+evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}]

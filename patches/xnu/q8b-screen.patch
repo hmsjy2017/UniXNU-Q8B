@@ -1,0 +1,270 @@
+--- a/osfmk/kern/boot_progress.h
++++ b/osfmk/kern/boot_progress.h
+@@ -2,6 +2,15 @@
+ #ifndef XNU_BOOT_PROGRESS_H
+ #define XNU_BOOT_PROGRESS_H
+ #include <stdint.h>
++/* Q8B CPU0 diagnostics. The last stage is updated in place. */
++enum q8b_line {
++	Q8B_VM, Q8B_BOOTSTRAP, Q8B_THREAD, Q8B_IOKIT, Q8B_TRUST,
++	Q8B_IMAGE4, Q8B_AMFI, Q8B_STAGE, Q8B_PANIC
++};
++void q8b_console_start(void);
++void q8b_log(enum q8b_line, const char *);
++int q8b_begin_panic(void);
++void q8b_panic_text(const char *);
+ #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+ void boot_progress_init(void);
+ void boot_progress_start(void);
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -2750,6 +2750,91 @@
+ static vm_size_t    lastVideoMapSize = 0;
+ static boolean_t    lastVideoMapKmap = FALSE;
+ 
++/* Q8B_DISPLAY_BEGIN */
++/* CPU0 only. Never retain a framebuffer pointer across an XNU remap. */
++static int q8b_started;
++static int q8b_panicking;
++
++static int
++q8b_mapped(void)
++{
++	return q8b_started && vinfo.v_physaddr == 0xc6200000ULL &&
++	       vinfo.v_width == 1920 && vinfo.v_height == 1080 &&
++	       vinfo.v_depth == 32 && vinfo.v_rowbytes == 7680 && !vinfo.v_rotate &&
++	       lastVideoVirt != 0 && vinfo.v_baseaddr == lastVideoVirt &&
++	       lastVideoMapSize >= 1080 * 7680;
++}
++
++/* Doubled 8x16 XNU font, black background. Pad short updates to erase old text. */
++static void
++q8b_draw(unsigned int line, const char *text, unsigned int rows, uint32_t color)
++{
++	volatile uint32_t *fb = (volatile uint32_t *)vinfo.v_baseaddr;
++
++	for (unsigned int row = 0; row < rows; row++) {
++		unsigned int top = 72 + (line + row) * 36;
++		for (unsigned int col = 0; col < 96; col++) {
++			unsigned char ch = *text ? (unsigned char)*text++ : ' ';
++			if (ch < 32 || ch > 126) {
++				ch = ' ';
++			}
++			for (unsigned int y = 0; y < 16; y++) {
++				unsigned int bits = iso_font[16 * ch + y];
++				volatile uint32_t *p = fb + (top + 2 * y) * 1920 + 32 + col * 16;
++				for (unsigned int x = 0; x < 8; x++, p += 2) {
++					uint32_t pixel = (bits & (1U << x)) ? color : 0;
++					p[0] = p[1] = p[1920] = p[1921] = pixel;
++				}
++			}
++		}
++	}
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
++void
++q8b_console_start(void)
++{
++	q8b_started = 1;
++	if (!q8b_mapped()) {
++		return;
++	}
++	volatile uint32_t *fb = (volatile uint32_t *)vinfo.v_baseaddr;
++	for (unsigned int y = 32; y < 56; y++) {
++		for (unsigned int x = 224; x < 248; x++) {
++			fb[y * 1920 + x] = 0x0040ff80;
++		}
++	}
++	q8b_log(Q8B_VM, "Q8B v0.6   arm_vm_init returned   PE_create_console returned");
++}
++
++void
++q8b_log(enum q8b_line line, const char *text)
++{
++	if ((unsigned int)line < Q8B_PANIC && text && !q8b_panicking && q8b_mapped()) {
++		q8b_draw(line, text, 1, line == Q8B_STAGE ? 0x00ffbf00 : 0x0040ff80);
++	}
++}
++
++int
++q8b_begin_panic(void)
++{
++	if (q8b_panicking || !q8b_mapped()) {
++		return 0;
++	}
++	q8b_panicking = 1;
++	q8b_draw(Q8B_PANIC, "PANIC", 1, 0x00ff6060);
++	return 1;
++}
++
++void
++q8b_panic_text(const char *text)
++{
++	if (q8b_panicking && q8b_mapped()) {
++		q8b_draw(Q8B_PANIC + 1, text, 3, 0x00ff6060);
++	}
++}
++/* Q8B_DISPLAY_END */
++
+ static void
+ gc_pause( boolean_t pause, boolean_t graphics_now )
+ {
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -603,6 +603,7 @@
+ 	pmap_first_pnum = (ppnum_t)atop(gDramBase);
+ 
+ 	q8b_progress(192);
++	const bool q8b_display = q8b_boot_row != 0;
+ 	q8b_boot_row = 0;
+ 	boot_progress_stage("arm_vm_init enter");
+ 	arm_vm_init(xmaxmem, args);
+@@ -662,6 +663,9 @@
+ 		disableConsoleOutput = FALSE;     /* Allow printfs to happen */
+ 	}
+ 	PE_create_console();
++	if (q8b_display) {
++		q8b_console_start();
++	}
+ 
+ 	/* setup console output */
+ 	PE_init_printf(FALSE);
+@@ -673,8 +677,10 @@
+ #endif
+ 
+ 	cpu_machine_idle_init(TRUE);
++	q8b_log(Q8B_STAGE, "PE_init_platform");
+ 
+ 	PE_init_platform(TRUE, &BootCpuData);
++	q8b_log(Q8B_STAGE, "PE_init_platform returned");
+ 
+ 	/* Initialize the debug infrastructure system-wide and on the local core. */
+ 	pe_arm_debug_init_early(&BootCpuData);
+@@ -724,6 +730,7 @@
+ 	 * against string vulnerabilities
+ 	 */
+ 	__stack_chk_guard &= ~(0xFFULL << 8);
++	q8b_log(Q8B_STAGE, "machine_startup");
+ 	machine_startup(args);
+ }
+ 
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -224,6 +224,7 @@
+ kernel_bootstrap_log(const char *message)
+ {
+ 	boot_progress_stage(message);
++	q8b_log(Q8B_STAGE, message);
+ 	if ((startup_debug & STARTUP_DEBUG_VERBOSE) &&
+ 	    startup_phase >= STARTUP_SUB_KPRINTF) {
+ 		kprintf("kernel_bootstrap: %s\n", message);
+@@ -235,6 +236,7 @@
+ kernel_bootstrap_thread_log(const char *message)
+ {
+ 	boot_progress_stage(message);
++	q8b_log(Q8B_STAGE, message);
+ 	if ((startup_debug & STARTUP_DEBUG_VERBOSE) &&
+ 	    startup_phase >= STARTUP_SUB_KPRINTF) {
+ 		kprintf("kernel_bootstrap_thread: %s\n", message);
+@@ -528,6 +530,7 @@
+ 	char            namep[16];
+ 
+ 	code_signing_config_t cs_config;
++	q8b_log(Q8B_BOOTSTRAP, "kernel_bootstrap");
+ 
+ 	printf("%s\n", version); /* log kernel version */
+ 
+@@ -707,6 +710,7 @@
+ kernel_bootstrap_thread(void)
+ {
+ 	processor_t processor = current_processor();
++	q8b_log(Q8B_THREAD, "kernel_bootstrap_thread");
+ 
+ #if HAS_UPSI_FAILURE_INJECTION
+ 	check_for_failure_injection(XNU_STAGE_SCHEDULER_START);
+@@ -804,6 +808,7 @@
+ #ifdef  IOKIT
+ 	kernel_bootstrap_log("PE_init_iokit");
+ 	PE_init_iokit();
++	q8b_log(Q8B_IOKIT, "PE_init_iokit returned");
+ #endif
+ 
+ 	assert(ml_get_interrupts_enabled() == FALSE);
+@@ -866,9 +871,11 @@
+ #endif
+ 
+ 	kernel_bootstrap_log("trust_cache_init");
++	q8b_log(Q8B_TRUST, "trust_cache_runtime_init enter");
+ 
+ 	/* Initialize the runtime for the trust cache interface */
+ 	trust_cache_runtime_init();
++	q8b_log(Q8B_TRUST, "trust_cache_runtime_init returned");
+ 
+ 	/* Load the static and engineering trust caches */
+ 	load_static_trust_cache();
+--- a/bsd/kern/kern_trustcache.c
++++ b/bsd/kern/kern_trustcache.c
+@@ -30,6 +30,7 @@
+ #include <vm/pmap_cs.h>
+ #include <kern/zalloc.h>
+ #include <kern/kalloc.h>
++#include <kern/boot_progress.h>
+ #include <kern/assert.h>
+ #include <kern/lock_rw.h>
+ #include <libkern/libkern.h>
+@@ -125,6 +126,8 @@
+ trust_cache_runtime_init(void)
+ {
+ 	/* Image4 interface needs to be available */
++	q8b_log(Q8B_IMAGE4, img4if ? "Image4 registered" : "Image4 missing");
++	q8b_log(Q8B_AMFI, amfi ? "AMFI registered" : "AMFI missing");
+ 	if (img4if == NULL) {
+ 		panic("image4 interface not available");
+ 	}
+@@ -403,6 +406,8 @@
+ 	}
+ 
+ 	/* Image4 interface needs to be available */
++	q8b_log(Q8B_IMAGE4, img4if ? "Image4 registered" : "Image4 missing");
++	q8b_log(Q8B_AMFI, amfi ? "AMFI registered" : "AMFI missing");
+ 	if (img4if == NULL) {
+ 		panic("image4 interface not available");
+ 	}
+@@ -588,6 +593,8 @@
+ #endif
+ 
+ 	/* Image4 interface needs to be available */
++	q8b_log(Q8B_IMAGE4, img4if ? "Image4 registered" : "Image4 missing");
++	q8b_log(Q8B_AMFI, amfi ? "AMFI registered" : "AMFI missing");
+ 	if (img4if == NULL) {
+ 		panic("image4 interface not available");
+ 	}
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -62,6 +62,7 @@
+ #include <kdp/kdp_callout.h>
+ #include <kern/cpu_number.h>
+ #include <kern/kalloc.h>
++#include <kern/boot_progress.h>
+ #include <kern/percpu.h>
+ #include <kern/spl.h>
+ #include <kern/thread.h>
+@@ -1253,6 +1254,17 @@
+ {
+ #pragma clang diagnostic pop
+ 
++	/* Q8B_PANIC_BEGIN */
++	if (panic_format_str && panic_args && q8b_begin_panic()) {
++		static char message[3 * 96 + 1];
++		va_list copy;
++		va_copy(copy, *panic_args);
++		vsnprintf(message, sizeof(message), panic_format_str, copy);
++		va_end(copy);
++		q8b_panic_text(message);
++	}
++	/* Q8B_PANIC_END */
++
+ #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
+ 	read_lbr();
+ #endif

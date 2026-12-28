@@ -78,4 +78,5 @@ with tempfile.TemporaryDirectory(dir=root/'out') as temp:
     snippet += mapping.replace("EXT(q8b_boot_row)", "_q8b_boot_row")
     subprocess.run(["clang","--target=arm64e-apple-darwin","-x","assembler","-c","-","-o","marker.o"], cwd=temp, input=snippet, text=True, check=True)
     print("PASS  isolated cold-entry marker assembly, no SHENG PMGR call")
+    subprocess.run([sys.executable, root/'tests/screen.py', temp], check=True)
     print(f'PASS  {len(queue)} patches applied to XNU {revision}')

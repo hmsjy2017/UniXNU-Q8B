@@ -1,8 +1,8 @@
-# 瑞莎 Dragon Q8B · UniXNU v0.5
+# 瑞莎 Dragon Q8B · UniXNU v0.6
 
 **[U 盘操作说明](ci/USB.txt)** · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 用于验证启动核重定位和早期初始化。测试包没有根卷、安装器或桌面。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。v0.6 用于确认虚拟内存初始化之后的进度和首条 panic。测试包没有根卷、安装器或桌面。
 
 ## 先运行 GitHub Actions
 
@@ -10,16 +10,33 @@
 
 | 模式 | 任务 | Artifacts |
 | --- | --- | --- |
-| kernel | 运行全部检查，编译单核实验内核，核对构建记录、哈希、Mach-O 入口和 EFI 文件后打包 | 成功时提供 Q8B-v0.5-USB 和 Q8B-logs |
+| kernel | 运行全部检查，编译单核实验内核，核对构建记录、哈希、Mach-O 入口和 EFI 文件后打包 | 成功时提供 Q8B-v0.6-USB 和 Q8B-logs |
 | check | 只检查设备配置、EFI、设备树、补丁及测试样例 | Q8B-logs |
 
 常规失败也会尝试收集日志。先看首个失败步骤与 native.log 或 check.log，再看对应的详细编译日志。上游为生成编译记录会先执行一次引导编译，该阶段单独出现的链接错误可能被上游接受。以最终失败步骤为准。
+
+### v0.6 实机读屏
+
+沿用原来的 1080p 显示连接，按 2 并确认启动，建议全程录像。请记录最多出现几个方块、最后一个阶段名和红色错误全文。各标记的含义如下。
+
+| 画面 | 可确认的进度 |
+| --- | --- |
+| 三个青色方块 | 已进入 start_first_cpu |
+| 再加一至三个琥珀色方块 | 依次为重定位及签名函数返回、static_if 初始化返回、即将调用 arm_vm_init |
+| 第七个方块为绿色 | arm_vm_init 和 PE_create_console 均已返回，已能通过 XNU 的新映射写屏 |
+| 绿色文字 | 关键启动阶段、IOKit 返回点和 Image4、AMFI 注册状态 |
+| 琥珀色文字 | 最近报告的启动阶段，可能仍在执行 |
+| 红色 PANIC | 屏幕诊断启用后捕获到的首条 panic，最多 288 个字符 |
+
+页表切换前会停用临时映射上的绘制。后续只在启动核已识别实机显示参数，且当前控制台映射覆盖完整帧缓冲时写屏。若仍只见六块，无法区分虚拟内存初始化未返回、控制台尚未就绪或映射不匹配。后续清屏也可能覆盖标记。
+
+[验证记录](evidence/Q8B-v05.md) 区分了实机观测、原版 v0.5 内核模拟结果和 v0.6 独立显示测试。当前使用 `--skip-prelink`，未打包上游 macOS 配置列出的 `com.apple.security.AppleImage4` 和 `com.apple.driver.AppleMobileFileIntegrity`。v0.6 会在信任缓存初始化时显示两个接口的注册状态，保留 XNU 原有检查。接入提供这些接口的组件仍需匹配的系统材料。
 
 ### v0.5 启动验证
 
 v0.4 的独立内核带有 `LC_DYLD_CHAINED_FIXUPS`，`__TEXT,__thread_starts` 为空。QEMU 下首次数据异常发生在 `_static_if_init + 0x40`。v0.5 通过上游 arm64e-threaded-starts.patch 选择 ld-classic 的 -threaded_starts_section，让 XNU 在进入 static_if_init 前重定位普通指针，并为需要认证的指针生成签名。构建和打包都检查重定位表，build.json 中的 threaded_starts 记录有效链头数。设备树同时发布 GIC 的 phandle 和 AAPL,phandle，供 IOKit 解析定时器的 interrupt-parent。
 
-在 QEMU virt 上，用临时转换为 threaded starts 格式的 v0.4 测试映像和更新的 ADT 做对照，已越过原异常并进入 IOKit。计时器设为 19.2 MHz，使用 TCG 指令计时和上游源码完整性处理。后续在 `trust_cache_runtime_init` 报告 `image4 interface not available`。用宿主机时钟计时的 EFI 对照则较早触发了内核超时。正式 v0.5 仍需由 Actions 从源码链接并在实机验证。
+正式 v0.5 内核在 QEMU virt 上两次进入 IOKit，随后在 `trust_cache_runtime_init` 报告 `image4 interface not available`。实机照片只确认了前六个方块，尚未确认实机出现相同错误。
 
 ### 首次链接失败的修复
 
@@ -29,7 +46,7 @@ v0.3 已验证的是固件帧缓冲。内核原生显示、GPU 加速、系统�
 
 ### 测试包内容和边界
 
-- 使用 v0.3 在实机验证过的三个 EFI 文件，保存于 ci/loader，校验值见同目录 SHA256SUMS。重建步骤见下文。v0.5 菜单只在手动确认第 2 项后交接给内核。
+- 使用 v0.3 在实机验证过的三个 EFI 文件，保存于 ci/loader，校验值见同目录 SHA256SUMS。重建步骤见下文。v0.6 菜单只在手动确认第 2 项后交接给内核。
 - 设备树基于本机公开化的单核参数 evidence/q8b-cpu0.dtsi，每次构建生成临时平台标识。离线候选区为从 4 GiB 开始的 12 GiB 连续区。DarwinBoot 启动时重新申请 1 GiB，并将实际地址和大小写入设备树。不要把这个实验标识用于正式系统。
 - 源码构建使用 macOS 27.3 兼容配置、arm64e、16 KiB 页和 --skip-prelink。board.toml 选择上游构建完成完整性处理的 .unstripped 文件。打包检查 kernel.json 和对应的 .crypto-hmac.json 与产物是否一致。检查通过也不代表系统能启动。
 - 本地单元测试覆盖重定位表、设备树、打包及异常输入。tests/boot_v04_menu.py 在 QEMU 使用 v0.3 接收程序验证菜单、确认、参数、设备树和交接，需要先生成 out/v03。
@@ -142,7 +159,7 @@ scripts/build-native.sh
 python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
 ```
 
-开发目录仍默认运行检测，实验内核条目需手动确认。打包脚本只用合成输入验证过。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步为观察 XNU 冷启动标记和首条内核日志，再逐项引入存储及外设。
+开发目录仍默认运行检测，实验内核条目需手动确认。打包脚本只用合成输入验证过。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步为收集实机的 v0.6 屏幕日志，核对启动阶段和接口注册状态。
 
 ## 来源与版本
 
