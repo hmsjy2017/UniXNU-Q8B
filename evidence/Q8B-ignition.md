@@ -139,3 +139,18 @@ python scripts/dev.py image4 $dir --json
 - 四组提供者报告 `out/dev/20261228T182054.413430Z/provider.json` 均观测到 CSR 为 0，与 `20261228T181501.071074Z` 对比仅增加该字段。software-service 仍止于 magazine 7。完整回归 `out/dev/20261228T182121.217361Z/summary.json` 通过 62 项单测，七个 QEMU 终点均 unchanged。未证明系统卷已获认证。
 
 [首次主机 CI](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52355794227) 校验和通过，缺少 dtc 导致七项测试出错。补齐 dtc、固定 ADT 生成器和 QEMU 后，[87e083e 复测](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52356128377) 通过 62 项。主机 CI 不执行 Apple 启动集合。
+
+### 内核分支交接
+
+[560dbb8 的主机 CI](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52357506916) 在 Ubuntu 通过 129 项文件摘要和 62 项单测。QEMU 10.2.1 执行了独立 EL0 测试。没有重复编译 XNU。
+
+本地 `out/strict/usb` 由封存的 v0.8 空盘包、beta.5 的同一恢复盘和原始静态缓存经 apfs_probe.stage 生成，仅用于 QEMU。归档和输出各自的 SHA256SUMS 均通过。二者之间仅 ADT、build.json 与 SHA256SUMS 不同。build.json 中 revision 和 board_sha256 仍标识原始构建，收紧策略的打包代码为 560dbb8。输出的 ADT 摘要为上文的 `a84f2e09…`，静态缓存摘要为 `e2bf2eefdb07257df40fea944201080a69503aa940f67713339555a3b605afe6`。
+
+```powershell
+python scripts/dev.py provider out/v09/beta6/52345175600 --usb out/strict/usb --json
+python scripts/dev.py regress --usb static=out/strict/usb --usb ignition=out/strict/usb
+```
+
+比较 `out/dev/20261228T182442.464468Z/provider.json` 和 `out/dev/20261228T182456.439706Z/summary.json` 与收紧内存副本的前轮日志。四组提供者和七组启动对照逐组均 unchanged。对照基于第 8 次构建，未发布 beta.6。跨工作树复测时需核对 ADT 的实际策略与部署摘要，不能只用归档版本号判断。未对另一工作树的 62 文件盘做新结论。
+
+下一步需由实际启动链验证本次内核、设备树和根卷，再核实其是否有受支持的 Image4 交接机制。尚无这种验证结果。原厂票据、单个文件摘要和其他设备的启动身份均不能替代这一步。
