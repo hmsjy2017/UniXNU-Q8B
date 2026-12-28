@@ -8,7 +8,7 @@
 | --- | --- |
 | 最新实机 · beta.3 | APFS 挂载后出现 `unexpected SIGKILL of init`，退出原因 `9/0x1`。[实机记录](evidence/Q8B-md0.md#beta3-实机验证) |
 | 最新测试包 · beta.5 | 实机可暂缓。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
-| 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。观察到 AppleImage4 等待 IOAESAccelerator 及 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
+| 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 回归 | [一键回归](README.md#一键开发与回归)通过单元测试和 7 组 ARM64 QEMU 对照。两轮同用例对比均无差异。beta.4 仍复现 9/0x8。 |
 
 ## 启动进度
@@ -55,7 +55,8 @@
 
 ### P0 · 定位 Image4 等待并跟踪 dyld 交接
 
-- [ ] 核实 IOAESAccelerator 基类初始化、服务提供者与接口兼容性，验证真实服务能否解除 AppleImage4 等待。
+- [x] 在 Image4 等待点核实 IOAESAccelerator 类大小、父类链和扩展归属，确认该时刻实例计数为 0。
+- [ ] 接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 等待返回。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
 - [x] 通过 `scripts/dev.py` 统一读取结构化上下文、运行 QEMU 矩阵、提取里程碑和比较历史日志。
 - [x] 核对并使用同版官方 v2 StaticTrustCache。v1 RestoreTrustCache 仅作离线核对，未修改或加载。
@@ -85,6 +86,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | QEMU 实例检查 | [加速器基类已初始化，采样时实例数为零](evidence/Q8B-ignition.md#加速器实例)。 | 尚未验证服务注册 |
 | 2026-12-29 | beta.5 诊断 | [定位 PID 1 的控制台输出和两处等待](evidence/Q8B-ignition.md)，七组 QEMU 回归一致。 | 需要服务阳性对照，实机仍为 beta.3 |
 | 2026-12-28 | 开发工具 | [两轮回归](evidence/Q8B-dev.md)覆盖六组对照，差异分析识别出 beta.4 到 beta.5 的用户态变化。 | 实机和 launchd 主程序仍待验证 |
 | 2026-12-28 | beta.5 | 加入官方静态缓存后，模拟中 PID 1 首次进入 dyld 的 EL0 入口。[记录](evidence/Q8B-md0.md#beta5-用户态入口) | 实机和 launchd 主程序待验证 |

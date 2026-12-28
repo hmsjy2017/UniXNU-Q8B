@@ -9,7 +9,7 @@
 | Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
 | ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
-| 下一步 | 核对 IOAESAccelerator 服务，跟踪 Image4 等待和 launchd 主程序入口。实机可按里程碑集中测试。[查看待办](STATUS.md#todo) |
+| 下一步 | QEMU 等待点的 IOAESAccelerator 实例数为零。验证兼容驱动注册，跟踪 Image4 等待和 launchd 主程序入口。实机可按里程碑集中测试。[查看待办](STATUS.md#todo) |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>

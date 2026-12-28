@@ -23,3 +23,13 @@ python scripts/dev.py regress
 `ignition` 是预期等待对照。等待返回或调用序列变化需要重新分析。静态负例覆盖错误的状态类型、异常级别、PC、返回进程、匹配字典、调用来源、超时参数、已返回的等待、缺失的 md0 以及短写。两次独立日志的 `diff` 为 `unchanged`。完整回归 `out/dev/20261228T163123.545300Z/summary.json` 的七组 QEMU 均与各自上次结果一致。实机记录仍为 beta.3。
 
 beta.4 可跳过。beta.5 保留为实机对照，待新内核或新的可观察启动里程碑再集中测试。停屏本身不能确认具体的用户态 PC。
+
+## 加速器实例
+
+在同次启动的 `_gate_wait` 入口暂停 CPU。先将内核的 `getSuperClass`、`getClassSize`、`getInstanceCount` 和 `getKext` 访问器与预期指令核对，再从各自的 gMetaClass 读取字段。只读快照确认以下结果。
+
+- IOService 实例计数大于零，作为正对照。IOService 与 IOCryptoAccelerator 的对象大小均为 `0x88`，IOAESAccelerator 为 `0x120`。
+- IOAESAccelerator 的父类指向 IOCryptoAccelerator，后者指向 IOService。两个加速器类关联同一个非空内核扩展指针。
+- IOAESAccelerator 的实例计数为 0。XNU 的 `libkern/c++/OSMetaClass.cpp` 在首个子类实例构造时递增父类计数。此快照没有发现存活的加速器实例，无法推断采样窗口外的行为。
+
+26C5035r 原始集合的 AppleS8000AES 匹配 AppleARMIODevice 和 `aes,s8000`，Q8B 无此硬件。未添加虚构设备节点。用例新增实例读数后首次 diff 只新增 `aes_instances=0`。完整回归 `out/dev/20261228T163941.308571Z/summary.json` 通过 45 项单测和七组模拟，七组差异均为 `unchanged`。未修改 USB 包。

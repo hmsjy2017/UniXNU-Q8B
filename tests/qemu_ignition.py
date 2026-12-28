@@ -16,6 +16,10 @@ WAIT = '__ZN9IOService22waitForMatchingServiceEP12OSDictionaryy'
 OID = b'security.mac.img4.ignition_blob'
 REGS = struct.Struct('<33QI')  # x0..x30, SP, PC, PSTATE
 CARRY = 1 << 29
+FAMILY = 'com.apple.iokit.IOCryptoAcceleratorFamily'
+SERVICE = '__ZN9IOService10gMetaClassE'
+CRYPTO = '__ZN19IOCryptoAccelerator10gMetaClassE'
+AES = '__ZN16IOAESAccelerator10gMetaClassE'
 
 
 class Monitor:
@@ -101,6 +105,36 @@ def service_wait(log, symbols, kc, image4, proc, returns):
     return io
 
 
+def check_layout(kc, symbols):
+    # Verify the offsets of the live OSMetaClass fields against this kernel's accessors.
+    for method, code in {
+        '13getSuperClass': '5f2403d5 000840f9 c0035fd6',
+        '12getClassSize': '5f2403d5 002040b9 c0035fd6',
+        '16getInstanceCount': '5f2403d5 002440b9 c0035fd6',
+        '7getKext': '5f2403d5 080440f9 680000b4 000540f9 c0035fd6',
+    }.items():
+        expected = bytes.fromhex(code)
+        pc = symbols[f'__ZNK11OSMetaClass{method}Ev']
+        require(kc.read(pc, len(expected)) == expected, 'revalidate OSMetaClass ' + method)
+
+
+def live_family(cpu, symbols):
+    """Sample the parent chain and instance counters while the guest is stopped."""
+    owners = []
+    for name, parent, expected in [(SERVICE, None, 0x88), (CRYPTO, SERVICE, 0x88), (AES, CRYPTO, 0x120)]:
+        reserved, superclass, _, size, count = struct.unpack('<QQQII', cpu.memory(symbols[name]+8, 32))
+        require(size == expected, 'unexpected class size for ' + name)
+        if parent is None:
+            require(count > 0, 'missing IOService positive control')
+            continue
+        require(superclass == symbols[parent] and reserved, 'wrong superclass or missing class data')
+        owner, = struct.unpack('<Q', cpu.memory(reserved+8, 8))
+        require(owner, 'class has no owning kext')
+        owners.append(owner)
+    require(owners[0] == owners[1], 'different accelerator family owners')
+    return count
+
+
 def trace(cpu, symbols, image4):
     cpu.stop(symbols['_panic'])
     proc = None
@@ -142,6 +176,9 @@ def trace(cpu, symbols, image4):
                 require(console.startswith(b'Darwin Ignition Sequence Version') and
                         b'libignition: 1:' in console, 'missing ignition console output')
                 print('Image4 ignition=gate_wait')
+                count = live_family(cpu, symbols)
+                print(f'Image4 IOAESAccelerator instances={count}')
+                require(count == 0, 'accelerator instance present, recheck service matching')
                 return proc
             lookup = request == struct.pack('<II', 0, 3) and a[5] == len(OID) and cpu.memory(a[4], a[5]) == OID
         returned = cpu.resume(pc)
@@ -171,6 +208,9 @@ def run(usb, work):
     _, kc = prepare(usb, work, STATIC)
     kernel = Image(kc.data, kc.entries[KERNEL][1])
     symbols = {n: addr for addr, names in kernel.symbols().items() for n in names}
+    family = Image(kc.data, kc.entries[FAMILY][1])
+    symbols.update({n: addr for addr, names in family.symbols().items() for n in names if n in (AES, CRYPTO)})
+    check_layout(kc, symbols)
     module = Image(kc.data, kc.entries['com.apple.security.AppleImage4'][1])
     text = next(s for s in module.sections if s['name'] == '__text')
 

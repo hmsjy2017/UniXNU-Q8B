@@ -72,6 +72,8 @@ def analyze(text):
             milestones.append('ignition_read')
         if line == 'Image4 ignition=gate_wait':
             facts['image4_gate_wait'] = True
+        if instances := re.fullmatch(r'Image4 IOAESAccelerator instances=(\d+)', line):
+            facts['aes_instances'] = int(instances[1])
         if line == 'Image4 service=IOAESAccelerator timeout=UINT64_MAX':
             facts['service_wait'] = 'IOAESAccelerator'
         reason = re.fullmatch(r'_os_reason_create namespace=(\d+) code=(0x[0-9a-fA-F]+)', line)

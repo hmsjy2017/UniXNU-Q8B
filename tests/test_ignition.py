@@ -8,6 +8,29 @@ from devlog import analyze, compare
 
 
 class Ignition(unittest.TestCase):
+    def test_live_classes(self):
+        symbols = {boot.SERVICE: 100, boot.CRYPTO: 200, boot.AES: 300}
+        memory = {
+            108: struct.pack('<QQQII', 0, 0, 0, 0x88, 1),
+            208: struct.pack('<QQQII', 400, 100, 0, 0x88, 0),
+            308: struct.pack('<QQQII', 500, 200, 0, 0x120, 0),
+            408: struct.pack('<Q', 600), 508: struct.pack('<Q', 600),
+        }
+        cpu = Mock()
+        cpu.memory.side_effect = lambda addr, size: memory[addr][:size]
+        self.assertEqual(boot.live_family(cpu, symbols), 0)
+        for addr, offset in [(108, 28), (208, 24), (308, 8), (308, 24), (508, 0)]:
+            original = memory[addr]
+            memory[addr] = original[:offset] + bytes(len(original)-offset)
+            with self.subTest(addr=addr, offset=offset), self.assertRaises(ValueError):
+                boot.live_family(cpu, symbols)
+            memory[addr] = original
+        memory[308] = struct.pack('<QQQII', 500, 200, 0, 0x120, 1)
+        self.assertEqual(boot.live_family(cpu, symbols), 1)
+        memory[508] = struct.pack('<Q', 608)
+        with self.assertRaises(ValueError):
+            boot.live_family(cpu, symbols)
+
     def test_state_and_errno(self):
         for flags, kind in [(0, 'result'), (boot.CARRY, 'errno')]:
             data = struct.pack('<II', 21, 0) + boot.REGS.pack(45, *([0]*31), 0x4000, flags)
@@ -58,6 +81,7 @@ syscall 4 fd=3 bytes=32 result=32
 syscall 4 fd=3 bytes=32 result=32
 sysctl read=security.mac.img4.ignition_blob
 Image4 ignition=gate_wait
+Image4 IOAESAccelerator instances=0
 PASS  expected wait
 """
         report = analyze(log)
@@ -69,6 +93,7 @@ PASS  expected wait
         self.assertEqual(facts['opens'], [dict(path='/dev/null', result=0), dict(path='/dev/console', result=3)])
         self.assertEqual(facts['console_bytes'], 64)
         self.assertTrue(facts['image4_gate_wait'])
+        self.assertEqual(facts['aes_instances'], 0)
         self.assertEqual(facts['service_wait'], 'IOAESAccelerator')
         self.assertEqual(facts['sysctl_read'], boot.OID.decode())
         shorter = analyze(log.replace('bytes=32 result=32', 'bytes=32 result=16', 1))
