@@ -2,3 +2,4 @@ drop-progress-context.patch
 q8b-cold-entry.patch
 q8b-native-only.patch
 q8b-screen.patch
+q8b-stack.patch

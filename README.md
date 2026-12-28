@@ -1,21 +1,39 @@
-# 瑞莎 Dragon Q8B · UniXNU v0.6
+# 瑞莎 Dragon Q8B · UniXNU v0.7
 
 **[U 盘操作说明](ci/USB.txt)** · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。v0.6 用于确认虚拟内存初始化之后的进度和首条 panic。测试包没有根卷、安装器或桌面。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。v0.7 尝试在本地预链接这两个组件及其依赖。测试包没有根卷、安装器或桌面。
 
 ## 先运行 GitHub Actions
 
-打开 **Actions → Q8B XNU → Run workflow**，选择 **main** 分支和默认的 **kernel** 模式。工作流只读仓库，按需下载指定版本的上游源码，使用 macos-26 和 Xcode 26 系列。无需自行配置密钥。私有仓库使用 macOS 构建机可能产生费用，任务设置了 180 分钟超时。
+打开 **Actions → Q8B XNU → Run workflow**，选择 **main** 分支和默认的 **prelink** 模式。工作流只读仓库，按需下载指定版本的上游源码，使用 macos-26 和 Xcode 26 系列。无需自行配置密钥。私有仓库使用 macOS 构建机可能产生费用，任务设置了 180 分钟超时。
 
 | 模式 | 任务 | Artifacts |
 | --- | --- | --- |
-| kernel | 运行全部检查，编译单核实验内核，核对构建记录、哈希、Mach-O 入口和 EFI 文件后打包 | 成功时提供 Q8B-v0.6-USB 和 Q8B-logs |
+| prelink | 编译带链式重定位和分段重定位信息的内核，检查预链接需要的符号 | Q8B-v0.7-Input 和 Q8B-logs，输入包不能启动 |
+| kernel | 运行全部检查，编译单核实验内核，核对构建记录、哈希、Mach-O 入口和 EFI 文件后打包 | 成功时提供 Q8B-v0.7-Standalone-USB 和 Q8B-logs |
 | check | 只检查设备配置、EFI、设备树、补丁及测试样例 | Q8B-logs |
 
 常规失败也会尝试收集日志。先看首个失败步骤与 native.log 或 check.log，再看对应的详细编译日志。上游为生成编译记录会先执行一次引导编译，该阶段单独出现的链接错误可能被上游接受。以最终失败步骤为准。
 
-### v0.6 实机读屏
+### v0.7 本地预链接
+
+**不要将 Q8B-v0.7-Input.zip 写入 U 盘。** 请使用可信的本仓库 Actions 产物，检出同一提交。运行 `scripts/checkout.sh` 准备固定版本依赖，设置 `UNIXNU` 指向该 UniXNU 目录，并安装 Python 3.11+ 和 dtc。工作流仅上传原生内核输入、版本记录和日志。系统组件和最终集合保留在本机。
+
+在 macOS 或已配置 LZFSE 的 Linux 上，可用上游工具从 Apple 官方恢复镜像按需提取 KernelCache。已有解压文件时可跳过提取。Windows 可使用同一解压文件执行后两条 Python 命令。
+
+```sh
+export UNIXNU="$PWD/../UniXNU"
+"$UNIXNU/unixnu" ipsw fetch KernelCache -D "$PWD" --out "$PWD/out/host" --os macos-27
+python3 scripts/prelink.py check --cache out/host/ipsw/26C5035r/kernelcache.decompressed
+python3 scripts/prelink.py assemble Q8B-v0.7-Input.zip --cache out/host/ipsw/26C5035r/kernelcache.decompressed
+```
+
+工具校验输入提交、哈希、上游预链接工具和 26C5035r 的 mac17j KernelCache。它使用上游指定的 AMFI 早期初始化入口，拒绝缺失映射、占位实现和不符合 DarwinBoot 布局的集合。检查成功后，`out/prelinked-usb/build.json` 的 `mode` 为 `prelinked`。只复制该目录下的 EFI 到测试盘，保留原盘备份。此流程没有添加外部静态信任缓存或根卷。结构检查无法确认扩展能在 Q8B 上启动。
+
+`kernel` 模式保留 v0.6 的独立内核对照路径，`mode` 为 `native-only`，预期仍会报告 Image4 缺失。两种路径均需手动确认交接。若需要在本地编译预链接输入，执行 `scripts/build-native.sh prelink`，将 `out/prelink-input/` 下的 native.noctf 和 input.json 放到 ZIP 根目录。
+
+### 实机读屏
 
 沿用原来的 1080p 显示连接，按 2 并确认启动，建议全程录像。请记录最多出现几个方块、最后一个阶段名和红色错误全文。各标记的含义如下。
 
@@ -30,7 +48,7 @@
 
 页表切换前会停用临时映射上的绘制。后续只在启动核已识别实机显示参数，且当前控制台映射覆盖完整帧缓冲时写屏。若仍只见六块，无法区分虚拟内存初始化未返回、控制台尚未就绪或映射不匹配。后续清屏也可能覆盖标记。
 
-[验证记录](evidence/Q8B-v05.md) 区分了实机观测、原版 v0.5 内核模拟结果和 v0.6 独立显示测试。当前使用 `--skip-prelink`，未打包上游 macOS 配置列出的 `com.apple.security.AppleImage4` 和 `com.apple.driver.AppleMobileFileIntegrity`。v0.6 会在信任缓存初始化时显示两个接口的注册状态，保留 XNU 原有检查。接入提供这些接口的组件仍需匹配的系统材料。
+[验证记录](evidence/Q8B-v05.md) 区分了实机观测、原版 v0.5 内核模拟结果和 v0.6 独立显示测试。v0.6 使用 `--skip-prelink`，未打包上游 macOS 配置列出的 `com.apple.security.AppleImage4` 和 `com.apple.driver.AppleMobileFileIntegrity`。v0.7 继续显示两个接口的注册状态，保留 XNU 原有检查。请拍清 `trust_cache_runtime_init` 是否返回及首条错误。
 
 ### v0.5 启动验证
 
@@ -46,9 +64,9 @@ v0.3 已验证的是固件帧缓冲。内核原生显示、GPU 加速、系统�
 
 ### 测试包内容和边界
 
-- 使用 v0.3 在实机验证过的三个 EFI 文件，保存于 ci/loader，校验值见同目录 SHA256SUMS。重建步骤见下文。v0.6 菜单只在手动确认第 2 项后交接给内核。
+- 使用 v0.3 在实机验证过的三个 EFI 文件，保存于 ci/loader，校验值见同目录 SHA256SUMS。重建步骤见下文。v0.7 菜单只在手动确认第 2 项后交接给内核。
 - 设备树基于本机公开化的单核参数 evidence/q8b-cpu0.dtsi，每次构建生成临时平台标识。离线候选区为从 4 GiB 开始的 12 GiB 连续区。DarwinBoot 启动时重新申请 1 GiB，并将实际地址和大小写入设备树。不要把这个实验标识用于正式系统。
-- 源码构建使用 macOS 27.3 兼容配置、arm64e、16 KiB 页和 --skip-prelink。board.toml 选择上游构建完成完整性处理的 .unstripped 文件。打包检查 kernel.json 和对应的 .crypto-hmac.json 与产物是否一致。检查通过也不代表系统能启动。
+- 独立内核对照构建使用 macOS 27.3 兼容配置、arm64e、16 KiB 页和 --skip-prelink。board.toml 选择上游构建完成完整性处理的 .unstripped 文件。打包检查 kernel.json 和对应的 .crypto-hmac.json 与产物是否一致。检查通过也不代表系统能启动。
 - 本地单元测试覆盖重定位表、设备树、打包及异常输入。tests/boot_v04_menu.py 在 QEMU 使用 v0.3 接收程序验证菜单、确认、参数、设备树和交接，需要先生成 out/v03。
 - 生成的 USB 包只用于该 Q8B 的启动实验。停止后请断电退出，详细步骤见 [ci/USB.txt](ci/USB.txt)。本工程不含原始报告、照片、Apple 系统二进制或可刷写固件。
 
@@ -159,7 +177,7 @@ scripts/build-native.sh
 python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
 ```
 
-开发目录仍默认运行检测，实验内核条目需手动确认。打包脚本只用合成输入验证过。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步为收集实机的 v0.6 屏幕日志，核对启动阶段和接口注册状态。
+开发目录仍默认运行检测，实验内核条目需手动确认。打包脚本只用合成输入验证过。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步为验证 v0.7 预链接集合，核对两个接口的注册状态和信任缓存初始化进度。
 
 ## 来源与版本
 

@@ -18,9 +18,21 @@ for tool in clang git make cmake ninja unifdef; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 armcpu=$(python3 scripts/q8b_armcpu.py)
-args=(-D "$PWD" --out "$PWD/out/host" --os macos-27 --local-module "$armcpu")
-"$UNIXNU/unixnu" defconfig "${args[@]}" q8b_macos_defconfig
+mode=${1:-kernel}
+case "$mode" in
+    kernel) config=q8b_macos_defconfig; output=host ;;
+    prelink) config=q8b_prelink_defconfig; output=prelink-host ;;
+    *) echo "Expected kernel or prelink" >&2; exit 2 ;;
+esac
+# With --os, UniXNU always picks package.defconfig. Use the board's pinned OS
+# and the selected config in an isolated output tree for each mode.
+args=(-D "$PWD" --out "$PWD/out/$output" --local-module "$armcpu")
+"$UNIXNU/unixnu" defconfig "${args[@]}" "$config"
 "$UNIXNU/unixnu" build kernel --skip-prelink "${args[@]}"
+if [[ "$mode" == prelink ]]; then
+    python3 scripts/prelink.py export
+    exit 0
+fi
 kernel="$PWD/out/host/q8b/macos-27.3-26C5035r/q8b_macos/kernel/kernel.macho"
 python3 - "$kernel" <<'PY'
 from pathlib import Path

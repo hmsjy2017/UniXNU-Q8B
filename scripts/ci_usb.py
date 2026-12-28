@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the native-only Q8B build and assemble a fresh FAT32 directory."""
+"""Validate the standalone Q8B build and share USB staging with local prelink."""
 import argparse
 import hashlib
 import json
@@ -127,6 +127,10 @@ def stage(dest,work=WORK):
             record['kernelcache_kexts_added'] is False and digest==record['candidate_sha256']
             ==record['native_sha256']==sha(product)==seal['kernel_sha256'], 'native build record mismatch')
     info = inspect_macho(kernel.read_bytes())
+    info.update(sha256=digest, mode='native-only', revision=os.getenv('GITHUB_SHA','local'))
+    publish(dest, kernel, info)
+
+def publish(dest, kernel, info):
     require(not dest.exists(),'choose a new USB output directory')
     with tempfile.TemporaryDirectory(dir=dest.parent) as td:
         tmp = Path(td)
@@ -135,13 +139,13 @@ def stage(dest,work=WORK):
         shutil.copyfile(CI/'USB.txt',tmp/'README.txt')
         shutil.copytree(ROOT/'licenses',tmp/'licenses')
         shutil.copyfile(ROOT/'LICENSE',tmp/'LICENSE')
-        info.update(sha256=digest,boot_verified=False,root_volume=False,mode='native-only',
-                    profile=BOARD['board']['os_profile'],revision=os.getenv('GITHUB_SHA','local'))
+        require(sha(tmp/'EFI/UniXNU/Payloads/kernel.macho') == info['sha256'], 'staged kernel mismatch')
+        info.update(boot_verified=False,root_volume=False,profile=BOARD['board']['os_profile'])
         (tmp/'build.json').write_text(json.dumps(info,indent=2)+'\n')
         files = sorted(p for p in tmp.rglob('*') if p.is_file())
-        (tmp/'SHA256SUMS').write_text(''.join(f'{sha(p)}  {p.relative_to(tmp)}\n' for p in files))
+        (tmp/'SHA256SUMS').write_text(''.join(f'{sha(p)}  {p.relative_to(tmp).as_posix()}\n' for p in files))
         tmp.rename(dest)
-    print('Native-only candidate staged',info)
+    print('USB candidate staged',info)
 
 if __name__=='__main__':
     ap = argparse.ArgumentParser(description=__doc__)

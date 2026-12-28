@@ -2,7 +2,9 @@
 from pathlib import Path
 import os, re
 root = Path(__file__).resolve().parents[1] / 'out'
-work = root/'host/q8b/macos-27.3-26C5035r/q8b_macos'
+work = root/'prelink-host/q8b/macos-27.3-26C5035r/q8b_prelink'
+if not work.is_dir():
+    work = root/'host/q8b/macos-27.3-26C5035r/q8b_macos'
 out = root/'filtered-logs'
 out.mkdir(parents=True, exist_ok=True)
 sources = [root/'status.txt',work/'.config',*(root/'ci').glob('*.log'),*(work/'logs').glob('*.log')]

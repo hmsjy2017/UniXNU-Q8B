@@ -18,7 +18,7 @@
  void boot_progress_start(void);
 --- a/osfmk/console/video_console.c
 +++ b/osfmk/console/video_console.c
-@@ -2750,6 +2750,91 @@
+@@ -2750,6 +2750,100 @@
  static vm_size_t    lastVideoMapSize = 0;
  static boolean_t    lastVideoMapKmap = FALSE;
  
@@ -71,12 +71,21 @@
 +		return;
 +	}
 +	volatile uint32_t *fb = (volatile uint32_t *)vinfo.v_baseaddr;
++	/* Erase the UEFI menu. Preserve the six original squares and the loader log. */
++	for (unsigned int y = 0; y < 864; y++) {
++		for (unsigned int x = 0; x < 1920; x++) {
++			if (y >= 32 && y < 56 && x >= 32 && x < 224 && x % 32 < 24) {
++				continue;
++			}
++			fb[y * 1920 + x] = 0;
++		}
++	}
 +	for (unsigned int y = 32; y < 56; y++) {
 +		for (unsigned int x = 224; x < 248; x++) {
 +			fb[y * 1920 + x] = 0x0040ff80;
 +		}
 +	}
-+	q8b_log(Q8B_VM, "Q8B v0.6   arm_vm_init returned   PE_create_console returned");
++	q8b_log(Q8B_VM, "Q8B v0.7   arm_vm_init returned   PE_create_console returned");
 +}
 +
 +void
@@ -191,7 +200,7 @@
  #endif
  
  	assert(ml_get_interrupts_enabled() == FALSE);
-@@ -866,9 +871,11 @@
+@@ -866,9 +871,12 @@
  #endif
  
  	kernel_bootstrap_log("trust_cache_init");
@@ -202,6 +211,7 @@
 +	q8b_log(Q8B_TRUST, "trust_cache_runtime_init returned");
  
  	/* Load the static and engineering trust caches */
++	q8b_log(Q8B_STAGE, "load_static_trust_cache");
  	load_static_trust_cache();
 --- a/bsd/kern/kern_trustcache.c
 +++ b/bsd/kern/kern_trustcache.c

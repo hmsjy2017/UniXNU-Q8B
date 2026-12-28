@@ -3,6 +3,7 @@
 from pathlib import Path
 import os, sys, tempfile, subprocess
 import q8b_armcpu
+import prelink
 root = Path(__file__).resolve().parents[1]
 up = Path(os.environ.get('UNIXNU', root.parent/'UniXNU')).resolve()
 sys.path.insert(0, str(up/'scripts'))
@@ -32,6 +33,12 @@ assert kernel.xnu_env(ctx)["XNU_ARM64_16K_PAGES"] == "1"
 assert kernel.xnu_env(ctx)["XNU_KERNEL_CHAINED_FIXUPS"] == "0"
 assert config["XNU_CRYPTO_BOOTSTRAP"] == "source"
 assert ctx.board["kernel"]["prelink"]["kernel"].endswith(".unstripped")
+prelink.select_kit(up/'kits/XnuPrelink')
+assert prelink.spec()['kernel'].endswith('.unstripped.noctf')
+from unixnu.config import parse_config
+pre = parse_config((root/'configs/q8b_prelink_defconfig').read_text())
+assert pre['XNU_ARM64_16K_PAGES'] and pre['XNU_KERNEL_CHAINED_FIXUPS']
+assert pre['XNU_CRYPTO_BOOTSTRAP'] == 'prelinked' and pre['XNU_TRUST_CACHE_RUNTIME']
 queue = patches.plan(ctx, modules)
 assert any(Path(p).name == "arm64e-threaded-starts.patch" for p in queue)
 with tempfile.TemporaryDirectory(dir=root/'out') as temp:
@@ -43,6 +50,8 @@ with tempfile.TemporaryDirectory(dir=root/'out') as temp:
         git('apply',str(patch))
     if "sheng_pmgr_run(" in Path(temp,"bsd/kern/bsd_init.c").read_text():
         raise RuntimeError("unexpected SHENG hook")
+    assert 'unixnu_kernel_stack_shift = __builtin_ctzll(kernel_stack_mask)' in Path(temp,'osfmk/kern/stack.c').read_text()
+    assert '_NativePrelinkEarlySecurityInit' in Path(temp,'libkern/c++/OSKext.cpp').read_text()
     # Exercise the actual feature guards without requiring the Xcode kernel headers.
     # Keep original declarations and call sites, discarding only includes in these excerpts.
     def region(name, begin, end):

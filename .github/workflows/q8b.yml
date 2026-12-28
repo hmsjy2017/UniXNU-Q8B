@@ -3,12 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Build the native kernel or just verify sources
+        description: Build local prelink input, standalone diagnostic USB, or check sources
         type: choice
         options:
+          - prelink
           - kernel
           - check
-        default: kernel
+        default: prelink
         required: true
 
 permissions:
@@ -58,12 +59,21 @@ jobs:
         run: |
           bash ci/check.sh 2>&1 | tee out/ci/check.log
       - name: Compile and link native XNU
-        if: inputs.mode == 'kernel'
+        if: inputs.mode == 'kernel' || inputs.mode == 'prelink'
         timeout-minutes: 140
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
         run: |
-          bash scripts/build-native.sh 2>&1 | tee out/ci/native.log
+          bash scripts/build-native.sh "$MODE" 2>&1 | tee out/ci/native.log
+      - name: Save native input for local prelink
+        if: success() && inputs.mode == 'prelink'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-v0.7-Input
+          path: device/out/prelink-input/
+          if-no-files-found: error
+          retention-days: 5
       - name: Validate and stage test USB
         if: inputs.mode == 'kernel'
         run: |
@@ -72,7 +82,7 @@ jobs:
         if: success() && inputs.mode == 'kernel'
         uses: actions/upload-artifact@v7
         with:
-          name: Q8B-v0.6-USB
+          name: Q8B-v0.7-Standalone-USB
           path: device/out/native-usb/
           if-no-files-found: error
           retention-days: 5

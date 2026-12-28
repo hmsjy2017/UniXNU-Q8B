@@ -6,7 +6,7 @@ default = "probe"
 connect_all = false
 
 [ui]
-title = "Radxa Dragon Q8B | v0.6 XNU"
+title = "Radxa Dragon Q8B | v0.7 XNU"
 console = "text"
 logo = false
 
