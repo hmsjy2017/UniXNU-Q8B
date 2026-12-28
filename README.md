@@ -62,6 +62,30 @@ python scripts/dev.py diff out/v09/beta4/macho.log out/v09/beta4/restore.log --j
 
 差异分析忽略地址和重复 I/O，合并相邻的同名系统调用。里程碑序列延长或缩短分别标为 `advanced`、`fewer_milestones`，其他变化标为 `changed`，相同为 `unchanged`。缺少通过标志或出现异常时标为 `inconclusive`。不同用例的目标不同，不能据此直接判定代码回退。`first_nonzero` 指向挂载、读取、签名或执行等关键操作的首个非零返回，可能属于预期对照。`el0` 区分实际观测、明确未观察到及日志未覆盖。详见[回归记录](evidence/Q8B-dev.md)。
 
+### 参考库与系统测试
+
+在 Windows 使用 `pwsh` 7 或更高版本。[参考索引](references.toml) 按九个主题对比 Q8B 与 UniXNU-qemu、macOS-ForSheng 和 UniXNU-sheng，列出可复用方法和使用条件。`context --json` 的 `references` 提供本地路径和版本，`last_system` 单独列出最近一次系统测试。参考副本放在 `out/references/`，不进入提交。离线查索引无需克隆，复建方式见[验证记录](evidence/Q8B-references.md)。
+
+```powershell
+python scripts/dev.py refs --topic launchd --json
+python scripts/dev.py refs --check --json
+python scripts/dev.py refs --collection out/v09/beta5/usb --json
+python scripts/dev.py refs --restore out/v09/beta4/ipsw/26C5035r --json
+python scripts/dev.py system --goal services --seconds 120 --json
+```
+
+`refs --check` 要求所选主题的源码存在、远端与提交匹配且已跟踪文件无改动。`--collection` 额外核对同版 IOCryptoAcceleratorFamily 接口元数据，不能证明服务注册。
+
+`refs --restore` 用 7z 只读检查同版原始恢复盘中的 syslogd、启动任务和直接依赖。目录需包含 `141-22079-021.dmg`、`141-22079-021.dmg.trustcache` 和 `141-22233-021.dmg.aea.trustcache`。检查只在内存中进行，不修改测试包。
+
+`system` 是独立于回归矩阵的长时观测。默认使用 beta.5 包、`out/v09/beta4/verified` 中的原始 dyld 和 launchd，可通过 `--usb 路径`、`--tree 路径`、`--kit 路径` 指定。仅接受当前已核验的内核集合。默认在 getpid 后观测 30 秒，`--seconds` 接受 1 至 300。结果保存在 `out/dev/<UTC时间>/system.json`。未达目标会返回非零，六个快速对照和 ignition 的验收条件各自保留。
+
+| 目标 | 通过条件 |
+| --- | --- |
+| `--goal observe` | 进入 dyld EL0，核对本次 PID 1 身份并完成进程采样 |
+| `--goal main`（默认） | 另外要求命中配对的 LC_MAIN、字节匹配并执行首条指令 |
+| `--goal services` | 另外要求结束采样中出现 syslogd、logd、notifyd、configd、coreservicesd、recoveryosd 或 WindowServer 的运行态进程。服务响应还需单独验证 |
+
 ## 首次构建内核输入
 
 已有 v0.8 预链接 md0 对照包时，可直接做下方 APFS 测试，无需重新运行 Actions。

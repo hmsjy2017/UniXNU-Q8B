@@ -9,6 +9,7 @@
 | 最新实机 · beta.3 | APFS 挂载后出现 `unexpected SIGKILL of init`，退出原因 `9/0x1`。[实机记录](evidence/Q8B-md0.md#beta3-实机验证) |
 | 最新测试包 · beta.5 | 实机可暂缓。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
 | 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
+| 系统观测 | [三次各 120 秒](evidence/Q8B-references.md)均未命中 launchd 主程序入口，结束时仅见 kernel_task 与 launchd。 |
 | 回归 | [一键回归](README.md#一键开发与回归)通过单元测试和 7 组 ARM64 QEMU 对照。两轮同用例对比均无差异。beta.4 仍复现 9/0x8。 |
 
 ## 启动进度
@@ -35,6 +36,7 @@
 | --- | --- | --- |
 | 构建、预链接、打包 | 已验证 | [Actions 内核输入](evidence/Q8B-v08.md)与本地预链接可用。beta.5 复用 v0.8 内核。 |
 | 本地开发工具 | 已验证 | [项目上下文、回归、日志诊断和对比](evidence/Q8B-dev.md)。只记录本机运行，不自动认定实机通过。 |
+| 参考库与系统观测 | 已接入 | [三个参考项目、九项实现差异](references.toml)。支持入口验证和进程采样，完整系统环境仍待建立。 |
 | 原厂 UEFI、DarwinBoot | 实机通过 | [板型识别、报告保存、退出固件并交接 EL1](evidence/Q8B-v02.md)。 |
 | CPU0、GICv3、定时器 | 实机通过 | [19.2 MHz、INTID 27、PAC 指令往返](evidence/Q8B-v03.md)。 |
 | 多核、PSCI | 未验证 | 仅启用 CPU0。八核合成设备树通过格式检查，尚未启动副核。 |
@@ -55,6 +57,9 @@
 
 ### P0 · 定位 Image4 等待并跟踪 dyld 交接
 
+- [x] 建立参考索引，核对同版 IOAESAccelerator 接口元数据，使用原版 launchd 的 LC_MAIN 设定独立验收点。
+- [x] 离线核对同版 syslogd 任务、程序与直接依赖。现有 md0 缺少该程序及其启动配置。
+- [ ] 在独立测试卷验证 launchd 启动 syslogd，确认进程持续存活并能响应日志请求。
 - [x] 在 Image4 等待点核实 IOAESAccelerator 类大小、父类链和扩展归属，确认该时刻实例计数为 0。
 - [ ] 接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 等待返回。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
@@ -86,6 +91,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | 参考库与系统观测 | [三轮长时观测与 syslogd 离线核对](evidence/Q8B-references.md)已完成，未观察到 Image4 等待返回。 | 服务注册、主程序与基础服务待验证 |
 | 2026-12-29 | QEMU 实例检查 | [加速器基类已初始化，采样时实例数为零](evidence/Q8B-ignition.md#加速器实例)。 | 尚未验证服务注册 |
 | 2026-12-29 | beta.5 诊断 | [定位 PID 1 的控制台输出和两处等待](evidence/Q8B-ignition.md)，七组 QEMU 回归一致。 | 需要服务阳性对照，实机仍为 beta.3 |
 | 2026-12-28 | 开发工具 | [两轮回归](evidence/Q8B-dev.md)覆盖六组对照，差异分析识别出 beta.4 到 beta.5 的用户态变化。 | 实机和 launchd 主程序仍待验证 |

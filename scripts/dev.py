@@ -13,6 +13,7 @@ import time
 import tomllib
 
 from devlog import compare, read_log
+import references
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT/'out/dev'
@@ -121,10 +122,24 @@ def context():
                                   milestones=row['trace']['milestones'])
         if len(runs) == len(CASES) + 1:
             break
+    system = None
+    for path in sorted(RUNS.glob('*/system.json'), reverse=True):
+        try:
+            report = json.loads(path.read_text(encoding='utf-8'))
+            if not isinstance(report, dict) or report.get('schema_version') != 1:
+                continue
+            system = {k: report[k] for k in ('goal', 'ok', 'report', 'error', 'sample_seconds', 'dyld_el0', 'launchd_main',
+                      'service_processes', 'stop', 'image4_gate_entered', 'image4_gate_returned',
+                      'aes_instances') if k in report}
+            system['head'] = (report.get('git') or {}).get('head')
+            break
+        except (OSError, ValueError):
+            continue
     return dict(board=board['board'], page_size=board['arch']['page_size'], git=git_state(),
                 goal=goal, documented=latest, todo=todo,
                 areas={area['id']: area['status'] for area in port['area']},
-                last_local_runs=runs, sources=['STATUS.md', 'porting.toml', 'board.toml', 'out/dev'])
+                references=references.inventory(compact=True), last_system=system,
+                last_local_runs=runs, sources=['STATUS.md', 'porting.toml', 'board.toml', 'references.toml', 'out/dev'])
 
 
 def packages(overrides):
@@ -171,11 +186,11 @@ def doctor(env, paths, kit, cases):
                 tools=tools, missing=missing, packages=checks)
 
 
-def execute(cmd, log, env):
+def execute(cmd, log, env, timeout=180):
     with log.open('wb') as stream:
         try:
             return subprocess.run([sys.executable, '-B', *cmd], cwd=ROOT, env=env,
-                                  stdout=stream, stderr=subprocess.STDOUT, timeout=180).returncode
+                                  stdout=stream, stderr=subprocess.STDOUT, timeout=timeout).returncode
         except (OSError, subprocess.TimeoutExpired) as exc:
             stream.write(f'\nERROR: {exc}\n'.encode())
             return 1
@@ -259,11 +274,63 @@ def diff(logs, case):
     return dict(logs=list(map(display, logs)), **compare(*map(read_log, logs)))
 
 
+def system_result(observation, goal):
+    if observation['stop'] != 'sample_end':
+        return 'unexpected stop: ' + observation['stop']
+    if not observation['dyld_el0']:
+        return 'dyld entry not observed'
+    if goal != 'observe' and not observation['launchd_main']:
+        return 'launchd main not observed in the sample'
+    if goal == 'services' and not observation['service_processes']:
+        return 'no tracked service process observed'
+    return None
+
+
+def system_run(args, env):
+    if not 1 <= args.seconds <= 300:
+        raise ValueError('sample duration must be 1..300 seconds')
+    kit = find_kit(env, args.kit)
+    if not kit:
+        raise ValueError('no matching XnuPrelink, check --kit')
+    folder = RUNS/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    folder.mkdir(parents=True)
+    log = folder/'system.log'
+    cmd = ['tests/qemu_system.py', str(args.usb.resolve()), '--kit', str(kit),
+           '--tree', str(args.tree.resolve()), '--seconds', str(args.seconds)]
+    report = dict(schema_version=1, goal=args.goal, git=git_state(), usb=display(args.usb.resolve()),
+                  log=display(log), report=display(folder/'system.json'))
+    code = execute(cmd, log, env, timeout=args.seconds+150)
+    output = log.read_text(encoding='utf-8', errors='replace').strip()
+    if code:
+        report['error'] = output[-500:] or f'system runner exit {code}'
+    else:
+        report.update(json.loads(output))
+        report['error'] = system_result(report, args.goal)
+    report['ok'] = report['error'] is None
+    temp = folder/'system.tmp'
+    temp.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+    temp.rename(folder/'system.json')
+    return report
+
+
 def cli():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--json', action='store_true', help='emit one compact JSON object')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('context', aliases=['status'], help='project facts, open tasks and local history')
+    refs = commands.add_parser('refs', help='compare pinned ports with Q8B, offline')
+    refs.add_argument('--topic', choices=references.TOPICS)
+    compare_inputs = refs.add_mutually_exclusive_group()
+    compare_inputs.add_argument('--collection', type=Path, metavar='USB', help='check sheng family metadata against a staged Q8B package')
+    compare_inputs.add_argument('--restore', type=Path, metavar='DIR', help='audit the original syslogd job and caches offline')
+    refs.add_argument('--kit', type=Path)
+    refs.add_argument('--check', action='store_true', help='require matching revisions, clean tracked files and paths')
+    system = commands.add_parser('system', help='observe dyld, launchd LC_MAIN and service processes in QEMU')
+    system.add_argument('--goal', choices=('observe', 'main', 'services'), default='main')
+    system.add_argument('--seconds', type=int, default=30)
+    system.add_argument('--kit', type=Path)
+    system.add_argument('--usb', type=Path, default=ROOT/CASES['static'][0])
+    system.add_argument('--tree', type=Path, default=ROOT/'out/v09/beta4/verified')
     commands.add_parser('test', help='run repository unit tests')
     commands.add_parser('diagnose', help='extract milestones from one QEMU log').add_argument('log', type=Path)
     delta = commands.add_parser('diff', help='compare two logs or the last two runs of one case')
@@ -285,6 +352,20 @@ def cli():
 
 
 def dispatch(args):
+    if args.command == 'refs':
+        if args.collection and args.topic not in (None, 'kernel'):
+            raise ValueError('--collection requires the kernel topic')
+        if args.restore and args.topic not in (None, 'services'):
+            raise ValueError('--restore requires the services topic')
+        topic = 'kernel' if args.collection else 'services' if args.restore else args.topic
+        data = references.inventory(topic, args.check or bool(args.collection))
+        if args.collection and data['ok']:
+            data['provider_check'] = references.provider_check(args.collection, find_kit(environment(), args.kit))
+        if args.restore and data.get('ok', True):
+            data['service_check'] = references.service_check(args.restore)
+        return data
+    if args.command == 'system':
+        return system_run(args, environment())
     if args.command in ('context', 'status'):
         return context()
     if args.command == 'diagnose':

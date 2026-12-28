@@ -1,0 +1,114 @@
+schema_version = 1
+profile = "macos-27.3-26C5035r"
+page_size = 16384
+arch = "arm64e"
+
+[projects.qemu]
+repo = "xVanTuring/UniXNU-qemu"
+revision = "03c4080f61a362446976940f555aa921be7e2855"
+branch = "main"
+target = "iPadOS 17.7.11 / 21H461 · virt · 4 KiB"
+scope = "参考虚拟设备、只读磁盘和进程采样。排除 iPadOS 二进制、4 KiB 页表和 HVF 专属路径。"
+
+[projects.recovery]
+repo = "CrossDarwin/macOS-ForSheng"
+revision = "ca57db73c066162323e77156a9f0f1d72b1de4ff"
+branch = "26.5"
+target = "macOS 26.5 / 25F71 · XNU 12377.121.6 · 16 KiB"
+scope = "参考入口与恢复服务取证。同版 XNU 仍有 ABI 差异，排除开发版认证例外、跳过 ignition 和 UI 补丁。"
+
+[projects.sheng]
+repo = "UniXNU/UniXNU-sheng"
+revision = "68e4e530477c6629341bcb4603cd3306bd337d9f"
+branch = "main"
+target = "macOS 27.3 / 26C5035r · SM8550 · CPU 16 KiB"
+scope = "参考同版用户态、服务依赖与卷布局。排除板级地址、设备标识、SM8550 驱动和二进制补丁。"
+
+[topics.boot]
+local = ["tests/qemu_md0.py", "ci/native.toml"]
+baseline = "快速回归直接交接单核内核，跳过固件。"
+qemu = {paths=["board.toml", "scripts/run-qemu.py", "scripts/qemu_esp.py"], finding="EDK II 和 ESP 启动，分离 TCG/HVF 与显示参数。"}
+recovery = {paths=["scripts/observe_macos26_kernel.py", "scripts/prepare_macos26_qemu_ui.py"], finding="通过配对产物、平台 UUID 和执行检查点验证启动。"}
+sheng = {paths=["board.toml", "package/BootProgress.c"], finding="按系统版本选择参数并保留各阶段进度。"}
+reuse = "另设 UEFI→DarwinBoot 测试，核对真实交接、计时器与启动参数。保留直接交接作为快速对照。"
+requires = "专用 virt ESP、AArch64 固件、与虚拟平台匹配的 ADT。"
+
+[topics.kernel]
+local = ["board.toml", "configs/q8b_macos_defconfig", "scripts/prelink.py"]
+baseline = "16 KiB，v0.8 预链接集合。板级组件未列 SoftwareAES。"
+qemu = {paths=["board.toml", "configs/qemu_root_defconfig"], finding="构建 SoftwareAES，启用原生 AES、VirtIO 块和验证根组件。"}
+recovery = {paths=["scripts/build_macos26_xnu.py", "config/sheng_defconfig"], finding="区分实际构建脚本和参考配置，按 25F71 匹配内核及驱动。"}
+sheng = {paths=["board.toml", "configs/sheng_macos_defconfig", "scripts/build-gop-legacy-display-27.py", "scripts/software-aes-26C5035r.json", "package/SoftwareAesProbe.cpp"], finding="macOS 覆盖项由显示构建器嵌入 SoftwareAES。探针加载 IOCryptoAcceleratorFamily 并启动提供者，和仅预链接父类有别。"}
+reuse = "检查 IOAESAccelerator 服务是否注册，按固定上游 ABI 验证独立组件构建和链接，再做 ignition 返回对照。"
+requires = "新的匹配原生内核输入和预链接验证。禁止空实现或关闭 Image4。"
+
+[topics.adt]
+local = ["dts/q8b.dts", "scripts/report.py", "tests/qemu_md0.py"]
+baseline = "只在临时副本替换 GIC、内存窗口和 RAMDisk 等槽，计时器 19.2 MHz。"
+qemu = {paths=["scripts/make-qemu-adt.py"], finding="从 virt FDT 取得 MMIO 描述，按加速器配置计时器。"}
+recovery = {paths=["scripts/native_devtree.py"], finding="区分模拟输入节点与实机树，校验 chosen 卷标识。"}
+sheng = {paths=["dts/sheng.dts", "board.toml"], finding="板级 DTS 与分版本的 ADT 属性分离。"}
+reuse = "为模拟器单独生成并检查中断与 VirtIO 节点，实机保留 SC8280XP 地址。"
+requires = "与所选 QEMU 机器类型、内存范围和中断控制器一致的 FDT。"
+
+[topics.storage]
+local = ["scripts/prelink.py", "tests/qemu_md0.py"]
+baseline = "md0 内存盘，仅保留 1 GiB 早期窗口，尚无外部块设备。"
+qemu = {paths=["scripts/build-os-root.py", "scripts/run-qemu.py"], finding="通过两块只读 VirtIO 设备分别提供 OS 和 SystemOS。"}
+recovery = {paths=["scripts/build_macos26_storage.py", "scripts/observe_macos26_kernel.py"], finding="按存储头文件构建传输层，并接入只读块镜像。"}
+sheng = {paths=["scripts/build-userdata-root-image.py", "board.toml"], finding="把系统镜像分区间放入 userdata，实机通过 UFS 读取。"}
+reuse = "先验证只读扇区、容量和 GPT，再验证根设备发现。虚拟块驱动与实机驱动分别验收。"
+requires = "匹配的 VirtIO 驱动、ADT、中断与 DMA 测试，拒绝宿主物理盘。"
+
+[topics.apfs]
+local = ["scripts/apfs_probe.py", "scripts/restore_probe.py"]
+baseline = "128 MiB APFS 恢复子集，60 个文件，无完整系统卷和持久 Data。"
+qemu = {paths=["configs/qemu_root_defconfig", "scripts/build-os-root.py"], finding="只读根、SystemOS 联合挂载及可写 Data 种子分工。"}
+recovery = {paths=["scripts/prepare_macos26_recovery.py", "scripts/prepare_qemu_isc.py", "docs/status.md"], finding="验证 BaseSystem 配对，建立独立 ISC 测试盘和临时 Data。"}
+sheng = {paths=["board.toml", "configs/sheng_macos_defconfig"], finding="同版根卷、启动清单、Data 模板属主及持久区域各有约束。"}
+reuse = "分开验收恢复卷和正式 OS。对每个卷记录构建号、摘要、角色、认证结果、挂载点及读写范围。"
+requires = "同版原始系统材料与受支持认证链。md0 挂载成功不等于系统卷已认证。"
+
+[topics.dyld]
+local = ["tests/qemu_md0.py", "scripts/restore_probe.py", "evidence/Q8B-md0.md"]
+baseline = "beta.5 观察到 dyld 两个 EL0 块。静态依赖检查未覆盖运行期服务。"
+qemu = {paths=["README.md", "configs/qemu_root_defconfig"], finding="区分已加载动态链接器与共享缓存可用，保留缺少 SystemOS 时的对照。"}
+recovery = {paths=["scripts/prepare_macos26_recovery.py", "scripts/observe_macos26_kernel.py"], finding="核对原始 dyld 和用户态入口，单独验证到主程序的交接。"}
+sheng = {paths=["configs/sheng_macos_defconfig", "package/BootDiagExport.c"], finding="启用缓存启动，并留存缓存加载诊断。"}
+reuse = "关联同一 PID 的 EL0、系统调用与服务等待，按证据区分 ignition 阻塞和共享缓存缺失。"
+requires = "固定 26C5035r，保留原始签名与信任缓存。"
+
+[topics.launchd]
+local = ["tests/qemu_system.py", "scripts/restore_probe.py"]
+baseline = "内核 init exec 返回 0，仍需证明主程序首条指令已执行。"
+qemu = {paths=["scripts/run-qemu.py", "README.md"], finding="明确区分原版 OS 根和静态用户态样本。"}
+recovery = {paths=["scripts/observe_macos26_kernel.py"], finding="从 LC_MAIN 和真实 dyld 栈求入口，核验 EL0、入口字节与首条指令完成。"}
+sheng = {paths=["package/BootProgress.c", "scripts/check-boot-lifecycle.py"], finding="分开记录进程启动阶段和退出原因。"}
+reuse = "system 使用配对启动文件定位 ASLR 后的入口。进程名或 exec 成功不能单独判定 main。"
+requires = "原始 arm64e 切片、可信摘要、经核验的当前内核进程布局。"
+
+[topics.services]
+local = ["tests/qemu_system.py", "scripts/references.py", "evidence/restore-26C5035r.sha256"]
+baseline = "beta.5 缺少 syslogd 与任务配置。26C5035r 原始 RestoreRamDisk 中有两者，程序的三个直接依赖已列入恢复子集。"
+qemu = {paths=["scripts/qemu-ps.py"], finding="通过 allproc 记录 PID、状态与名称。脚本固定的页表和字段偏移仅适用于其内核。"}
+recovery = {paths=["docs/status.md", "scripts/observe_macos26_kernel.py"], finding="在 main 之后持续观察 recoveryosd、coreservicesd 和 WindowServer。"}
+sheng = {paths=["package/BootProgressLifecycle.h", "scripts/check-boot-lifecycle.py"], finding="用进程事件、退出与丢失计数诊断服务生命周期。"}
+reuse = "用 refs --restore 核对 syslogd 和 com.apple.syslogd.plist。按 Q8B 内核布局采样进程，后续验证 com.apple.system.logger 的实际响应。"
+requires = "main 已执行，配套服务程序、配置、Data 和运行期依赖均可用。"
+
+[topics.services.candidate]
+source = "26C5035r/141-22079-021.dmg"
+label = "com.apple.syslogd"
+program = "usr/sbin/syslogd"
+job = "System/Library/LaunchDaemons/com.apple.syslogd.plist"
+endpoint = "com.apple.system.logger"
+state = "offline_verified_only"
+
+[topics.graphics]
+local = ["tests/screen.py", "patches/xnu/q8b-screen.patch"]
+baseline = "目前仅固件帧缓冲和内核诊断。"
+qemu = {paths=["scripts/run-qemu.py", "scripts/build-qemu-metal.py"], finding="ramfb 与可选 Mac 宿主 GPU 是两条不同显示路径。"}
+recovery = {paths=["scripts/recovery_ui_evidence.py", "scripts/qemu_recovery_input.py"], finding="通过界面状态与输入前后的变化验证交互。"}
+sheng = {paths=["board.toml", "scripts/check-offline-gop-presentation.py"], finding="同版 GOP 传输与 Adreno 740 依赖分开检查。"}
+reuse = "先验证 CPU 帧缓冲连续刷新、WindowServer 存活和输入响应，再独立适配 Adreno 690。"
+requires = "有效显示描述、图形服务和输入设备。Windows TCG 不使用 HVF 或 Mac Metal。"
