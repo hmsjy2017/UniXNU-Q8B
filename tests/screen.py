@@ -19,6 +19,16 @@ def fragment(tree):
                         ('vfs_mountroot', 'boot_progress_stage("vfs_mountroot enter");')]:
         marker = f'q8b_log(Q8B_STAGE, "{stage} enter");'
         assert bsd.count(marker) == 1 and bsd.split(marker)[1].lstrip().startswith(call)
+    root = bsd.split('err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);')[1]
+    end = 'q8b_log(Q8B_ROOT, q8b_root);'
+    root = root[:root.index(end) + len(end)]
+    iokit = (tree/'iokit/bsddev/IOKitBSDInit.cpp').read_text()
+    wait = iokit.split('q8b_log(Q8B_STAGE, "IOFindBSDRoot waitForService");')[1].lstrip()
+    assert wait.startswith('service = IOService::waitForService( matching, &t );')
+    assert wait.split(';', 1)[1].lstrip().startswith('q8b_log(Q8B_STAGE, service ?')
+    mount = bsd.split('if (0 == (err = vfs_mountroot())) {')[1].split("rootdevice[0] =")[0]
+    assert 'BSD root: %.64s' in root and 'IOFindBSDRoot error=' in root
+    assert mount.index('authentication pending') < mount.index('break;') < mount.index('failed errno=')
     trust = (tree/'bsd/kern/kern_trustcache.c').read_text()
     variants = trust.split('trust_cache_runtime_init(void)\n{')[1:]
     assert len(variants) == 3
@@ -44,7 +54,21 @@ static struct {
 extern int vsnprintf(char *, __SIZE_TYPE__, const char *, va_list);
 void test_panic(const char *panic_format_str, va_list *panic_args)
 {
-""" + panic + "}\n"
+""" + panic + """
+}
+extern int snprintf(char *, __SIZE_TYPE__, const char *, ...) __attribute__((format(printf, 3, 4)));
+void test_root(int err, const char *rootdevice)
+{
+""" + root + """
+}
+void test_mount(int err)
+{
+    do {
+        if (!err) {
+""" + mount + """
+    } while (0);
+}
+"""
 
 
 if __name__ == '__main__':

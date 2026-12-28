@@ -18,6 +18,8 @@ PROFILE = BOARD['board']['os_profile']
 WORK = ROOT/'out/prelink-host/q8b'/PROFILE/'q8b_prelink'
 CACHE_SHA = 'd1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9'
 INIT = '0xfffffe0009840dd4'
+APFS = 'com.apple.filesystems.apfs'
+STORAGE = {APFS, 'com.apple.driver.AppleEffaceableStorage', 'com.apple.iokit.IOStorageFamily'}
 # Python sources and fixtures in UniXNU's gitlink 0ac4483f0ae82dda136c6fb831e43ddeb7924c30.
 KIT_SHA = '1ef8d57fffb6a20302035e5a2991a7bee3e50730557c1c64000df246a8ccd710'
 
@@ -80,9 +82,9 @@ def read_input(archive, revision):
     return data
 
 
-def dependencies(cache, kit):
+def dependencies(cache, kit, md0_probe=False):
     require(sha(cache) == CACHE_SHA, 'expected decompressed mac17j 26C5035r kernelcache')
-    spec()
+    settings = spec()
     select_kit(kit)
     from fileset_emit import Image, dependency_closure
     image = Image(cache.read_bytes())
@@ -90,6 +92,12 @@ def dependencies(cache, kit):
     members = closure.intersection(image.entries)
     require(len(closure) == 14 and len(members) == 7 and set(ROOTS) <= members,
             'unexpected security component dependencies')
+    if md0_probe:
+        extended = dependency_closure(image, (*ROOTS, APFS))
+        require(APFS in settings['roots'] and extended == closure | STORAGE
+                and STORAGE <= image.entries.keys() and not STORAGE & closure,
+                'unexpected APFS probe dependencies')
+        closure, members = extended, members | STORAGE
     print('Verified mac17j kernelcache and selected', sorted(closure))
     return closure, members
 
@@ -99,7 +107,7 @@ def assemble(args):
     require(not dest.exists(), 'choose a new output directory')
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     data = read_input(args.archive, revision)
-    closure, members = dependencies(args.cache, args.kit)
+    closure, members = dependencies(args.cache, args.kit, args.md0_probe)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as directory:
         native = Path(directory)/'native.noctf'
@@ -110,6 +118,8 @@ def assemble(args):
                '--early-security-init', AMFI + '=' + INIT, '--output', candidate]
         for root in ROOTS:
             cmd += ['--root', root]
+        if args.md0_probe:
+            cmd += ['--root', APFS]
         result = subprocess.run(cmd)
         if result.returncode:
             failure = candidate.with_suffix('.json')
@@ -124,7 +134,7 @@ def assemble(args):
         info.update(mode='prelinked', revision=revision, sha256=report['candidate_sha256'],
                     source_native_sha256=hashlib.sha256(data).hexdigest(),
                     inputs=report['inputs'], closure=sorted(closure), page_size=16384)
-        publish(dest, candidate, info)
+        publish(dest, candidate, info, md0_probe=args.md0_probe)
 
 
 if __name__ == '__main__':
@@ -135,6 +145,8 @@ if __name__ == '__main__':
         p = sub.add_parser(name)
         p.add_argument('--cache', required=True, type=Path)
         p.add_argument('--kit', type=Path, default=UP/'kits/XnuPrelink')
+        p.add_argument('--md0-probe', action='store_true',
+                       help='include APFS and probe a blank 4 MiB RAM disk (expected mount failure)')
         if name == 'assemble':
             p.add_argument('archive', type=Path)
             p.add_argument('--output', type=Path, default=ROOT/'out/prelinked-usb')
@@ -142,6 +154,6 @@ if __name__ == '__main__':
     if args.action == 'export':
         export()
     elif args.action == 'check':
-        dependencies(args.cache, args.kit)
+        dependencies(args.cache, args.kit, args.md0_probe)
     else:
         assemble(args)

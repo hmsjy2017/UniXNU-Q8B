@@ -3,7 +3,7 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. QEMU reached root device lookup with the v0.8 ADT."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. The v0.8 board photo shows no panic at the last visible marker. QEMU read a blank md0 and retried after ENODEV."
 
 [[area]]
 id = "configuration"
@@ -29,8 +29,8 @@ configuration = ["UEFI removable path with a payload driver, no firmware replace
 procedure = ["scripts/build-efi.sh and scripts/smoke.sh"]
 findings = ["Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
 completion = ["Obtain a report on Q8B."]
-limits = ["Physical v0.7 returned from trust_cache_runtime_init. No root volume."]
-next_action = ["Check the v0.8 CTRR status handoff on Q8B."]
+limits = ["Physical v0.8 used the v0.7 kernel. No BSD markers or root volume."]
+next_action = ["Verify the root device wait marker on a newly built kernel."]
 evidence = [{kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
 
 [[area]]
@@ -64,16 +64,16 @@ evidence = [{kind = "source", reference = "patches/darwinboot/q8b-window.patch",
 [[area]]
 id = "storage"
 status = "planned"
-paths = ["board.toml"]
-components = []
+paths = ["board.toml", "scripts/prelink.py", "tests/qemu_md0.py"]
+components = ["XnuPrelink"]
 inputs = ["Board storage SKU, PCIe link, DMA, controller and GPT."]
-configuration = ["No storage controller or writable Data enabled."]
+configuration = ["Optional --md0-probe adds APFS and a blank 4 MiB RAM disk. No hardware controller or Data enabled."]
 procedure = ["Inventory selected medium and SMMU stream IDs."]
-findings = ["Firmware file I/O ends at ExitBootServices."]
+findings = ["Firmware file I/O ends at ExitBootServices. QEMU selected md0 and issued a read before vfs_mountroot returned ENODEV."]
 completion = ["Read signed system volumes and mount Data."]
-limits = ["No XNU storage driver selected."]
-next_action = ["Verify read-only controller access and map on test media."]
-evidence = []
+limits = ["No physical storage driver selected. No mountable root volume."]
+next_action = ["Confirm the md0 handoff on Q8B and identify a controller for read-only testing."]
+evidence = [{kind = "source", reference = "evidence/Q8B-md0.md", result = "QEMU observed B_READ, buf_biodone and a second root lookup."}]
 
 [[area]]
 id = "display"
@@ -183,6 +183,6 @@ configuration = ["Serial output and FAT report."]
 procedure = ["Run tests/boot_v02.py out/v03/usb and the separate QEMU virt IRQ test."]
 findings = ["EL1 handoff verified using a freestanding receiver. Physical v0.7 reproduced the ml_unsafe_kernel_text assertion. With virt GIC addresses and the v0.8 ADT, QEMU reached IOFindBSDRoot."]
 completion = ["Match serial and USB observations on hardware."]
-limits = ["The PL011 fixture stays in tests/. No v0.8 hardware result yet."]
-next_action = ["Check that the old assertion is gone and record the last visible BSD stage."]
-evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v06.md", result = "Physical v0.6 reported both interfaces missing at trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v08.md", result = "Reusing the v0.7 kernel with the corrected ADT reached the root service wait in QEMU."}]
+limits = ["The v0.8 photo shows both registrations and no panic. The reused kernel cannot show BSD progress."]
+next_action = ["Capture IOFindBSDRoot waitForService on the default path and the md0 mount result separately."]
+evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v06.md", result = "Physical v0.6 reported both interfaces missing at trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v08.md", result = "The v0.8 board photo ends at PE_lockdown_iokit without a visible panic. QEMU reached the root service wait."}]

@@ -1,4 +1,6 @@
 * text=auto eol=lf
+# Unified diff context starts with a space before the source indentation.
+*.patch whitespace=-space-before-tab
 *.efi binary
 *.EFI binary
 *.png binary

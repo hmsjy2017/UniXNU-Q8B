@@ -17,6 +17,9 @@ WORK = ROOT/'out/host/q8b'/BOARD['board']['os_profile']/'q8b_macos'
 CI = ROOT/'ci'
 LOADER = CI/'loader'
 UP = Path(os.environ.get('UNIXNU', ROOT.parent/'UniXNU')).resolve()
+MD0_SIZE = 4 << 20
+MD0_PATH = 'Payloads/blank-md0.img'
+MD0_ARGS = ['rd=md0', 'offline-apfs-load=1']
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -82,7 +85,7 @@ def inspect_macho(data):
     return dict(entry=hex(entry),base=hex(base),span=top-base,segments=len(segments),
                 threaded_starts=heads)
 
-def prepare(dest):
+def prepare(dest, *, md0_probe=False):
     wanted = {'EFI/BOOT/BOOTAA64.EFI','EFI/UniXNU/Drivers/DarwinBoot.efi','EFI/UniXNU/Payloads/Q8bProbe.efi'}
     for row in (LOADER/'SHA256SUMS').read_text().splitlines():
         digest,name = row.split('  ',1)
@@ -91,12 +94,27 @@ def prepare(dest):
         (dest/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(LOADER/name,dest/name)
     require(not wanted, 'missing loader')
-    cfg = tomllib.loads((CI/'native.toml').read_text())
+    menu = (CI/'native.toml').read_text()
+    cfg = tomllib.loads(menu)
     ent = cfg['entry'][1]
     require(cfg['boot']['timeout']==-1 and cfg['boot']['default']=='probe' and
             ent['type']=='xnu' and ent['path']=='Payloads/kernel.macho' and ent['confirm']
-            and ent['args'].split()==BOARD['payload']['kernel_args'], 'unsafe or mismatched menu')
-    shutil.copyfile(CI/'native.toml', dest/'EFI/UniXNU/unixnu.toml')
+            and 'initrd' not in ent and ent['args'].split()==BOARD['payload']['kernel_args'],
+            'unsafe or mismatched menu')
+    if md0_probe:
+        # Keep the hardware report and the confirmation gate unchanged.
+        title, entry_title, args = cfg['ui']['title'], ent['title'], ent['args']
+        cfg['ui']['title'] += ' | md0 probe'
+        ent['title'] = 'XNU CPU0 - blank md0 (mount failure expected)'
+        ent['initrd'] = MD0_PATH
+        ent['args'] = ' '.join([*MD0_ARGS, *BOARD['payload']['kernel_args']])
+        menu = menu.replace(f'title = "{title}"', f'title = "{cfg["ui"]["title"]}"')
+        menu = menu.replace(f'title = "{entry_title}"', f'title = "{ent["title"]}"')
+        menu = menu.replace(f'args = "{args}"',
+                            f'initrd = "{MD0_PATH}"\nargs = "{ent["args"]}"')
+        require(tomllib.loads(menu) == cfg, 'unexpected md0 menu template')
+        (dest/'EFI/UniXNU'/MD0_PATH).write_bytes(bytes(MD0_SIZE))
+    (dest/'EFI/UniXNU/unixnu.toml').write_text(menu, newline='\n')
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
         shutil.copyfile(ROOT/'evidence/q8b-cpu0.dtsi', work/'measured.dtsi')
@@ -108,11 +126,15 @@ def prepare(dest):
         # An ephemeral test identity only. No board serial, account or production secret.
         seed = format(secrets.randbelow((1<<64)-1)+1,'x')
         subprocess.run([os.sys.executable,UP/'scripts/make-adt.py','--dtb',dtb,'--os-profile',profile,
-                        '--board',ROOT/'board.toml','--unique-chip-id',seed,'--output',tree],check=True)
+                        '--board',ROOT/'board.toml','--unique-chip-id',seed,'--output',tree,
+                        *(['--data-ramdisk'] if md0_probe else [])],check=True)
         add_gic_phandle(tree)
         blob = tree.read_bytes()
         status = struct.pack('<32sI', b'kernel-ctrr-to-be-enabled', 4)
         require(blob.count(status) == 1 and status + bytes(4) in blob, 'unexpected Q8B CTRR status')
+        ramdisk = struct.pack('<32sI', b'RAMDisk', 16)
+        require(blob.count(ramdisk) == int(md0_probe) and
+                (not md0_probe or ramdisk + bytes(16) in blob), 'unexpected RAMDisk placeholder')
         for name,value in [('darwinboot-memory-size',1<<30),('dram-base',4<<30),('dram-size',12<<30)]:
             key = name.encode().ljust(32,b'\0') + struct.pack('<I',8)
             require(blob.count(key)==1 and struct.unpack_from('<Q',blob,blob.index(key)+36)[0]==value,
@@ -132,11 +154,15 @@ def stage(dest,work=WORK):
     info.update(sha256=digest, mode='native-only', revision=os.getenv('GITHUB_SHA','local'))
     publish(dest, kernel, info)
 
-def publish(dest, kernel, info):
+def publish(dest, kernel, info, *, md0_probe=False):
     require(not dest.exists(),'choose a new USB output directory')
     with tempfile.TemporaryDirectory(dir=dest.parent) as td:
         tmp = Path(td)
-        prepare(tmp)
+        if md0_probe:
+            require(info['mode'] == 'prelinked' and 'com.apple.filesystems.apfs' in info['members'],
+                    'md0 probe requires prelinked APFS')
+            info.update(md0_probe=True, ramdisk_bytes=MD0_SIZE)
+        prepare(tmp, md0_probe=md0_probe)
         shutil.copyfile(kernel,tmp/'EFI/UniXNU/Payloads/kernel.macho')
         shutil.copyfile(CI/'USB.txt',tmp/'README.txt')
         shutil.copytree(ROOT/'licenses',tmp/'licenses')

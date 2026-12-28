@@ -23,5 +23,9 @@ Q8B-v0.8-Input.zip 仅含预链接输入，不能直接启动。只有完成组�
 若两个接口均为 registered，请同时记录是否显示 trust_cache_runtime_init returned 及最后的琥珀色阶段名。
 若失败、黑屏或出现异常，记录最后画面和错误，约 30 秒后断电退出。
 新编译的 v0.8 内核还会显示 bsd_init、bsd_autoconf、IOFindBSDRoot 等阶段。
-IOFindBSDRoot enter 表示开始寻找根设备。请拍下最后画面，约 30 秒后断电。
+IOFindBSDRoot enter 表示开始寻找根设备。IOFindBSDRoot waitForService 表示即将等待根设备匹配。请拍下最后画面，约 30 秒后断电。
+仅当菜单带 md0 probe 时，第 2 项使用 4 MiB 空白内存盘。请保留 EFI 中的 blank-md0.img。
+带根设备结果行的新内核预计显示 BSD root: md0 和 vfs_mountroot failed errno=19。
+这是空白盘预期的挂载失败。重试期间琥珀色提示可能再次显示 IOFindBSDRoot enter。
+请记录红色 PANIC 和根设备、挂载结果两行。v0.7 内核没有这两行，不能凭静止画面确认读盘。
 没有根卷，无法进入 macOS。拔掉测试盘恢复原启动方式。此项不会生成硬件报告。

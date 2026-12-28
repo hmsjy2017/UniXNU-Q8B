@@ -2,7 +2,7 @@
 
 **[U 盘操作说明](ci/USB.txt)** · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[v0.8 设备树修复](evidence/Q8B-v08.md) 让 QEMU 进入根设备查找，实机待测。测试包没有根卷、安装器或桌面。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[v0.8 设备树修复](evidence/Q8B-v08.md) 让 QEMU 进入根设备查找。实机复测照片未见旧断言，最后可见阶段是 `PE_lockdown_iokit`，实机 BSD 进度仍待确认。测试包没有根卷、安装器或桌面。
 
 ## 先运行 GitHub Actions
 
@@ -33,6 +33,18 @@ python3 scripts/prelink.py assemble Q8B-v0.8-Input.zip --cache out/host/ipsw/26C
 
 `kernel` 模式保留 v0.6 的独立内核对照路径，`mode` 为 `native-only`，预期仍会报告 Image4 缺失。两种路径均需手动确认交接。若需要在本地编译预链接输入，执行 `scripts/build-native.sh prelink`，将 `out/prelink-input/` 下的 native.noctf 和 input.json 放到 ZIP 根目录。
 
+### 可选的 md0 空白盘测试
+
+默认配置继续等待根设备。要单独测试内存盘读取和挂载失败后的重试，可用同一提交的预链接输入另建目录。需要上面的依赖和支持 AArch64 TCG 的 QEMU。
+
+```sh
+python3 scripts/prelink.py check --md0-probe --cache out/host/ipsw/26C5035r/kernelcache.decompressed
+python3 scripts/prelink.py assemble Q8B-v0.8-Input.zip --md0-probe --cache out/host/ipsw/26C5035r/kernelcache.decompressed --output out/md0-usb
+python3 tests/qemu_md0.py out/md0-usb
+```
+
+菜单带 `md0 probe` 的包会额外预链接 APFS 及其依赖，启用上游加载探针，使用 4 MiB 全零内存盘。QEMU 直接交接给内核，仅在临时副本中设置 virt 中断控制器和内存地址。通过标准包括读取 md0、`vfs_mountroot` 返回 `ENODEV`（19）和再次查找根设备。[测试记录](evidence/Q8B-md0.md) 列出了对照结果和限制。该测试没有可挂载的卷，未验证实机存储控制器。
+
 ### 实机读屏
 
 沿用原来的 1080p 显示连接，按 2 并确认启动，建议全程录像。请记录最多出现几个方块、最后一个阶段名和红色错误全文。各标记的含义如下。
@@ -43,6 +55,7 @@ python3 scripts/prelink.py assemble Q8B-v0.8-Input.zip --cache out/host/ipsw/26C
 | 再加一至三个琥珀色方块 | 依次为重定位及签名函数返回、static_if 初始化返回、即将调用 arm_vm_init |
 | 第七个方块为绿色 | arm_vm_init 和 PE_create_console 均已返回，已能通过 XNU 的新映射写屏 |
 | 绿色文字 | 关键启动阶段、IOKit 返回点和 Image4、AMFI 注册状态 |
+| BSD root 和 vfs_mountroot 结果行 | 新版内核保留最近一次根设备查找和挂载结果。空白 md0 预期返回 errno=19 |
 | 琥珀色文字 | 最近报告的启动阶段，可能仍在执行 |
 | 红色 PANIC | 屏幕诊断启用后捕获到的首条 panic，最多 288 个字符 |
 
@@ -177,7 +190,7 @@ scripts/build-native.sh
 python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
 ```
 
-开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步在实机复核 v0.8 的断言修复和根设备查找进度。
+开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步用带新读屏提示的预链接内核确认实机是否到达 `IOFindBSDRoot waitForService`。
 
 ## 来源与版本
 

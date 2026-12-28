@@ -4,10 +4,12 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+import tomllib
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import ci_usb
+import qemu_md0
 from test_port import decode
 
 def fixture_kernel():
@@ -20,6 +22,56 @@ def fixture_kernel():
     return image.ljust(16384,b'\0')
 
 class CI(unittest.TestCase):
+    def test_md0_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)/'usb'
+            kernel = Path(tmp)/'fixture'
+            kernel.write_bytes(fixture_kernel())
+            info = dict(mode='prelinked', members=[], sha256=ci_usb.sha(kernel))
+            with self.assertRaisesRegex(ValueError, 'prelinked APFS'):
+                ci_usb.publish(dest, kernel, info, md0_probe=True)
+            self.assertFalse(dest.exists())
+            info['members'] = sorted(qemu_md0.STORAGE)
+            ci_usb.publish(dest, kernel, info, md0_probe=True)
+            base = dest/'EFI/UniXNU'
+            menu = tomllib.loads((base/'unixnu.toml').read_text())
+            self.assertEqual(menu['boot']['default'], 'probe')
+            self.assertEqual(menu['boot']['timeout'], -1)
+            entry = menu['entry'][1]
+            self.assertTrue(entry['confirm'])
+            self.assertEqual(entry['args'], 'rd=md0 offline-apfs-load=1 -v serial=3')
+            disk = (base/entry['initrd']).read_bytes()
+            self.assertEqual(disk, bytes(4 << 20))
+            self.assertIn(hashlib.sha256(disk).hexdigest() + '  EFI/UniXNU/' + entry['initrd'],
+                          (dest/'SHA256SUMS').read_text())
+            meta = json.loads((dest/'build.json').read_text())
+            self.assertTrue(meta['md0_probe'])
+            self.assertEqual(meta['ramdisk_bytes'], len(disk))
+            self.assertFalse(meta['root_volume'] or meta['boot_verified'])
+            blob = (base/'Payloads/kernel.macho.adt').read_bytes()
+            board = decode(blob)
+            self.assertEqual(board['chosen']['memory-map'], {'RAMDisk': bytes(16)})
+            self.assertEqual(struct.unpack('<3Q', board['arm-io']['ranges'])[1], 0x17000000)
+            guest = decode(qemu_md0.handoff(blob, 0x109808000))
+            self.assertEqual(guest['chosen']['memory-map']['RAMDisk'],
+                             struct.pack('<QQ', 0x109808000, len(disk)))
+            self.assertEqual(struct.unpack('<3Q', guest['arm-io']['ranges'])[1], 0x08000000)
+            self.assertEqual((base/'Payloads/kernel.macho.adt').read_bytes(), blob)
+
+    def test_md0_trace(self):
+        events = [('_native_apfs_probe_checkpoint', 0), ('_IOFindBSDRoot', 0), ('_mdevadd', 0),
+                  ('_mdevlookup', 0), ('_mdevlookup returned', 3), ('_vfs_mountroot', 0),
+                  ('_mdevopen', 3), ('_mdevstrategy', 0),
+                  ('_buf_flags returned', 0x101), ('_buf_biodone returned', 0),
+                  ('_vfs_mountroot returned', 19), ('_IOFindBSDRoot', 0)]
+        qemu_md0.verify(events)
+        for bad in [events[:-1], events + [('_panic', 1)], events[:8] + events[9:],
+                    [*events[:6], ('_mdevopen', 4), *events[7:]],
+                    [*events[:8], ('_buf_flags returned', 0x100), *events[9:]],
+                    [*events[:10], ('_vfs_mountroot returned', 0), events[-1]]]:
+            with self.assertRaises(ValueError):
+                qemu_md0.verify(bad)
+
     def test_loader_rejects_malformed_images(self):
         for offset,fmt,value in [(8,'I',0),(12,'I',12),(36,'I',0),(80,'Q',32768),
                                  (92,'I',1),(184,'I',0),(456,'Q',0)]:
@@ -60,6 +112,10 @@ class CI(unittest.TestCase):
                 digest,name = row.split('  ',1)
                 self.assertEqual(digest,hashlib.sha256((dest/name).read_bytes()).hexdigest())
             adt = decode((dest/'EFI/UniXNU/Payloads/kernel.macho.adt').read_bytes())
+            self.assertNotIn('RAMDisk', adt['chosen']['memory-map'])
+            self.assertFalse((dest/'EFI/UniXNU'/ci_usb.MD0_PATH).exists())
+            self.assertEqual((dest/'EFI/UniXNU/unixnu.toml').read_bytes(),
+                             (ci_usb.CI/'native.toml').read_bytes())
             self.assertEqual(len(adt['cpus']),1)
             self.assertEqual(adt['chosen']['kernel-ctrr-to-be-enabled'], bytes(4))
             self.assertEqual(adt['arm-io']['intc']['AAPL,phandle'], adt['arm-io']['timer']['interrupt-parent'])

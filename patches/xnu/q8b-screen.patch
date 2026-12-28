@@ -1,13 +1,14 @@
 --- a/osfmk/kern/boot_progress.h
 +++ b/osfmk/kern/boot_progress.h
-@@ -2,6 +2,15 @@
+@@ -2,6 +2,16 @@
  #ifndef XNU_BOOT_PROGRESS_H
  #define XNU_BOOT_PROGRESS_H
  #include <stdint.h>
 +/* Q8B CPU0 diagnostics. The last stage is updated in place. */
 +enum q8b_line {
 +	Q8B_VM, Q8B_BOOTSTRAP, Q8B_THREAD, Q8B_IOKIT, Q8B_TRUST,
-+	Q8B_IMAGE4, Q8B_AMFI, Q8B_STAGE, Q8B_PANIC
++	Q8B_IMAGE4, Q8B_AMFI, Q8B_ROOT, Q8B_MOUNT,
++	Q8B_STAGE, Q8B_PANIC
 +};
 +void q8b_console_start(void);
 +void q8b_log(enum q8b_line, const char *);
@@ -292,15 +293,48 @@
 +	q8b_log(Q8B_STAGE, "bsd_autoconf enter");
  	bsd_autoconf();
  
-@@ -1015,4 +1017,5 @@
+@@ -1015,9 +1017,14 @@
  
  		bsd_init_kprintf("vfs_mountroot\n");
 +		q8b_log(Q8B_STAGE, "vfs_mountroot enter");
  		boot_progress_stage("vfs_mountroot enter");
  		if (0 == (err = vfs_mountroot())) {
-@@ -1329,4 +1332,5 @@
++			q8b_log(Q8B_MOUNT, "vfs_mountroot mounted; authentication pending");
+ 			boot_progress_stage("vfs_mountroot mounted; authentication pending");
+ 			break;
+ 		}
++		char q8b_mount[64];
++		snprintf(q8b_mount, sizeof(q8b_mount), "vfs_mountroot failed errno=%d", err);
++		q8b_log(Q8B_MOUNT, q8b_mount);
+ 		rootdevice[0] = '\0';
+ #if CONFIG_NETBOOT
+@@ -1329,5 +1336,13 @@
  	kern_return_t   err;
  
 +	q8b_log(Q8B_STAGE, "IOFindBSDRoot enter");
  	err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
++	char q8b_root[96];
++	if (err) {
++		snprintf(q8b_root, sizeof(q8b_root), "IOFindBSDRoot error=0x%x", (unsigned int)err);
++	} else {
++		snprintf(q8b_root, sizeof(q8b_root), "BSD root: %.64s", rootdevice);
++	}
++	q8b_log(Q8B_ROOT, q8b_root);
  	if (err) {
+ 		printf("setconf: IOFindBSDRoot returned an error (%d);"
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -45,4 +45,5 @@
+ #include <pexpert/pexpert.h>
+ #include <kern/clock.h>
++#include <kern/boot_progress.h>
+ #if CONFIG_KDP_INTERACTIVE_DEBUGGING
+ #include <kern/debug.h>
+@@ -973,5 +974,7 @@
+ 		t.tv_nsec = 0;
+ 		matching->retain();
++		q8b_log(Q8B_STAGE, "IOFindBSDRoot waitForService");
+ 		service = IOService::waitForService( matching, &t );
++		q8b_log(Q8B_STAGE, service ? "root service matched" : "root wait returned empty");
+ 		if ((-1 != wdt) && (!service || (mountAttempts == 10))) {
+ #if !XNU_TARGET_OS_OSX || !defined(__arm64__)
