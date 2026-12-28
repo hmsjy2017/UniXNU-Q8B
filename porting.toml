@@ -3,7 +3,7 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.6 returned from PE_init_iokit and reported Image4 and AMFI missing."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. QEMU reached root device lookup with the v0.8 ADT."
 
 [[area]]
 id = "configuration"
@@ -29,8 +29,8 @@ configuration = ["UEFI removable path with a payload driver, no firmware replace
 procedure = ["scripts/build-efi.sh and scripts/smoke.sh"]
 findings = ["Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
 completion = ["Obtain a report on Q8B."]
-limits = ["Physical v0.6 reached trust_cache_runtime_init. No root volume."]
-next_action = ["Compare the prelinked boot with the standalone control."]
+limits = ["Physical v0.7 returned from trust_cache_runtime_init. No root volume."]
+next_action = ["Check the v0.8 CTRR status handoff on Q8B."]
 evidence = [{kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
 
 [[area]]
@@ -86,7 +86,7 @@ procedure = ["Compare with DarwinBoot BootVideo.h."]
 findings = ["Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive). Physical v0.6 displayed the panic. The v0.7 QEMU test preserved markers while clearing menu pixels."]
 completion = ["Retain framebuffer through handoff."]
 limits = ["No native modesetting."]
-next_action = ["Confirm menu cleanup and capture the v0.7 console on Q8B."]
+next_action = ["Capture the BSD and root lookup markers on a fresh v0.8 kernel."]
 evidence = [{kind = "source", reference = "Q8bPkg/Q8bProbe.c", result = "Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive)."}]
 
 [[area]]
@@ -170,7 +170,7 @@ procedure = ["Run Q8B XNU in prelink mode and assemble locally with scripts/prel
 findings = ["The v0.7 fileset resolved 14 dependencies without stubs. Both final code digests matched. Two assemblies yielded identical kernel bytes."]
 completion = ["Start real XNU and report the first kernel checkpoint."]
 limits = ["No Apple system files included."]
-next_action = ["Capture trust_cache_runtime_init and the first subsequent error on Q8B."]
+next_action = ["Verify the new v0.8 screen markers with a fresh prelinked build."]
 evidence = [{kind = "source", reference = "evidence/Q8B-v07.md", result = "Local assembly of the v0.7 Actions input produced an eight-member collection."}]
 
 [[area]]
@@ -181,8 +181,8 @@ components = []
 inputs = ["QEMU virt with AArch64 EDK II."]
 configuration = ["Serial output and FAT report."]
 procedure = ["Run tests/boot_v02.py out/v03/usb and the separate QEMU virt IRQ test."]
-findings = ["EL1 handoff verified using a freestanding receiver. v0.7 QEMU observed both interfaces and trust_cache_runtime_init returning. With virt GIC addresses, bsd_init reached the ml_unsafe_kernel_text assertion."]
+findings = ["EL1 handoff verified using a freestanding receiver. Physical v0.7 reproduced the ml_unsafe_kernel_text assertion. With virt GIC addresses and the v0.8 ADT, QEMU reached IOFindBSDRoot."]
 completion = ["Match serial and USB observations on hardware."]
-limits = ["The PL011 fixture stays in tests/. No v0.7 hardware result yet."]
-next_action = ["Record whether both interfaces register and the trust cache runtime returns."]
-evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v06.md", result = "Physical v0.6 reported both interfaces missing at trust_cache_runtime_init."}]
+limits = ["The PL011 fixture stays in tests/. No v0.8 hardware result yet."]
+next_action = ["Check that the old assertion is gone and record the last visible BSD stage."]
+evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v06.md", result = "Physical v0.6 reported both interfaces missing at trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v08.md", result = "Reusing the v0.7 kernel with the corrected ADT reached the root service wait in QEMU."}]

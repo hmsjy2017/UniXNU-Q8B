@@ -61,6 +61,7 @@ class CI(unittest.TestCase):
                 self.assertEqual(digest,hashlib.sha256((dest/name).read_bytes()).hexdigest())
             adt = decode((dest/'EFI/UniXNU/Payloads/kernel.macho.adt').read_bytes())
             self.assertEqual(len(adt['cpus']),1)
+            self.assertEqual(adt['chosen']['kernel-ctrr-to-be-enabled'], bytes(4))
             self.assertEqual(adt['arm-io']['intc']['AAPL,phandle'], adt['arm-io']['timer']['interrupt-parent'])
             self.assertEqual(adt['arm-io']['timer']['interrupts'][24:36],struct.pack('<III',1,11,8))
             self.assertFalse(json.loads((dest/'build.json').read_text())['boot_verified'])

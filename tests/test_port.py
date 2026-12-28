@@ -50,6 +50,7 @@ class Port(unittest.TestCase):
                 self.assertEqual('TrustCache' in tree['chosen']['memory-map'], smp)
                 self.assertEqual(len(tree['chosen']['random-seed']), 256)
                 self.assertEqual(tree['chosen']['chip-id'], struct.pack('<I', 0x6050))
+                self.assertEqual(tree['chosen']['kernel-ctrr-to-be-enabled'], struct.pack('<I', 0))
                 self.assertEqual(tree['chosen']['darwinboot-memory-size'], struct.pack('<Q', 1 << 30))
                 self.assertEqual(len(tree['cpus']), 8 if smp else 1)
                 if smp:

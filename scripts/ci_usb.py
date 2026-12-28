@@ -111,6 +111,8 @@ def prepare(dest):
                         '--board',ROOT/'board.toml','--unique-chip-id',seed,'--output',tree],check=True)
         add_gic_phandle(tree)
         blob = tree.read_bytes()
+        status = struct.pack('<32sI', b'kernel-ctrr-to-be-enabled', 4)
+        require(blob.count(status) == 1 and status + bytes(4) in blob, 'unexpected Q8B CTRR status')
         for name,value in [('darwinboot-memory-size',1<<30),('dram-base',4<<30),('dram-size',12<<30)]:
             key = name.encode().ljust(32,b'\0') + struct.pack('<I',8)
             require(blob.count(key)==1 and struct.unpack_from('<Q',blob,blob.index(key)+36)[0]==value,

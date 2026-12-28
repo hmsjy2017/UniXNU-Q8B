@@ -12,6 +12,13 @@ def fragment(tree):
                 'PE_create_console();', 'q8b_console_start();']
     positions = [arm.index(step) for step in sequence]
     assert positions == sorted(positions)
+    bsd = (tree/'bsd/kern/bsd_init.c').read_text()
+    for stage, call in [('bsd_init', 'boot_progress_stage("bsd_init enter");'),
+                        ('bsd_autoconf', 'bsd_autoconf();'),
+                        ('IOFindBSDRoot', 'err = IOFindBSDRoot('),
+                        ('vfs_mountroot', 'boot_progress_stage("vfs_mountroot enter");')]:
+        marker = f'q8b_log(Q8B_STAGE, "{stage} enter");'
+        assert bsd.count(marker) == 1 and bsd.split(marker)[1].lstrip().startswith(call)
     trust = (tree/'bsd/kern/kern_trustcache.c').read_text()
     variants = trust.split('trust_cache_runtime_init(void)\n{')[1:]
     assert len(variants) == 3

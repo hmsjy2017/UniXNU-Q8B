@@ -85,7 +85,7 @@
 +			fb[y * 1920 + x] = 0x0040ff80;
 +		}
 +	}
-+	q8b_log(Q8B_VM, "Q8B v0.7   arm_vm_init returned   PE_create_console returned");
++	q8b_log(Q8B_VM, "Q8B v0.8   arm_vm_init returned   PE_create_console returned");
 +}
 +
 +void
@@ -278,3 +278,29 @@
  #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
  	read_lbr();
  #endif
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -571,4 +571,5 @@
+ bsd_init(void)
+ {
++	q8b_log(Q8B_STAGE, "bsd_init enter");
+ 	boot_progress_stage("bsd_init enter");
+ 	struct uthread *ut;
+@@ -923,4 +924,5 @@
+ 
+ 	bsd_init_kprintf("calling bsd_autoconf\n");
++	q8b_log(Q8B_STAGE, "bsd_autoconf enter");
+ 	bsd_autoconf();
+ 
+@@ -1015,4 +1017,5 @@
+ 
+ 		bsd_init_kprintf("vfs_mountroot\n");
++		q8b_log(Q8B_STAGE, "vfs_mountroot enter");
+ 		boot_progress_stage("vfs_mountroot enter");
+ 		if (0 == (err = vfs_mountroot())) {
+@@ -1329,4 +1332,5 @@
+ 	kern_return_t   err;
+ 
++	q8b_log(Q8B_STAGE, "IOFindBSDRoot enter");
+ 	err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
+ 	if (err) {

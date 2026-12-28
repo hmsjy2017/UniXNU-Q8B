@@ -1,14 +1,16 @@
-Q8B · UniXNU v0.7 · 单核 XNU 启动实验
+Q8B · UniXNU v0.8 · 单核 XNU 启动实验
 
 这是开发内核候选，不含系统卷、安装器或桌面。仅用于已验证 v0.3 的 Dragon Q8B。
 先看 build.json 的 mode。prelinked 用于验证 Image4 和 AMFI 注册，native-only 仅供独立内核对照。
-Q8B-v0.7-Input.zip 仅含预链接输入，不能直接启动。只有完成组装且包含 EFI 目录的包才能用于下列步骤。
+Q8B-v0.8-Input.zip 仅含预链接输入，不能直接启动。只有完成组装且包含 EFI 目录的包才能用于下列步骤。
 保存工作后关机，保留旧测试盘上原有的 EFI 文件夹备份和硬件报告。
 将本目录里的 EFI 整个复制到专用 FAT32 U 盘根目录。请勿改写电脑系统盘或刷固件。
 
 用原来的 1080p 显示连接启动。建议提前开始录像。
-确认菜单标题为 v0.7 XNU，按 2 选择 XNU cold start。看到确认提示后等待一秒再按 Enter。
+确认菜单标题为 v0.8 XNU，按 2 选择 XNU cold start。看到确认提示后等待一秒再按 Enter。
 1 只保存硬件报告。3 返回固件。
+如果 build.json 标注 kernel_version 为 0.7，本包复用原内核，菜单显示 v0.8，绿色首行仍显示 v0.7。
+该版本最后的琥珀色提示可能停在 PE_lockdown_iokit。请记录原来的断言是否消失。
 请拍下左上角方块和最后一屏，记录出现过的最多方块数。方块可能被后续输出覆盖。
 三个青色方块表示进入 start_first_cpu。右侧琥珀色方块按顺序累加。
 第 1 个表示重定位及签名函数已返回。
@@ -20,4 +22,6 @@ Q8B-v0.7-Input.zip 仅含预链接输入，不能直接启动。只有完成组�
 若看到红色 PANIC，请拍清下面的错误全文，以及 Image4 和 AMFI 两行（如有）。
 若两个接口均为 registered，请同时记录是否显示 trust_cache_runtime_init returned 及最后的琥珀色阶段名。
 若失败、黑屏或出现异常，记录最后画面和错误，约 30 秒后断电退出。
+新编译的 v0.8 内核还会显示 bsd_init、bsd_autoconf、IOFindBSDRoot 等阶段。
+IOFindBSDRoot enter 表示开始寻找根设备。请拍下最后画面，约 30 秒后断电。
 没有根卷，无法进入 macOS。拔掉测试盘恢复原启动方式。此项不会生成硬件报告。

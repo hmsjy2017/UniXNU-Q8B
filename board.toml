@@ -33,6 +33,11 @@ chip_id = "6050"
 unique_chip_id = "required"
 owned_memory_size = 1073741824
 
+[adt.chosen.u32]
+# SC8280XP with DarwinBoot has no Apple CTRR handoff. XNU requires an
+# explicit 32-bit status even when the platform does not provide CTRR.
+kernel-ctrr-to-be-enabled = 0
+
 [payload.runtime]
 target = "macos27"
 build = "26C5035r"
