@@ -2,7 +2,7 @@
 
 更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
 
-**QEMU 候选已通过 SoftwareAES 自检，AppleImage4 等待 IOAESAccelerator 的调用返回非空。** 读取 ignition_blob 仍未返回。下一步核实同版启动清单和存储初始化，尚未观察到 launchd main 或 syslogd。
+**QEMU 候选已通过 SoftwareAES 自检，AppleImage4 等待 IOAESAccelerator 的调用返回非空。** 读取 ignition_blob 仍未返回。保留 Image4 匹配时，IODTNVRAM 已找到，读取启动清单哈希失败并触发 panic 7。尚未观察到 launchd main 或 syslogd。
 
 | 最近进展 | 结果 |
 | --- | --- |
@@ -64,7 +64,8 @@
 - [x] 固定 SoftwareAES 源码和头文件，限制为软件密钥，准备独立对象检查。
 - [x] 在有匹配工具链的构建机上运行 prelink 并启用 aes_object，核对 285 个槽位的认证信息与驱动重载。
 - [x] 在独立 QEMU 候选接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 服务等待返回。
-- [ ] 核实可信启动清单与存储输入。保留 Image4 匹配的对照出现 magazine 初始化错误 7。
+- [x] [区分 IODTNVRAM 查询与启动清单读取](evidence/Q8B-ignition.md#逐次核对输入)。保留匹配的 QEMU 对照在清单查询后返回错误 7。
+- [ ] 核对同版启动票据与实际启动集合的绑定关系，验证可信交接。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
 - [x] 生成并复核含原版 syslogd 和任务配置的独立 APFS 卷，实测两组均未到达 main。
 - [ ] 在独立测试卷验证 launchd 启动 syslogd，确认进程持续存活并能响应日志请求。

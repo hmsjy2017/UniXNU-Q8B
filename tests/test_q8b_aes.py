@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
 from q8b_aes_link import adapters
-from qemu_provider import WAIT, check_events
+from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, trace_inputs
 from devlog import analyze
 
 
@@ -57,6 +57,42 @@ class Provider(unittest.TestCase):
                          'Image4 service=IOAESAccelerator timeout=UINT64_MAX wait hook signature')
         self.assertEqual(result['observations']['q8b_aes_state'], -9)
         self.assertEqual(result['milestones'], ['service_wait'])
+
+    def test_image4_inputs(self):
+        path = [('nvram_cast', {0: 11}), ('_darwinExpertGetChosen', {0: 2, 30: 'command_result'}),
+                ('command_result', {0: 7}), ('mutation_flag', {8: 0}), ('magazine_read', {}),
+                ('_storageRead', {0: 3, 30: 'storage_result'}),
+                (NVRAM_GET, {0: 11, 1: 3, 30: 'nvram_value'}), ('nvram_value', {0: 0}),
+                ('storage_result', {0: 7}), ('_image4DeviceGetBootManifestHash', {30: 'manifest_result'}),
+                ('_darwinExpertGetChosen', {0: 4, 30: 90}), (NODE_GET, {0: 12, 1: 4, 30: 90}),
+                ('chosen_value', {0: 0}), ('manifest_result', {0: 7}), ('magazine_result', {0: 7})]
+        sym = {k: k for k in [n for n, _ in path]+['_panic', '_process_signature', 'complete', '_storageWrite']}
+
+        class CPU:
+            def memory(self, addr, size):
+                return {2: b'boot-command', 3: MAGAZINE_KEY, 4: b'boot-manifest-hash'}[addr]+b'\0'
+
+            def resume(self, *pcs):
+                name, values = next(self.events)
+                return {32: name, **values}
+
+        cpu = CPU()
+        with redirect_stdout(io.StringIO()) as output:
+            cpu.events = iter(path)
+            trace_inputs(cpu, sym)
+        facts = analyze(output.getvalue())['observations']
+        self.assertEqual(facts['image4_krn.zine'], 'null')
+        self.assertEqual(facts['image4_magazine'], 7)
+        for index, change in [(0, {0: 0}), (3, {8: 1}), (5, {30: 'other'}), (6, {0: 12}),
+                              (7, {0: 1}), (10, {0: 2}), (11, {0: 0}), (12, {0: 1}),
+                              (13, {0: 0}), (14, {0: 0}), (14, {32: '_storageWrite'})]:
+            with self.subTest(index=index, change=change), redirect_stdout(io.StringIO()):
+                events = path.copy()
+                name, regs = events[index]
+                events[index] = name, {**regs, **change}
+                cpu.events = iter(events)
+                with self.assertRaises(ValueError):
+                    trace_inputs(cpu, sym)
 
     def test_adapters(self):
         methods, absolute = adapters().values()

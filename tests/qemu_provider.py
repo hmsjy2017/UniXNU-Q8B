@@ -61,8 +61,72 @@ def check_events(log, sym, call, positive, magazine=False):
     require(events == expected, 'unexpected service wait sequence')
 
 
+NVRAM_GET = '__ZNK9IODTNVRAM11getPropertyEPKc'
+NODE_GET = '__ZL18kernelspaceGetNodeP15IORegistryEntryPKcPvPm'
+MAGAZINE_KEY = b'40A0DDD2-77F8-4392-B4A3-1E7304206516:krn.zine'
+
+
+def input_sites(kc, methods):
+    """Pin the return sites to the actual 26C5035r instructions before sampling."""
+    sites = {}
+    for name, method, offset, pair in (
+            ('nvram_cast', '_storageInit', 0x50, '310c009488bb0090'),
+            ('command_result', '_storageInit', 0x80, '3bd2ff9760010034'),
+            ('mutation_flag', '_storageInit', 0xf4, '49213f39e80300f9'),
+            ('nvram_value', '_storageRead', 0x4c, '10093fd7000400b4'),
+            ('chosen_value', NODE_GET, 0x4c, '10093fd7e00200b4'),
+            ('magazine_result', '_magazineInit', 0x29c, 'e00315aafd7b4ba9')):
+        pc = methods[method]+offset
+        require(kc.read(pc-4, 8) == bytes.fromhex(pair), 'revalidate Image4 '+name)
+        sites[name] = pc
+    return sites
+
+
+def trace_inputs(cpu, sym):
+    """Observe the missing-input control without reading any NVRAM contents."""
+    def at(name):
+        regs = cpu.resume(sym[name], sym['_panic'], sym['_process_signature'],
+                          sym['complete'], sym['_storageWrite'])
+        require(regs[32] == sym[name], 'unexpected stop before '+name)
+        return regs
+
+    def key(addr, expected):
+        require(cpu.memory(addr, len(expected)+1) == expected+b'\0', 'unexpected Image4 key')
+
+    nvram = at('nvram_cast')[0]
+    require(nvram, 'no IODTNVRAM service')
+    command = at('_darwinExpertGetChosen')
+    key(command[0], b'boot-command')
+    require(command[30] == sym['command_result'] and at('command_result')[0] == 7,
+            'unexpected boot-command lookup')
+    require(at('mutation_flag')[8] == 0, 'expected immutable Image4 storage')
+    print('Image4 IODTNVRAM=present boot-command=7 mutable=0', flush=True)
+
+    at('magazine_read')
+    read = at('_storageRead')
+    require(read[30] == sym['storage_result'], 'unexpected magazine read caller')
+    key(read[0], MAGAZINE_KEY)
+    get = at(NVRAM_GET)
+    require(get[0] == nvram and get[1] == read[0] and get[30] == sym['nvram_value'],
+            'unrelated NVRAM lookup')
+    require(at('nvram_value')[0] == 0 and at('storage_result')[0] == 7, 'changed NVRAM result')
+    print('Image4 krn.zine=null storage=7', flush=True)
+
+    require(at('_image4DeviceGetBootManifestHash')[30] == sym['manifest_result'],
+            'unexpected manifest caller')
+    chosen = at('_darwinExpertGetChosen')
+    key(chosen[0], b'boot-manifest-hash')
+    node = at(NODE_GET)
+    require(node[0] and node[1] == chosen[0] and node[30] == chosen[30], 'unrelated chosen lookup')
+    require(at('chosen_value')[0] == 0 and at('manifest_result')[0] == 7 and
+            at('magazine_result')[0] == 7, 'changed manifest or magazine result')
+    print('Image4 chosen=present boot-manifest-hash=null manifest=7 magazine=7', flush=True)
+
+
 def observe(cpu, sym, text, positive, magazine, poll):
-    regs = cpu.resume(sym['_process_signature'], sym['_panic'])
+    if magazine:
+        trace_inputs(cpu, sym)
+    regs = cpu.resume(sym['_process_signature'], sym['_panic'], sym['complete'], sym['_storageWrite'])
     values = state(cpu, sym)
     count = live_family(cpu, sym)
     print(f'Image4 IOAESAccelerator instances={count}', flush=True)
@@ -117,6 +181,11 @@ def run(usb, candidate, work):
                 'unexpected call to '+method)
         sym[key] = pc
         watch.append(pc)
+    for name in ('_storageWrite', '_storageRead', '_darwinExpertGetChosen', NODE_GET,
+                 '_image4DeviceGetBootManifestHash'):
+        sym[name] = methods[name]
+    if magazine:
+        sym.update(input_sites(kc, methods), magazine_read=sym['storage_result']-4)
     log = work/'service.log'
     cmd = vm_command() + ['-monitor', 'none', '-gdb', 'stdio', '-S', '-d', 'cpu', '-D', log.name,
                           '-dfilter', ','.join(f'{pc:#x}+4' for pc in watch)]

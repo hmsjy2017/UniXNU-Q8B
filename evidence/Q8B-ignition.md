@@ -90,3 +90,15 @@ python scripts/dev.py provider $dir --json
 ```
 
 本地报告 `out/dev/20261228T174255.983823Z/provider.json` 和 `out/dev/20261228T174641.414368Z/provider.json` 均符合四组预期。对照结果依次为 advanced、changed、unchanged。第二项出现更早的 panic。此处的 PASS 只表示复现预期终点。没有实机结论。
+
+### 逐次核对输入
+
+2026-12-29 · 复用 Actions #8 的四份集合和 beta.5 的 60 文件盘。执行上面的 provider 命令。报告见本地内核 worktree 的 `out/dev/20261228T180709.998749Z/provider.json`。
+
+仅在 software-service 对照中增加只读断点。核对同版调用点指令、返回地址、对象和参数指针，仅读取键名，不采集 NVRAM 数据。若提前命中写入、完成回调、签名检查或 panic，测试失败。
+
+1. `_storageInit` 得到非空 IODTNVRAM 对象。`/chosen/boot-command` 查询返回 7。Image4 记录的允许修改标志为 0。此结果仅适用于该次启动。
+2. `_legacyBlobPresent` 也调用相同的读取函数。首次探针错误地捕获了更早的调用，已改为先停在 `_magazineInit` 的直接调用点。确认同一个 IODTNVRAM 对象查询 `krn.zine` 返回空指针，`_storageRead` 返回 7。未证明底层变量不存在，也未验证实机持久化。
+3. 控制流继续。启动清单读取进入 `_darwinExpertGetChosen`，内核节点对象非空，`boot-manifest-hash` 属性查询返回空指针。清单调用和 magazine 均返回 7，随后触发既有 panic。两个 7 来自不同查询。此处没有证据表明添加 NVRAM 变量即可解除阻塞。
+
+59 项单测通过。与 `20261228T174641.414368Z/software-service.log` 的 dev.py diff 仅新增九个输入观测字段。原有 panic、服务事件和硬件密钥计数均未变。没有发布实机包。
