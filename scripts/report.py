@@ -2,6 +2,7 @@
 """Inspect a Q8B probe report and optionally prepare an offline UniXNU ADT."""
 import argparse
 import os
+import struct
 import subprocess
 import sys
 import tomllib
@@ -11,6 +12,34 @@ ROOT = Path(__file__).resolve().parents[1]
 BOARD = tomllib.loads((ROOT / 'board.toml').read_text())
 BLOCK = 32 << 20
 WINDOW = BOARD['payload']['adt']['owned_memory_size']
+
+
+def add_gic_phandle(tree):
+    """Keep the FDT handle and publish its IOKit spelling on Q8B's sole GIC."""
+    blob = bytearray(tree.read_bytes())
+    name = struct.pack('<32sI8s', b'name', 5, b'intc')
+    if blob.count(name) != 1:
+        raise ValueError('expected one Q8B intc node')
+    header = blob.index(name) - 8
+    count, = struct.unpack_from('<I', blob, header)
+    pos = header + 8
+    properties = {}
+    for _ in range(count):
+        key, size = struct.unpack_from('<32sI', blob, pos)
+        pos += 36
+        properties[key.rstrip(b'\0')] = blob[pos:pos + size]
+        pos += (size + 3) & ~3
+    handle = properties.get(b'phandle', b'')
+    parent = struct.pack('<32sI', b'interrupt-parent', 4) + handle
+    if len(handle) != 4 or not any(handle) or parent not in blob or b'interrupt-controller' not in properties:
+        raise ValueError('invalid Q8B interrupt parent')
+    if b'AAPL,phandle' in properties:
+        if properties[b'AAPL,phandle'] != handle:
+            raise ValueError('conflicting Q8B interrupt handles')
+        return
+    struct.pack_into('<I', blob, header, count + 1)
+    blob[pos:pos] = struct.pack('<32sI', b'AAPL,phandle', 4) + handle
+    tree.write_bytes(blob)
 
 
 def parse(text):
@@ -124,6 +153,7 @@ def generate(report, out, smp, seed, trust=False, assume_board=False):
     subprocess.run([sys.executable, upstream/'scripts/make-adt.py', '--dtb', out/'hardware.dtb',
                     '--os-profile', profile, '--board', ROOT/'board.toml', '--unique-chip-id', seed,
                     '--output', out/'kernel.macho.adt', *(['--trust-cache'] if trust else [])], check=True)
+    add_gic_phandle(out/'kernel.macho.adt')
     print('Offline ADT. Use the patched Q8B DarwinBoot to set the actual DRAM window.')
 
 

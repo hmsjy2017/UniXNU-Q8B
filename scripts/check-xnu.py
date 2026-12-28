@@ -29,9 +29,11 @@ print('16K',config['XNU_ARM64_16K_PAGES'],'bootstrap',config['XNU_CRYPTO_BOOTSTR
 env = kernel.version_env(modules, ctx)
 assert env["UNIXNU_XNU_COMMIT"] == revision and env["UNIXNU_XNU_ARCH"] == "arm64e"
 assert kernel.xnu_env(ctx)["XNU_ARM64_16K_PAGES"] == "1"
+assert kernel.xnu_env(ctx)["XNU_KERNEL_CHAINED_FIXUPS"] == "0"
 assert config["XNU_CRYPTO_BOOTSTRAP"] == "source"
 assert ctx.board["kernel"]["prelink"]["kernel"].endswith(".unstripped")
 queue = patches.plan(ctx, modules)
+assert any(Path(p).name == "arm64e-threaded-starts.patch" for p in queue)
 with tempfile.TemporaryDirectory(dir=root/'out') as temp:
     def git(*args):
         subprocess.run(['git',*args],cwd=temp,check=True)
@@ -70,6 +72,10 @@ with tempfile.TemporaryDirectory(dir=root/'out') as temp:
     print('PASS  Q8B native-only guards and ArmCpu override (11 optional symbols)')
     start = Path(temp,"osfmk/arm64/start.s").read_text()
     snippet = start.split("// Q8B_COLD_ENTRY_BEGIN",1)[1].split("// Q8B_COLD_ENTRY_END",1)[0]
+    mapping = start.split("// Q8B_GOP_MAP_BEGIN",1)[1].split("// Q8B_GOP_MAP_END",1)[0]
+    # The isolated assembly check has no generated assym.h or XNU symbol macros.
+    mapping = mapping.replace("PGBYTES", "16384").replace("BOOTSTRAP_TABLE_BYTES", "131072")
+    snippet += mapping.replace("EXT(q8b_boot_row)", "_q8b_boot_row")
     subprocess.run(["clang","--target=arm64e-apple-darwin","-x","assembler","-c","-","-o","marker.o"], cwd=temp, input=snippet, text=True, check=True)
     print("PASS  isolated cold-entry marker assembly, no SHENG PMGR call")
     print(f'PASS  {len(queue)} patches applied to XNU {revision}')

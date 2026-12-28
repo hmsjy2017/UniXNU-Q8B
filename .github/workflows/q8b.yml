@@ -72,7 +72,7 @@ jobs:
         if: success() && inputs.mode == 'kernel'
         uses: actions/upload-artifact@v7
         with:
-          name: Q8B-v0.4-USB
+          name: Q8B-v0.5-USB
           path: device/out/native-usb/
           if-no-files-found: error
           retention-days: 5

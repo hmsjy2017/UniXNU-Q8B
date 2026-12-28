@@ -10,6 +10,7 @@ fi
 if [[ "$(uname -s)" == Darwin ]]; then
     xcodebuild -version
     xcrun --sdk iphoneos --show-sdk-path
+    xcrun --sdk iphoneos --find ld-classic
 else
     python3 "$UNIXNU/scripts/linux/setup-toolchain.py" --check
 fi
@@ -23,13 +24,13 @@ args=(-D "$PWD" --out "$PWD/out/host" --os macos-27 --local-module "$armcpu")
 kernel="$PWD/out/host/q8b/macos-27.3-26C5035r/q8b_macos/kernel/kernel.macho"
 python3 - "$kernel" <<'PY'
 from pathlib import Path
-import sys,struct,json,hashlib
+import sys,json,hashlib
+sys.path.insert(0, 'scripts')
+from ci_usb import inspect_macho
 p = Path(sys.argv[1])
 data = p.read_bytes()
 record = json.loads(p.with_suffix('.json').read_text())
-magic,cpu,sub,kind = struct.unpack_from('<IIII',data)
-if (magic,cpu,sub&0xffffff,kind)!=(0xfeedfacf,0x100000c,2,2):
-    raise SystemExit('Expected a thin arm64e MH_EXECUTE')
+print('Standalone Mach-O', inspect_macho(data))
 if record.get('mode')!='native-only' or hashlib.sha256(data).hexdigest()!=record.get('candidate_sha256'):
     raise SystemExit('Native kernel metadata mismatch')
 print('Unbooted kernel candidate',p)

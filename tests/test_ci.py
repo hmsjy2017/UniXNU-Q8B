@@ -12,18 +12,29 @@ from test_port import decode
 
 def fixture_kernel():
     base = 0xfffffff007004000
-    image = struct.pack('<8I',0xfeedfacf,0x100000c,0x80000002,2,2,360,0,0)
-    image += struct.pack('<II16s4Q4I',0x19,72,b'__TEXT',base,16384,0,16384,5,5,0,0)
+    image = struct.pack('<8I',0xfeedfacf,0x100000c,0x80000002,2,2,440,0,0)
+    image += struct.pack('<II16s4Q4I',0x19,152,b'__TEXT',base,16384,0,16384,5,5,1,0)
+    image += struct.pack('<16s16sQQ8I',b'__thread_starts',b'__TEXT',base+1024,8,1024,2,0,0,0,0,0,0)
     image += struct.pack('<4I',5,288,6,68)+bytes(256)+struct.pack('<QQ',base+4096,0)
+    image = image.ljust(1024,b'\0') + struct.pack('<II',0,8192)
     return image.ljust(16384,b'\0')
 
 class CI(unittest.TestCase):
     def test_loader_rejects_malformed_images(self):
         for offset,fmt,value in [(8,'I',0),(12,'I',12),(36,'I',0),(80,'Q',32768),
-                                 (92,'I',1),(104,'I',0),(376,'Q',0)]:
+                                 (92,'I',1),(184,'I',0),(456,'Q',0)]:
             data = bytearray(fixture_kernel())
             struct.pack_into('<'+fmt,data,offset,value)
             with self.subTest(offset=offset), self.assertRaises(ValueError):
+                ci_usb.inspect_macho(data)
+
+    def test_standalone_rebase_table(self):
+        self.assertEqual(ci_usb.inspect_macho(fixture_kernel())['threaded_starts'], 1)
+        for offset, value in [(32, 0x80000034), (104, 0), (144, 0), (152, 16380),
+                              (1028, 0xffffffff), (1028, 16380)]:
+            data = bytearray(fixture_kernel())
+            struct.pack_into('<I', data, offset, value)
+            with self.subTest(offset=offset, value=value), self.assertRaisesRegex(ValueError, 'CHAINED|thread'):
                 ci_usb.inspect_macho(data)
 
     def test_candidate_and_wrong_record(self):
@@ -50,6 +61,7 @@ class CI(unittest.TestCase):
                 self.assertEqual(digest,hashlib.sha256((dest/name).read_bytes()).hexdigest())
             adt = decode((dest/'EFI/UniXNU/Payloads/kernel.macho.adt').read_bytes())
             self.assertEqual(len(adt['cpus']),1)
+            self.assertEqual(adt['arm-io']['intc']['AAPL,phandle'], adt['arm-io']['timer']['interrupt-parent'])
             self.assertEqual(adt['arm-io']['timer']['interrupts'][24:36],struct.pack('<III',1,11,8))
             self.assertFalse(json.loads((dest/'build.json').read_text())['boot_verified'])
             with self.assertRaisesRegex(ValueError,'new USB'):

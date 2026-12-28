@@ -1,4 +1,4 @@
-"""Only exercise the 0.4 menu in QEMU. Use the v0.3 lab receiver instead of XNU."""
+"""Exercise the current native menu in QEMU with the v0.3 lab receiver."""
 import sys,tempfile,subprocess
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))

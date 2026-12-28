@@ -1,12 +1,12 @@
 diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 --- a/osfmk/arm64/start.s
 +++ b/osfmk/arm64/start.s
-@@ -479,6 +479,61 @@
- 	add		x0, x0, EXT(LowExceptionVectorBase)@pageoff
+@@ -495,6 +495,63 @@
  	MSR_VBAR_EL1_X0
  
-+
+ 
 +	// Q8B_COLD_ENTRY_BEGIN
++	mov	x16, xzr
 +	// Only the exact measured Q8B boot display, before enabling the MMU.
 +	mrs	x9, SCTLR_EL1
 +	tbnz	x9, #0, Lq8b_skip_display
@@ -41,6 +41,7 @@ diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 +	b.ne	Lq8b_skip_display
 +	// Three cyan 24 x 24 squares with 8 pixels of separation.
 +	add	x9, x9, #60, lsl #12
++	mov	x16, x9	// Carry the validated first row through table creation.
 +	add	x9, x9, #128
 +	mov	w10, #0xffff
 +	mov	x12, #24
@@ -60,6 +61,98 @@ diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 +	dsb	sy
 +Lq8b_skip_display:
 +	// Q8B_COLD_ENTRY_END
- 
++
  	// Get the kernel memory parameters from the boot args
  	ldr		x22, [x20, BA_VIRT_BASE]			// Get the kernel virt base
+ 	ldr		x23, [x20, BA_PHYS_BASE]			// Get the kernel phys base
+@@ -641,6 +698,41 @@
+ 	// the early debugger rather than corrupting memory or forging a map.
+ 	b Lbootstrap_tables_exhausted
+ Lbootstrap_tables_ready:
++	// Q8B_GOP_MAP_BEGIN
++	// Map only the 12 x 16 KiB pages covering GOP rows 32..55 in the
++	// temporary TTBR0. x2 is the last table in use, x25 is the pool base.
++	cbz	x16, Lq8b_map_done
++	add	x9, x2, #PGBYTES
++	add	x10, x25, #(BOOTSTRAP_TABLE_BYTES >> 12), lsl #12
++	cmp	x9, x10
++	b.hs	Lq8b_map_done
++	// A 1 GiB window below 64 GiB has its identity L2 in pool page 2.
++	add	x10, x25, #(2 * PGBYTES)
++	orr	x11, x10, #3
++	ldr	x12, [x25]
++	cmp	x12, x11
++	b.ne	Lq8b_map_done
++	lsr	x11, x16, #25
++	ldr	x12, [x10, x11, lsl #3]
++	cbnz	x12, Lq8b_map_done
++	// L3 device-nGnRnE (MAIR index 3), AF, nG, EL1 RW, UXN and PXN.
++	mov	x12, #0xc0f
++	movk	x12, #0x60, lsl #48
++	orr	x12, x12, x16
++	ubfx	x13, x16, #14, #11
++	add	x13, x9, x13, lsl #3
++	mov	x14, #12
++Lq8b_map_page:
++	str	x12, [x13], #8
++	add	x12, x12, #PGBYTES
++	subs	x14, x14, #1
++	b.ne	Lq8b_map_page
++	orr	x9, x9, #3
++	str	x9, [x10, x11, lsl #3]
++	adrp	x9, EXT(q8b_boot_row)@page
++	str	x16, [x9, EXT(q8b_boot_row)@pageoff]
++Lq8b_map_done:
++	// Q8B_GOP_MAP_END
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
+ 
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -305,6 +305,25 @@
+ 	vm_kernel_slide = slide;
+ }
+ 
++/* Set by the validated cold-entry path only while using bootstrap TTBR0. */
++volatile uintptr_t q8b_boot_row;
++
++static void
++q8b_progress(unsigned int column)
++{
++	uintptr_t row = q8b_boot_row;
++	if (row == 0) {
++		return;
++	}
++	for (unsigned int y = 0; y < 24; y++) {
++		volatile uint32_t *pixels = (volatile uint32_t *)(row + y * 7680);
++		for (unsigned int x = 0; x < 24; x++) {
++			pixels[column + x] = 0x00ffbf00;
++		}
++	}
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
+ void arm_static_if_init(boot_args *args);
+ MARK_AS_FIXUP_TEXT void
+ arm_static_if_init(boot_args *args)
+@@ -358,8 +377,10 @@
+ 	unsigned int dt_entry_size = 0;
+ 
+ 	arm_slide_rebase_and_sign_image();
++	q8b_progress(128);
+ 
+ 	arm_static_if_init(args);
++	q8b_progress(160);
+ 
+ 	/* If kernel integrity is supported, use a constant copy of the boot args. */
+ 	const_boot_args = *args;
+@@ -581,6 +602,8 @@
+ 	gDramSize = *dram_size;
+ 	pmap_first_pnum = (ppnum_t)atop(gDramBase);
+ 
++	q8b_progress(192);
++	q8b_boot_row = 0;
+ 	boot_progress_stage("arm_vm_init enter");
+ 	arm_vm_init(xmaxmem, args);
+ 	boot_progress_stage("arm_vm_init returned");

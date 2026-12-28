@@ -11,7 +11,7 @@ import struct
 import subprocess
 import tempfile
 import tomllib
-from report import ROOT, BOARD
+from report import ROOT, BOARD, add_gic_phandle
 
 WORK = ROOT/'out/host/q8b'/BOARD['board']['os_profile']/'q8b_macos'
 CI = ROOT/'ci'
@@ -26,17 +26,19 @@ def require(ok, msg):
         raise ValueError(msg)
 
 def inspect_macho(data):
-    """Check the subset consumed by DarwinBoot ParseKernelHeader for MH_EXECUTE."""
+    """Check DarwinBoot's MH_EXECUTE layout and XNU's standalone rebase input."""
     require(32 <= len(data) <= 256 << 20, 'kernel size')
     magic, cpu, sub, kind, count, length = struct.unpack_from('<6I',data)
     require((magic,cpu,sub&0xffffff,kind)==(0xfeedfacf,0x100000c,2,2),'arm64e MH_EXECUTE required')
     pos, end = 32, 32+length
     require(end<=len(data) and count<=length//8, 'invalid command region')
     segments, entry = [], None
+    starts = None
     for _ in range(count):
         require(pos+8<=end,'truncated command')
         cmd,n = struct.unpack_from('<II',data,pos)
         require(n>=8 and n%8==0 and pos+n<=end,'bad command size')
+        require(cmd != 0x80000034, 'LC_DYLD_CHAINED_FIXUPS requires a kernel collection')
         if cmd==0x19:
             require(n>=72 and len(segments)<64,'bad LC_SEGMENT_64')
             addr,size,off,used,_,prot,sections = struct.unpack_from('<4Q3I',data,pos+24)
@@ -44,6 +46,18 @@ def inspect_macho(data):
             if size:
                 require(used<=size and off+used<=len(data) and addr+size<1<<64,'bad segment range')
                 segments.append((addr,addr+size,used,prot))
+            if data[pos+8:pos+24].rstrip(b'\0') == b'__TEXT':
+                for index in range(sections):
+                    section = pos + 72 + index * 80
+                    name, owner, va, length, offset = struct.unpack_from('<16s16sQQI', data, section)
+                    if name.rstrip(b'\0') != b'__thread_starts':
+                        continue
+                    require(starts is None and owner.rstrip(b'\0') == b'__TEXT',
+                            'invalid __thread_starts owner or duplicate')
+                    require(length >= 8 and length % 4 == 0 and
+                            max(off, end) <= offset <= off + used - length and va == addr + offset - off,
+                            'empty or invalid __thread_starts')
+                    starts = data[offset:offset + length]
         if cmd==5:
             require(entry is None and n==288 and struct.unpack_from('<II',data,pos+8)==(6,68),'bad LC_UNIXTHREAD')
             entry, = struct.unpack_from('<Q',data,pos+272)
@@ -54,7 +68,19 @@ def inspect_macho(data):
     require(any(lo<=entry<lo+used and prot&4 for lo,_,used,prot in segments),'entry outside executable file data')
     base, top = segments[0][0],segments[-1][1]
     require(base%0x4000==0 and base+(256<<20)<1<<64 and top-base<=254<<20,'kernel base or span')
-    return dict(entry=hex(entry),base=hex(base),span=top-base,segments=len(segments))
+    # rebase_threaded_starts skips the stride word and stops at the first sentinel.
+    require(starts is not None, 'standalone XNU requires __TEXT,__thread_starts')
+    heads = 0
+    for (relative,) in struct.iter_unpack('<I', starts[4:]):
+        if relative == 0xffffffff:
+            break
+        require(relative >= end and relative % 4 == 0 and
+                any(lo <= base + relative <= lo + used - 8 for lo, _, used, _ in segments),
+                'threaded rebase start outside kernel data')
+        heads += 1
+    require(heads > 0, 'no threaded rebase starts')
+    return dict(entry=hex(entry),base=hex(base),span=top-base,segments=len(segments),
+                threaded_starts=heads)
 
 def prepare(dest):
     wanted = {'EFI/BOOT/BOOTAA64.EFI','EFI/UniXNU/Drivers/DarwinBoot.efi','EFI/UniXNU/Payloads/Q8bProbe.efi'}
@@ -83,6 +109,7 @@ def prepare(dest):
         seed = format(secrets.randbelow((1<<64)-1)+1,'x')
         subprocess.run([os.sys.executable,UP/'scripts/make-adt.py','--dtb',dtb,'--os-profile',profile,
                         '--board',ROOT/'board.toml','--unique-chip-id',seed,'--output',tree],check=True)
+        add_gic_phandle(tree)
         blob = tree.read_bytes()
         for name,value in [('darwinboot-memory-size',1<<30),('dram-base',4<<30),('dram-size',12<<30)]:
             key = name.encode().ljust(32,b'\0') + struct.pack('<I',8)

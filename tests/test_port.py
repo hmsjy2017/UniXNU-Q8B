@@ -59,6 +59,8 @@ class Port(unittest.TestCase):
                     self.assertEqual(cpu['cluster-type'], struct.pack('<I', ord('E' if i < 4 else 'P')))
                     self.assertEqual(cpu['timebase-frequency'], struct.pack('<I', 19200000))
                 bus = tree['arm-io']
+                self.assertEqual(bus['intc']['AAPL,phandle'], bus['timer']['interrupt-parent'])
+                self.assertEqual(bus['intc']['phandle'], bus['intc']['AAPL,phandle'])
                 zero, base, _ = struct.unpack('<3Q', bus['ranges'])
                 d, ds, r, rs = struct.unpack('<4Q', bus['intc']['reg'])
                 self.assertEqual((zero, d+base, ds, r+base, rs), (0, 0x17a00000, 65536, 0x17a60000, 1<<20))

@@ -3,7 +3,7 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. XNU not booted."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. The v0.4 Q8B screen showed the three XNU cold-entry markers."
 
 [[area]]
 id = "configuration"
@@ -29,8 +29,8 @@ configuration = ["UEFI removable path with a payload driver, no firmware replace
 procedure = ["scripts/build-efi.sh and scripts/smoke.sh"]
 findings = ["Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
 completion = ["Obtain a report on Q8B."]
-limits = ["Physical v0.2 passed after ExitBootServices. No XNU observations."]
-next_action = ["Check the v0.4 cold-entry marker."]
+limits = ["Physical v0.4 reached start_first_cpu. Later XNU milestones pending."]
+next_action = ["Check the v0.5 rebase, static_if and pre-VM markers."]
 evidence = [{kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
 
 [[area]]
@@ -86,7 +86,7 @@ procedure = ["Compare with DarwinBoot BootVideo.h."]
 findings = ["Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive)."]
 completion = ["Retain framebuffer through handoff."]
 limits = ["No native modesetting."]
-next_action = ["Post-EBS scanout confirmed by v0.2. Check the XNU entry marker."]
+next_action = ["Record the amber v0.5 markers after the cyan entry markers."]
 evidence = [{kind = "source", reference = "Q8bPkg/Q8bProbe.c", result = "Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive)."}]
 
 [[area]]
@@ -170,7 +170,7 @@ procedure = ["Run Q8B XNU in kernel mode. Use stage.py only for separate manual 
 findings = ["A synthetic input tests packaging and manual confirmation."]
 completion = ["Start real XNU and report the first kernel checkpoint."]
 limits = ["No Apple system files included."]
-next_action = ["Build the native-only kernel and verify first entry."]
+next_action = ["Verify a fresh ld-classic build and capture post-rebase progress on Q8B."]
 evidence = [{kind = "source", reference = "scripts/stage.py", result = "A synthetic input tests packaging and manual confirmation."}]
 
 [[area]]
