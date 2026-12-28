@@ -11,6 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import ci_usb
 import apfs_probe
 import qemu_md0
+import restore_probe
 from test_port import decode
 
 def fixture_kernel():
@@ -23,6 +24,34 @@ def fixture_kernel():
     return image.ljust(16384,b'\0')
 
 class CI(unittest.TestCase):
+    def test_restore_inputs(self):
+        files = restore_probe.files()
+        self.assertEqual(len(files), 60)
+        self.assertTrue({'sbin/launchd', 'usr/lib/dyld'} <= files.keys())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            disk = root/'disk'
+            disk.write_bytes(b'wrong component')
+            with self.assertRaisesRegex(ValueError, 'BuildManifest'):
+                restore_probe.extract(disk, disk, root/'payload')
+            self.assertFalse((root/'payload').exists())
+            expected = {'disk': ci_usb.sha(disk)}
+            restore_probe.check_tree(root, expected)
+            for path in (root/'extra', disk):
+                path.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+                    restore_probe.check_tree(root, expected)
+                path.unlink()
+
+    def test_restore_code_directory(self):
+        directory = struct.pack('>II', 0xfade0c02, 38) + bytes(29) + b'\x02'
+        header = struct.pack('>5I', 0xfade0cc0, 58, 1, 0, 20)
+        self.assertEqual(restore_probe.cdhash(header + directory),
+                         (hashlib.sha256(directory).digest()[:20], 2))
+        for bad in [directory[:-1], directory[:-1] + b'\x01', bytes(38)]:
+            with self.assertRaises(ValueError):
+                restore_probe.cdhash(header + bad)
+
     def test_md0_package(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp)/'usb'
