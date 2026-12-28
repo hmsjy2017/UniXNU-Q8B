@@ -115,6 +115,17 @@ class Collection(unittest.TestCase):
             self.assertEqual(prelink.read_input(path, 'a'*40), data)
             with self.assertRaises(ValueError):
                 prelink.read_input(path, 'b'*40)
+            with self.assertRaisesRegex(ValueError, 'wrong provider'):
+                prelink.read_input(path, 'a'*40, 'software')
+            from q8b_aes import BAD_KAT
+            record['provider'] = dict(variant='bad-kat', source_sha256=BAD_KAT)
+            with zipfile.ZipFile(path, 'w') as z:
+                z.writestr('input.json', json.dumps(record))
+                z.writestr('native.noctf', data)
+            self.assertEqual(prelink.read_input(path, 'a'*40, 'bad-kat'), data)
+            for variant in (None, 'software'):
+                with self.assertRaises(ValueError):
+                    prelink.read_input(path, 'a'*40, variant)
 
     def test_prelink_record(self):
         raw = fixture()

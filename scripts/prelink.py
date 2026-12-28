@@ -19,6 +19,13 @@ WORK = ROOT/'out/prelink-host/q8b'/PROFILE/'q8b_prelink'
 CACHE_SHA = 'd1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9'
 INIT = '0xfffffe0009840dd4'
 APFS = 'com.apple.filesystems.apfs'
+IMAGE4 = 'com.apple.security.Image4'
+# Specific CI inputs for reproducing the provider comparison after HEAD advances.
+PROVIDER_BUILD = '965cdd9575c3420f4a4f9c9c6826a81316272ba7'
+PROVIDER_ARCHIVES = {
+    'software': 'de5f04ab4e6fd01f155290b3532db0ac79b9d49499f2c5d3e34876646879a9aa',
+    'bad-kat': '2e816fa5acc1d07a17d955dac123b028fcb7895c4a401a8b7ef3d5ca5336d64a',
+}
 STORAGE = {APFS, 'com.apple.driver.AppleEffaceableStorage', 'com.apple.iokit.IOStorageFamily'}
 # Python sources and fixtures in UniXNU's gitlink 0ac4483f0ae82dda136c6fb831e43ddeb7924c30.
 KIT_SHA = '1ef8d57fffb6a20302035e5a2991a7bee3e50730557c1c64000df246a8ccd710'
@@ -73,7 +80,7 @@ def export(output=ROOT/'out/prelink-input', variant=None):
     print('Non-bootable input for local assembly', record)
 
 
-def read_input(archive, revision):
+def read_input(archive, revision, provider=None):
     with zipfile.ZipFile(archive) as bundle:
         require(sorted(bundle.namelist()) == ['input.json', 'native.noctf'], 'expected Q8B prelink input ZIP')
         require(bundle.getinfo('input.json').file_size <= 4096 and
@@ -84,6 +91,14 @@ def read_input(archive, revision):
             record['revision'] == revision and record['kernelcache_sha256'] == CACHE_SHA and
             record['sha256'] == hashlib.sha256(data).hexdigest(), 'wrong revision, profile or input hash')
     check_input(data)
+    if provider:
+        from q8b_aes import BAD_KAT, PREPARED
+        expected = {'software': PREPARED, 'bad-kat': BAD_KAT}[provider]
+        details = record.get('provider', {})
+        require(details.get('variant') == provider and details.get('source_sha256') == expected,
+                'wrong provider input or self-test')
+    else:
+        require('provider' not in record and b'__ZTV9NativeAES\0' not in data, 'unexpected provider input')
     return data
 
 
@@ -111,8 +126,29 @@ def assemble(args):
     dest = args.output.resolve()
     require(not dest.exists(), 'choose a new output directory')
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    data = read_input(args.archive, revision)
+    if args.provider and sha(args.archive) == PROVIDER_ARCHIVES[args.provider]:
+        revision = PROVIDER_BUILD
+    data = read_input(args.archive, revision, args.provider)
     closure, members = dependencies(args.cache, args.kit, args.md0_probe)
+    if args.provider:
+        from kc_image import Image
+        from fileset_emit import prelink_info
+        from q8b_aes import check_family, check_link
+        require(args.md0_probe, 'provider comparison requires md0')
+        original = Image(args.cache.read_bytes())
+        check_family(original)
+
+        def personalities(kc):
+            entries = prelink_info(kc)[1]['_PrelinkInfoDictionary']
+            return {e['CFBundleIdentifier']: e.get('IOKitPersonalities') for e in entries
+                    if e['CFBundleIdentifier'] in (IMAGE4, ROOTS[0])}
+
+        expected = personalities(original)
+        require(IMAGE4 in members and set(expected[IMAGE4]) == {'Image4'} and
+                expected[IMAGE4]['Image4']['IONameMatch'] == 'defaults', 'wrong Image4 service')
+        del original
+    else:
+        require(not args.image4_service, 'Image4 comparison needs a linked provider')
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as directory:
         native = Path(directory)/'native.noctf'
@@ -125,6 +161,8 @@ def assemble(args):
             cmd += ['--root', root]
         if args.md0_probe:
             cmd += ['--root', APFS]
+        if args.image4_service:
+            cmd += ['--root', IMAGE4]
         result = subprocess.run(cmd)
         if result.returncode:
             failure = candidate.with_suffix('.json')
@@ -139,7 +177,20 @@ def assemble(args):
         info.update(mode='prelinked', revision=revision, sha256=report['candidate_sha256'],
                     source_native_sha256=hashlib.sha256(data).hexdigest(),
                     inputs=report['inputs'], closure=sorted(closure), page_size=16384)
-        publish(dest, candidate, info, md0_probe=args.md0_probe)
+        if args.provider:
+            kc = Image(image)
+            check_link(kc, report['native_original_branches'])
+            if not args.image4_service:
+                expected[IMAGE4] = None
+            require(personalities(kc) == expected, 'unexpected Image4 matching metadata')
+            info.update(provider=args.provider, input_zip_sha256=sha(args.archive),
+                        image4_service=args.image4_service)
+            dest.mkdir()
+            candidate.replace(dest/candidate.name)
+            (dest/'build.json').write_text(json.dumps(info, indent=2)+'\n')
+            print('QEMU collection only', args.provider, info['sha256'])
+        else:
+            publish(dest, candidate, info, md0_probe=args.md0_probe)
 
 
 if __name__ == '__main__':
@@ -154,6 +205,8 @@ if __name__ == '__main__':
                        help='include APFS and probe a blank 4 MiB RAM disk (expected mount failure)')
         if name == 'assemble':
             p.add_argument('archive', type=Path)
+            p.add_argument('--provider', choices=['software', 'bad-kat'], help='QEMU-only linked input')
+            p.add_argument('--image4-service', action='store_true', help='retain original Image4 matching metadata')
             p.add_argument('--output', type=Path, default=ROOT/'out/prelinked-usb')
     args = parser.parse_args()
     if args.action == 'export':

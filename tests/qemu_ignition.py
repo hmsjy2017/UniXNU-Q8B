@@ -135,7 +135,7 @@ def live_family(cpu, symbols):
     return count
 
 
-def trace(cpu, symbols, image4):
+def trace(cpu, symbols, image4, *, poll=None):
     cpu.stop(symbols['_panic'])
     proc = None
     mib = None
@@ -166,15 +166,23 @@ def trace(cpu, symbols, image4):
             if mib is not None:
                 require(request == mib and a[2] and not a[4], 'wrong ignition sysctl read')
                 print('sysctl read=security.mac.img4.ignition_blob')
-                gate = cpu.resume(symbols['_lck_mtx_gate_wait'], pc)
-                require(gate[32] != pc and image4(gate[30]) and gate[1], 'expected AppleImage4 gate wait')
-                inner = cpu.resume(symbols['_gate_wait'], pc)
-                require(inner[32] != pc and inner[0] == gate[1], 'gate wait mismatch')
                 require(shared == ('errno', 12) and pid == ('result', 1), 'unexpected shared region or PID')
                 require(opened == [('/dev/null', i) for i in range(3)] + [('/dev/console', 3)],
                         'wrong console setup')
                 require(console.startswith(b'Darwin Ignition Sequence Version') and
                         b'libignition: 1:' in console, 'missing ignition console output')
+                if poll:
+                    for _ in range(3):
+                        sleep = cpu.resume(poll, pc, symbols['_lck_mtx_gate_wait'])
+                        require(sleep[32] == poll and sleep[0] == 1 and
+                                cpu.memory(sleep[22]+16, 1) == b'\0', 'unexpected readiness poll')
+                        require(cpu.request('s').startswith(('T05', 'S05')), 'poll single step failed')
+                    print('Image4 ignition=readiness_poll sleeps=3')
+                    return proc
+                gate = cpu.resume(symbols['_lck_mtx_gate_wait'], pc)
+                require(gate[32] != pc and image4(gate[30]) and gate[1], 'expected AppleImage4 gate wait')
+                inner = cpu.resume(symbols['_gate_wait'], pc)
+                require(inner[32] != pc and inner[0] == gate[1], 'gate wait mismatch')
                 print('Image4 ignition=gate_wait')
                 count = live_family(cpu, symbols)
                 print(f'Image4 IOAESAccelerator instances={count}')

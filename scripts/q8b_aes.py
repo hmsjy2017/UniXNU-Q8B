@@ -53,6 +53,40 @@ def check_family(kc):
     return inherited
 
 
+def check_link(kc, branches):
+    from kc_image import Image
+    from collection import KERNEL
+    require(kc.base == BASE, 'unexpected collection base')
+    inherited = check_family(kc)
+    kernel = Image(kc.data, kc.entries[KERNEL][1])
+    symbols = {n: a for a, names in kernel.symbols().items() for n in names}
+    methods = bindings()
+    del methods[META]
+    require(len(branches) == len(methods) and {b['symbol'] for b in branches} == methods.keys(),
+            'missing family adapters')
+    for b in branches:
+        name = b['symbol']
+        pc = int(b['source'], 16)
+        bti, insn = struct.unpack('<II', kc.read(pc-4, 8))
+        destination = pc + 4*((insn & 0x1ffffff) - (insn & 0x2000000))
+        require(b['owner'] == FAMILY and int(b['target'], 16) == methods[name] == destination and
+                pc == symbols[name]+4 and bti == 0xd503245f and insn >> 26 == 5,
+                'invalid linked family branch ' + name)
+    fixups = kc.fixups()
+    table = symbols['__ZTV9NativeAES']+16
+    parent = kc.base+0x157c948+16
+    for i in range(SLOTS):
+        slot = fixups[table+i*8]
+        require(slot[1:] == fixups[parent+i*8][1:], f'linked authentication mismatch at {i}')
+        if i >= 277:
+            require(slot[0] == symbols[inherited[i-277]], f'inherited slot mismatch at {i}')
+    # gMetaClass is N_ABS in the address object. ld writes its fixed collection
+    # address literally, with no rebase, unlike the authenticated method slots.
+    parent_field = symbols['__ZN9NativeAES10superClassE']
+    require(parent_field not in fixups and kc.read(parent_field, 8) == struct.pack('<Q', bindings()[META]),
+            'wrong absolute parent class')
+
+
 def prepare(source, dest):
     cpp, header = source/'NativeAES.cpp', source/'OriginalAESABI.h'
     require(sha(cpp) == SOURCE and sha(header) == HEADER, 'expected SoftwareAES ' + REV)

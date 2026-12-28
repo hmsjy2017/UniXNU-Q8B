@@ -16,9 +16,21 @@ from restore_probe import files
 
 PROFILE = 'macos-27.3-26C5035r'
 SERVICES = {'syslogd', 'logd', 'notifyd', 'configd', 'coreservicesd', 'recoveryosd', 'WindowServer'}
-# Layout for the v0.8 Q8B kernel only. Revalidate against accessors before a new build.
+# Pinned beta.5 baseline and Actions #8 software input. Check the accessors on every run.
 COLLECTION = 'ca77819ed9c3f6fe5a58ee4c3d929e810817b2d1ac4ed94af0fbb9d097879f64'
+SOFTWARE_COLLECTION = '9c8fa2750636c92c44f17255d19489298031d643e591c12de33bc00aa96288d2'
 PID, STAT, COMM = 96, 100, 1508
+
+
+def check_proc_layout(kc, sym):
+    # Pinned XNU bsd/kern/kern_proc.c: proc_pid returns p_pid, parentholdref
+    # compares p_stat to SZOMB, and proc_name_address returns &p_comm[0].
+    for name, offset, instructions in (
+            ('_proc_pid', 72, (0xb9400260 | (PID // 4 << 10),)),
+            ('_proc_parentholdref', 92, (0x39400208 | (STAT << 10), 0x7100151f)),
+            ('_proc_name_address', 0, (0xd503245f, 0x91000000 | (COMM << 10), 0xd65f03c0))):
+        data = struct.pack(f'<{len(instructions)}I', *instructions)
+        require(kc.read(sym[name]+offset, len(data)) == data, 'revalidate process layout ' + name)
 
 
 def arm64e(data, kind):
@@ -183,18 +195,24 @@ def observe(cpu, sym, image4, launchd, dyld, seconds, result):
                                    p['name'] in SERVICES and p['state'] == 2]
 
 
-def run(usb, tree, seconds):
+def run(usb, tree, seconds, candidate=None):
     from kc_image import Image
     launchd, dyld = inputs(usb, tree)
     result = dict(target=PROFILE, page_size=PAGE, arch='arm64e', collection=COLLECTION,
                   launchd_main=False, dyld_el0=False, sample_seconds=seconds, service_processes=[])
     with tempfile.TemporaryDirectory() as tmp:
-        _, kc = prepare(usb, Path(tmp), STATIC)
+        _, kc = prepare(usb, Path(tmp), STATIC, candidate=candidate)
+        if candidate:
+            meta = json.loads((candidate/'build.json').read_text())
+            require(meta['provider'] == 'software' and meta['sha256'] == SOFTWARE_COLLECTION
+                    == hashlib.sha256(kc.data).hexdigest(), 'revalidate provider collection before system sampling')
+            result.update(collection=meta['sha256'], provider=meta['provider'])
         kernel = Image(kc.data, kc.entries[KERNEL][1])
         sym = {n: addr for addr, names in kernel.symbols().items() for n in names}
         family = Image(kc.data, kc.entries[FAMILY][1])
         sym.update({n: addr for addr, names in family.symbols().items() for n in names if n in (AES, CRYPTO)})
         check_layout(kc, sym)
+        check_proc_layout(kc, sym)
         module = Image(kc.data, kc.entries['com.apple.security.AppleImage4'][1])
         image4 = next(s for s in module.sections if s['name'] == '__text')
         cmd = vm_command() + ['-monitor', 'none', '-gdb', 'stdio', '-S']
@@ -216,7 +234,8 @@ if __name__ == '__main__':
     parser.add_argument('--tree', type=Path, required=True)
     parser.add_argument('--kit', type=Path, required=True)
     parser.add_argument('--seconds', type=int, required=True)
+    parser.add_argument('--candidate', type=Path)
     args = parser.parse_args()
     require(1 <= args.seconds <= 300, 'sample duration must be 1..300 seconds')
     select_kit(args.kit)
-    print(json.dumps(run(args.usb, args.tree, args.seconds)))
+    print(json.dumps(run(args.usb, args.tree, args.seconds, args.candidate)))

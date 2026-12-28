@@ -122,6 +122,17 @@ def context():
                                   milestones=row['trace']['milestones'])
         if len(runs) == len(CASES) + 1:
             break
+    provider = None
+    for path in sorted(RUNS.glob('*/provider.json'), reverse=True):
+        try:
+            report = json.loads(path.read_text(encoding='utf-8'))
+            if not isinstance(report, dict) or report.get('schema_version') != 1:
+                continue
+            provider = dict(report=display(path), ok=report['ok'],
+                            controls={k: v['ok'] for k, v in report['controls'].items()})
+            break
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            continue
     system = None
     for path in sorted(RUNS.glob('*/system.json'), reverse=True):
         try:
@@ -130,7 +141,7 @@ def context():
                 continue
             system = {k: report[k] for k in ('goal', 'ok', 'report', 'error', 'sample_seconds', 'dyld_el0', 'launchd_main',
                       'service_processes', 'stop', 'image4_gate_entered', 'image4_gate_returned',
-                      'aes_instances') if k in report}
+                      'aes_instances', 'provider', 'collection') if k in report}
             system['head'] = (report.get('git') or {}).get('head')
             break
         except (OSError, ValueError):
@@ -138,7 +149,7 @@ def context():
     return dict(board=board['board'], page_size=board['arch']['page_size'], git=git_state(),
                 goal=goal, documented=latest, todo=todo,
                 areas={area['id']: area['status'] for area in port['area']},
-                references=references.inventory(compact=True), last_system=system,
+                references=references.inventory(compact=True), last_system=system, last_provider=provider,
                 last_local_runs=runs, sources=['STATUS.md', 'porting.toml', 'board.toml', 'references.toml', 'out/dev'])
 
 
@@ -274,6 +285,34 @@ def diff(logs, case):
     return dict(logs=list(map(display, logs)), **compare(*map(read_log, logs)))
 
 
+def provider_run(args, env):
+    """Compare both KAT variants with and without the original Image4 personality."""
+    kit = find_kit(env, args.kit)
+    if not kit:
+        raise ValueError('no matching XnuPrelink, check --kit')
+    folder = RUNS/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    folder.mkdir(parents=True)
+    report = dict(schema_version=1, git=git_state(), directory=display(folder), ok=True, controls={})
+    for suffix in ('', '-service'):
+        for variant in ('bad-kat', 'software'):
+            label = variant+suffix
+            path = args.directory.resolve()/label
+            meta = json.loads((path/'build.json').read_bytes())
+            if meta['provider'] != variant or meta.get('image4_service', False) != bool(suffix):
+                raise ValueError('wrong comparison input '+label)
+            log = folder/(label+'.log')
+            code = execute(['tests/qemu_provider.py', str(path), '--usb', str(args.usb.resolve()),
+                            '--kit', str(kit)], log, env, timeout=150)
+            report['controls'][label] = dict(ok=code == 0, log=display(log), sha256=meta['sha256'])
+            report['ok'] &= code == 0
+    if report['ok']:
+        report['comparisons'] = [diff([folder/(a+'.log'), folder/(b+'.log')], CURRENT)
+                                 for a, b in [('bad-kat', 'software'), ('software', 'software-service'),
+                                              ('bad-kat', 'bad-kat-service')]]
+    (folder/'provider.json').write_text(json.dumps(report, indent=2)+'\n', encoding='utf-8')
+    return report
+
+
 def system_result(observation, goal):
     if observation['stop'] != 'sample_end':
         return 'unexpected stop: ' + observation['stop']
@@ -297,6 +336,8 @@ def system_run(args, env):
     log = folder/'system.log'
     cmd = ['tests/qemu_system.py', str(args.usb.resolve()), '--kit', str(kit),
            '--tree', str(args.tree.resolve()), '--seconds', str(args.seconds)]
+    if args.candidate:
+        cmd.extend(['--candidate', str(args.candidate.resolve())])
     report = dict(schema_version=1, goal=args.goal, git=git_state(), usb=display(args.usb.resolve()),
                   log=display(log), report=display(folder/'system.json'))
     code = execute(cmd, log, env, timeout=args.seconds+150)
@@ -325,10 +366,15 @@ def cli():
     compare_inputs.add_argument('--restore', type=Path, metavar='DIR', help='audit the original syslogd job and caches offline')
     refs.add_argument('--kit', type=Path)
     refs.add_argument('--check', action='store_true', help='require matching revisions, clean tracked files and paths')
+    provider = commands.add_parser('provider', help='run the four QEMU-only provider controls')
+    provider.add_argument('directory', type=Path)
+    provider.add_argument('--kit', type=Path)
+    provider.add_argument('--usb', type=Path, default=ROOT/CASES['static'][0])
     system = commands.add_parser('system', help='observe dyld, launchd LC_MAIN and service processes in QEMU')
     system.add_argument('--goal', choices=('observe', 'main', 'services'), default='main')
     system.add_argument('--seconds', type=int, default=30)
     system.add_argument('--kit', type=Path)
+    system.add_argument('--candidate', type=Path, help='verified software provider collection directory')
     system.add_argument('--usb', type=Path, default=ROOT/CASES['static'][0])
     system.add_argument('--tree', type=Path, default=ROOT/'out/v09/beta4/verified')
     commands.add_parser('test', help='run repository unit tests')
@@ -352,6 +398,8 @@ def cli():
 
 
 def dispatch(args):
+    if args.command == 'provider':
+        return provider_run(args, environment())
     if args.command == 'refs':
         if args.collection and args.topic not in (None, 'kernel'):
             raise ValueError('--collection requires the kernel topic')

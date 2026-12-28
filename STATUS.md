@@ -2,7 +2,7 @@
 
 更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
 
-**beta.5 在 QEMU 中读取 ignition_blob 时进入 AppleImage4 等待，IOAESAccelerator 实例计数为 0。** 独立驱动对象已完成编译和 ABI 核验，下一步验证链接、自检、服务注册和等待返回。未确认 launchd 主程序、基础服务或桌面。
+**QEMU 候选已通过 SoftwareAES 自检，AppleImage4 等待 IOAESAccelerator 的调用返回非空。** 读取 ignition_blob 仍未返回。下一步核实同版启动清单和存储初始化，尚未观察到 launchd main 或 syslogd。
 
 | 最近进展 | 结果 |
 | --- | --- |
@@ -10,8 +10,8 @@
 | 最新测试包 · beta.5 | 实机可暂缓。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
 | 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [三次各 120 秒](evidence/Q8B-references.md)均未命中 launchd 主程序入口，结束时仅见 kernel_task 与 launchd。 |
-| 回归 | [一键回归](README.md#一键开发与回归)通过 50 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
-| 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。链接及启动待验。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 53 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
+| 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
 
 ## 启动进度
 
@@ -63,7 +63,8 @@
 - [x] 在 Image4 等待点核实 IOAESAccelerator 类大小、父类链和扩展归属，确认该时刻实例计数为 0。
 - [x] 固定 SoftwareAES 源码和头文件，限制为软件密钥，准备独立对象检查。
 - [x] 在有匹配工具链的构建机上运行 prelink 并启用 aes_object，核对 285 个槽位的认证信息与驱动重载。
-- [ ] 接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 等待返回。
+- [x] 在独立 QEMU 候选接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 服务等待返回。
+- [ ] 核实可信启动清单与存储输入。保留 Image4 匹配的对照出现 magazine 初始化错误 7。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
 - [ ] 在独立测试卷验证 launchd 启动 syslogd，确认进程持续存活并能响应日志请求。
 - [x] 通过 `scripts/dev.py` 统一读取结构化上下文、运行 QEMU 矩阵、提取里程碑和比较历史日志。

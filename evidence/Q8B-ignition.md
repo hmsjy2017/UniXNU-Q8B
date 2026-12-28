@@ -51,4 +51,42 @@ python scripts/q8b_aes.py --source out/v09/beta5/SoftwareAES --compile
 - 可选 aes_link 延迟构造子类，限 IOBSD 已发布、父类已加载且层级和大小符合预期的情况。负对照仅将已知答案首字节 76 改为 77（十六进制），预期 KAT 为 2 且未注册。正常组需观测 KAT 为 1、注册和真实等待返回。两组均保留硬件选择器拒绝和原始系统认证。
 - **原包回归通过。** `out/dev/20261228T164915.543937Z/summary.json` 记录 50 项单测、七组 QEMU 对照，所有同组比较均为 `unchanged`。另一次 120 秒系统采样在 getpid、Image4 gate 和窗口结束时均读到 0 个实例。未观察到 launchd 主程序。
 
-下一阶段需要完成同版链接后再用正常自检与错误已知答案对照验证注册条件。保留 beta.5 的零实例负对照，分别确认服务等待返回、Ignition 读取返回和 launchd 主程序入口。若请求依赖不可用的硬件密钥，保留失败结果。
+## 同版服务与 Image4 对照
+
+2026-12-29 · [Actions #8](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52345175600) · `965cdd9575c3420f4a4f9c9c6826a81316272ba7` · 仅 ARM64 QEMU
+
+184 个补丁通过检查。复用同一原生构建树，生成软件密钥正常组和错误已知答案组。各自另做一次本地预链接，将已在依赖集合中的 `com.apple.security.Image4` 列为根，以保留它原来的 IOKit 匹配配置。四组均保留 `com.apple.security.AppleImage4`、AMFI 和 corecrypto。依赖闭包含 17 项，集合含 11 个成员。未解析引用和占位实现均为零。分别验证内核及 corecrypto 的完整性摘要、10 条家族方法跳转、父类绝对地址、285 项虚表认证信息与 8 个继承槽。
+
+| 输入 | 保留 Image4 匹配 | 自检 / 注册 / 实例 | QEMU 终点 |
+| --- | --- | --- | --- |
+| bad-kat | 否 | 2 / 0 / 0 | 服务等待未返回，PID 1 进入 gate |
+| software | 否 | 1 / 1 / 1 | 返回非空服务，PID 1 连续三次进入就绪轮询 |
+| bad-kat-service | 是 | 2 / 0 / 0 | 与 bad-kat 相同 |
+| software-service | 是 | 1 / 1 / 1 | 服务等待返回，Image4::start 触发 magazine 初始化 panic，错误值 7 |
+
+四组硬件密钥使用计数均为 0。自检组只改预期密文一位。正常组与错误组的服务等待差异支持 SoftwareAES 注册解除了第一处等待。仅有服务返回仍不足以让 `ignition_blob` 读取返回。
+
+### 第二处等待
+
+在未保留 Image4 匹配的正常组，PID 1 写出 292 字节，随后在 `__darwin_trap_ignition_get_blob` 读取就绪字节，值仍为 0。连续三次到达同一休眠调用，参数均为 1。原始 Image4::start 存在对 `_image4_kernel_v2_complete` 的调用，该回调会发布就绪状态。保持原始调用顺序，未直接调用回调或改写就绪字段。
+
+保留原始匹配后，跟踪到 Image4::start 及 `_magazineInit`。其中 `_storageRead` 返回 7，随后 `_image4DeviceGetBootManifestHash` 返回 7。当前 beta.5 ADT 的 chosen 节点没有 `boot-manifest-hash`。在 `_process_signature` 前命中 `_panic`，核对格式串和参数得到 `Image4: unable to initialize magazine: 7`。未命中完成回调。没有证据说明仅补充这一属性便能完成初始化。下一步需核实启动清单的认证来源、与实际启动集合的对应关系及存储后端。禁止以任意摘要或其他设备身份代替。
+
+### 复测
+
+已保存的输入目录可直接运行最后一行。首次组装需将 Actions 的两个 ZIP 存入同一目录。脚本只接受当前修订的配对输入，或摘要及构建修订均匹配第 8 次构建的归档。拒绝覆盖输出目录。此处不生成 EFI 测试包。
+
+```powershell
+$dir = 'out/v09/beta6/52345175600'
+$env:UNIXNU = (Resolve-Path out/UniXNU).Path
+$kit = 'out/XnuPrelink-0ac4483f0ae82dda136c6fb831e43ddeb7924c30'
+$cache = 'out/v07/ipsw/26C5035r/kernelcache.decompressed'
+foreach ($variant in 'software','bad-kat') {
+    $common = @('scripts/prelink.py','assemble',"$dir/Q8B-$variant.zip",'--kit',$kit,'--cache',$cache,'--md0-probe','--provider',$variant)
+    python @common --output "$dir/$variant"
+    python @common --image4-service --output "$dir/$variant-service"
+}
+python scripts/dev.py provider $dir --json
+```
+
+本地报告 `out/dev/20261228T174255.983823Z/provider.json` 和 `out/dev/20261228T174641.414368Z/provider.json` 均符合四组预期。对照结果依次为 advanced、changed、unchanged。第二项出现更早的 panic。此处的 PASS 只表示复现预期终点。没有实机结论。

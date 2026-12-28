@@ -72,6 +72,17 @@ def analyze(text):
             milestones.append('ignition_read')
         if line == 'Image4 ignition=gate_wait':
             facts['image4_gate_wait'] = True
+        if line == 'Image4 ignition=readiness_poll sleeps=3':
+            facts['image4_readiness_poll'] = True
+        if line == 'Image4 magazine panic=7 before process_signature':
+            facts['panic'] = 'Image4 magazine 7'
+        if line.startswith('provider q8b_aes_state='):
+            facts.update({k: int(v) for k, v in re.findall(r'(\w+)=(-?\d+)', line)})
+        if line.startswith('Image4 service=IOAESAccelerator timeout=UINT64_MAX wait hook'):
+            facts['image4_events'] = line.split()[3:]
+            milestones.append('service_wait')
+            if 'returned' in facts['image4_events']:
+                milestones.append('service_returned')
         if instances := re.fullmatch(r'Image4 IOAESAccelerator instances=(\d+)', line):
             facts['aes_instances'] = int(instances[1])
         if line == 'Image4 service=IOAESAccelerator timeout=UINT64_MAX':

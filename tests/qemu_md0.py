@@ -61,7 +61,7 @@ def handoff(tree, disk_pa, disk_size=MD0_SIZE, cache_size=0):
     return tree
 
 
-def prepare(usb, work, probe=None):
+def prepare(usb, work, probe=None, *, candidate=None):
     from kc_image import Image
     meta = json.loads((usb/'build.json').read_text())
     base = usb/'EFI/UniXNU'
@@ -90,7 +90,18 @@ def prepare(usb, work, probe=None):
                 hashlib.sha256(disk).hexdigest() == meta['ramdisk_sha256'], 'wrong APFS image')
     else:
         require(disk == bytes(MD0_SIZE), 'expected a blank md0')
-    data = (base/entry['path']).read_bytes()
+    if candidate is not None:
+        require(probe == STATIC and hashlib.sha256((base/'Payloads/kernel.macho.adt').read_bytes()).hexdigest()
+                == meta['adt_sha256'], 'expected paired beta.5 device tree')
+        control = meta
+        meta = json.loads((candidate/'build.json').read_text())
+        require(meta['provider'] in ('software', 'bad-kat') and meta['mode'] == 'prelinked' and
+                meta['page_size'] == PAGE and meta['members'] == control['members'] and
+                meta['inputs']['kernelcache_sha256'] == control['inputs']['kernelcache_sha256'],
+                'unexpected provider collection')
+        data = (candidate/'kernel.macho').read_bytes()
+    else:
+        data = (base/entry['path']).read_bytes()
     require(hashlib.sha256(data).hexdigest() == meta['sha256'] and
             STORAGE.union(ROOTS) <= set(meta['members']), 'wrong md0 collection')
     info = check_collection(data, meta['members'])

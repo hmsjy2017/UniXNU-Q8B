@@ -1,5 +1,7 @@
 """Host controls for the isolated SoftwareAES build. No prelinked kernel required."""
 import hashlib
+from contextlib import redirect_stdout
+import io
 from pathlib import Path
 import struct
 import sys
@@ -10,6 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
 from q8b_aes_link import adapters
+from qemu_provider import WAIT, check_events
+from devlog import analyze
 
 
 def example():
@@ -34,6 +38,26 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_image4_order(self):
+        sym = {WAIT: 1, '_q8b_start_software_aes': 2, '_process_signature': 3,
+               'image4_start': 4, 'storage_result': 5, 'manifest_result': 6, 'complete': 7}
+
+        def log(*pcs):
+            return ''.join(f'PC={pc:016x} X00={7:016x} X01=ffffffffffffffff X30={12:016x}\n' for pc in pcs)
+
+        with redirect_stdout(io.StringIO()):
+            check_events(log(1, 2, 3), sym, 8, False)
+            check_events(log(1, 2, 12, 3), sym, 8, True)
+            check_events(log(1, 2, 12, 4, 5, 6), sym, 8, True, True)
+            for bad in (log(1, 2, 3), log(2, 1, 12, 3), log(1, 2, 12, 7, 3),
+                        log(1, 2, 12, 3).replace('X00=0000000000000007', 'X00=0000000000000000')):
+                with self.assertRaises(ValueError):
+                    check_events(bad, sym, 8, True)
+        result = analyze('provider q8b_aes_state=-9 native_aes_registered=0\n'
+                         'Image4 service=IOAESAccelerator timeout=UINT64_MAX wait hook signature')
+        self.assertEqual(result['observations']['q8b_aes_state'], -9)
+        self.assertEqual(result['milestones'], ['service_wait'])
+
     def test_adapters(self):
         methods, absolute = adapters().values()
         self.assertEqual(methods.count('bti c'), 10)
