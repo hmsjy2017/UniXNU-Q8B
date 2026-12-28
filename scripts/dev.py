@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Local Q8B development loop. All generated data stays under out/dev/."""
+import argparse
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+
+from devlog import compare, read_log
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNS = ROOT/'out/dev'
+CASES = {
+    'blank': ('out/v08/md0-rebuilt', ''),
+    'empty': ('out/v09/usb', '--apfs'),
+    'lookup': ('out/v09/beta2/usb', '--file-probe'),
+    'macho': ('out/v09/beta3/usb', '--macho-probe'),
+    'restore': ('out/v09/beta4/usb', '--restore-probe'),
+    'static': ('out/v09/beta5/usb', '--static-probe'),
+}
+CURRENT = 'static'
+
+
+def display(path):
+    return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+
+
+def environment():
+    env = dict(os.environ, PYTHONUTF8='1')
+    up = ROOT/'out/UniXNU'
+    env.setdefault('UNIXNU', str(up if up.is_dir() else ROOT.parent/'UniXNU'))
+    env['UNIXNU'] = str(Path(env['UNIXNU']).resolve())
+    tools = ROOT/'out/ucrt64/bin'
+    if tools.is_dir():
+        env['PATH'] = str(tools) + os.pathsep + env.get('PATH', '')
+    return env
+
+
+def find_kit(env, override):
+    from prelink import select_kit
+    choices = [override.resolve()] if override else [
+        Path(env['UNIXNU'])/'kits/XnuPrelink', *sorted((ROOT/'out').glob('XnuPrelink-*'))]
+    for path in choices:
+        try:
+            select_kit(path)
+        except (OSError, ValueError):
+            continue
+        sys.path.pop(0)  # select_kit prepends the verified directory for imports.
+        return path
+    return None
+
+
+def git_state():
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=ROOT, stderr=subprocess.DEVNULL,
+                                       encoding='utf-8', errors='replace').rstrip()
+    try:
+        lines = git('status', '--porcelain=v1', '--branch').splitlines()
+        return dict(head=git('rev-parse', 'HEAD'), branch=lines[0][3:], changes=lines[1:])
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def reports():
+    for path in sorted(RUNS.glob('*/summary.json'), reverse=True):
+        try:
+            report = json.loads(path.read_text(encoding='utf-8'))
+        except (ValueError, OSError):
+            continue
+        if isinstance(report, dict) and report.get('schema_version') == 1 and isinstance(report.get('results'), dict):
+            yield report
+
+
+def history(case):
+    for report in reports():
+        result = report['results'].get(case)
+        if isinstance(result, dict) and isinstance(result.get('log'), str):
+            yield result
+
+
+def context():
+    board = tomllib.loads((ROOT/'board.toml').read_text(encoding='utf-8'))
+    port = tomllib.loads((ROOT/'porting.toml').read_text(encoding='utf-8'))
+    status = (ROOT/'STATUS.md').read_text(encoding='utf-8')
+    todo, latest = {}, {}
+    priority = None
+    for line in status.splitlines():
+        if line.startswith('## '):
+            priority = None
+        if match := re.match(r'^### (P\d+)\b', line):
+            priority = match[1]
+            todo.setdefault(priority, [])
+        if priority and line.startswith('- [ ] '):
+            todo[priority].append(line[6:])
+        if line.startswith('| 最新'):
+            key, value = line.strip('| ').split(' | ', 1)
+            kind, _, version = key.partition(' · ')
+            field = {'最新实机': 'hardware', '最新模拟': 'qemu', '最新测试包': 'package'}.get(kind, kind)
+            latest[field] = dict(version=version, summary=value)
+    goal = next((s.replace('**', '') for s in status.splitlines() if s.startswith('**')), None)
+    if not goal or not {'hardware', 'qemu', 'package'} <= latest.keys() or 'P0' not in todo:
+        raise ValueError('STATUS.md format changed, check goal, latest rows and P0 tasks')
+    runs = {}
+    for report in reports():
+        for name, row in report['results'].items():
+            if name in runs or name not in ('unit', *CASES) or not isinstance(row, dict) or 'log' not in row:
+                continue
+            facts = row.get('trace', {}).get('observations', {})
+            runs[name] = {k: row[k] for k in ('ok', 'log', 'error', 'seconds', 'tests') if k in row}
+            runs[name]['head'] = (report.get('git') or {}).get('head')
+            runs[name]['trend'] = row.get('comparison', {}).get('trend')
+            if facts:
+                runs[name].update(el0=facts['el0'], exec_reason=facts.get('exec_reason'),
+                                  milestones=row['trace']['milestones'])
+        if len(runs) == len(CASES) + 1:
+            break
+    return dict(board=board['board'], page_size=board['arch']['page_size'], git=git_state(),
+                goal=goal, documented=latest, todo=todo,
+                areas={area['id']: area['status'] for area in port['area']},
+                last_local_runs=runs, sources=['STATUS.md', 'porting.toml', 'board.toml', 'out/dev'])
+
+
+def packages(overrides):
+    paths = {name: ROOT/path for name, (path, _) in CASES.items()}
+    for spec in overrides:
+        name, _, path = spec.partition('=')
+        if name not in CASES or not path:
+            raise ValueError('expected --usb CASE=PATH')
+        paths[name] = Path(path).resolve()
+    return paths
+
+
+def doctor(env, paths, kit, cases):
+    import apfs_probe
+    from ci_usb import MD0_PATH
+    qemu = shutil.which('qemu-system-aarch64', path=env['PATH'])
+    tools = dict(python=sys.version.split()[0], qemu=qemu, kit=display(kit) if kit else None,
+                 dtc=shutil.which('dtc', path=env['PATH']), unixnu=env['UNIXNU'])
+    checks = {}
+    for name in cases:
+        path = paths[name]
+        try:
+            meta = json.loads((path/'build.json').read_text(encoding='utf-8'))
+            base = path/'EFI/UniXNU'
+            entry = tomllib.loads((base/'unixnu.toml').read_text(encoding='utf-8'))['entry'][1]
+            probe = getattr(apfs_probe, name.upper()) if name != 'blank' else None
+            if probe and meta['package_version'] != probe.version:
+                raise ValueError(f'expected {probe.version} for {name}')
+            if entry['path'] != 'Payloads/kernel.macho' or entry['initrd'] != (probe.path if probe else MD0_PATH):
+                raise ValueError('wrong kernel or RAM disk path')
+            files = [entry['path'], entry['path']+'.adt', entry['initrd']]
+            if name == 'static':
+                files.append(entry['path']+'.trustcache')
+            elif (base/(entry['path']+'.trustcache')).exists():
+                raise ValueError('unexpected trust cache')
+            missing = [f for f in files if not (base/f).is_file()]
+            if missing or meta.get('md0_probe') is not True:
+                raise ValueError(f'invalid md0 package or missing files {missing}')
+            checks[name] = dict(path=display(path), version=meta['package_version'], ok=True)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+            checks[name] = dict(path=display(path), ok=False, error=str(exc))
+    missing = [key for key in ('qemu', 'kit') if not tools[key]]
+    return dict(ok=not missing and all(c['ok'] for c in checks.values()),
+                tools=tools, missing=missing, packages=checks)
+
+
+def execute(cmd, log, env):
+    with log.open('wb') as stream:
+        try:
+            return subprocess.run([sys.executable, '-B', *cmd], cwd=ROOT, env=env,
+                                  stdout=stream, stderr=subprocess.STDOUT, timeout=180).returncode
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            stream.write(f'\nERROR: {exc}\n'.encode())
+            return 1
+
+
+def run_case(name, folder, env, paths, kit):
+    log = folder/f'{name}.log'
+    start = time.monotonic()
+    if name == 'unit':
+        cmd = ['-m', 'unittest', 'discover', '-s', 'tests', '-v', '-b']
+    else:
+        flag = CASES[name][1]
+        cmd = ['tests/qemu_md0.py', str(paths[name]), *([flag] if flag else []), '--kit', str(kit)]
+    if name != 'unit' and not kit:
+        log.write_text('ERROR: no matching XnuPrelink, check --kit\n', encoding='utf-8')
+        code = 1
+    else:
+        code = execute(cmd, log, env)
+    result = dict(ok=code == 0, exit_code=code, log=display(log),
+                  seconds=round(time.monotonic()-start, 3), error=None)
+    if name == 'unit':
+        text = log.read_text(encoding='utf-8', errors='replace')
+        match = re.search(r'^Ran (\d+) tests?', text, re.M)
+        result['tests'] = int(match[1]) if match else 0
+        result['ok'] = result['ok'] and result['tests'] > 0
+        if not result['ok']:
+            result['error'] = next((s for s in text.splitlines() if s.startswith(('FAIL:', 'ERROR:'))),
+                                   text.strip()[-400:] or 'no tests ran')
+        return result
+    result['usb'] = display(paths[name])
+    try:
+        trace = result['trace'] = read_log(log)
+        result['ok'] = result['ok'] and trace['pass_marker'] and 'md0_io' in trace['milestones'] and not trace['error']
+        if not result['ok']:
+            result['error'] = trace['error'] or f'runner exit {code}, control not confirmed'
+        previous = next(history(name), None)
+        if previous:
+            try:
+                before = read_log(ROOT/previous['log'])
+                result['comparison'] = dict(previous=previous['log'], **compare(before, trace))
+            except (OSError, ValueError) as exc:
+                result['comparison'] = dict(previous=previous['log'], trend='inconclusive', error=str(exc))
+    except (OSError, ValueError) as exc:
+        result.update(ok=False, error=str(exc))
+    return result
+
+
+def run_suite(names, env, paths, kit, quiet):
+    folder = RUNS/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    folder.mkdir(parents=True)
+    results = {}
+    report = dict(schema_version=1, git=git_state(), directory=display(folder), results=results,
+                  kit=display(kit) if kit else None)
+    for name in names:
+        result = results[name] = run_case(name, folder, env, paths, kit)
+        if not quiet:
+            facts = result.get('trace', {}).get('observations', {})
+            detail = [f'{k}={facts[k]}' for k in ('mount', 'init_exec', 'exec_reason', 'el0')
+                      if k in facts and facts[k] != 'unknown']
+            if 'tests' in result:
+                detail.append(f"{result['tests']} tests")
+            print(f"{name:8} {'PASS' if result['ok'] else 'FAIL'} {result['seconds']:6.2f}s",
+                  *detail, result['error'] or result.get('comparison', {}).get('trend', ''), file=sys.stderr)
+    report['ok'] = all(row['ok'] for row in results.values())
+    temp = folder/'summary.tmp'
+    temp.write_text(json.dumps(report, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
+    temp.rename(folder/'summary.json')
+    return report
+
+
+def diff(logs, case):
+    if not logs:
+        rows = history(case)
+        new, old = next(rows, None), next(rows, None)
+        if not old:
+            raise ValueError(f'need two completed {case} runs or two explicit log paths')
+        logs = [ROOT/old['log'], ROOT/new['log']]
+    if len(logs) != 2:
+        raise ValueError('provide both BEFORE and AFTER logs')
+    return dict(logs=list(map(display, logs)), **compare(*map(read_log, logs)))
+
+
+def cli():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--json', action='store_true', help='emit one compact JSON object')
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('context', aliases=['status'], help='project facts, open tasks and local history')
+    commands.add_parser('test', help='run repository unit tests')
+    commands.add_parser('diagnose', help='extract milestones from one QEMU log').add_argument('log', type=Path)
+    delta = commands.add_parser('diff', help='compare two logs or the last two runs of one case')
+    delta.add_argument('logs', nargs='*', type=Path)
+    delta.add_argument('--case', choices=CASES, default=CURRENT)
+    for action in ('doctor', 'boot', 'regress'):
+        help_text = {'boot': f'one QEMU control (default {CURRENT})',
+                     'regress': 'unit tests and QEMU controls', 'doctor': 'check tools and packages'}
+        cmd = commands.add_parser(action, help=help_text[action])
+        cmd.add_argument('--usb', action='append', default=[], metavar='CASE=PATH')
+        cmd.add_argument('--kit', type=Path)
+        if action == 'boot':
+            cmd.add_argument('case', nargs='?', choices=CASES, default=CURRENT)
+        else:
+            cmd.add_argument('--case', choices=CASES, action='append', help='repeat to select a subset (default all)')
+    for cmd in set(commands.choices.values()):
+        cmd.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
+    return parser.parse_args()
+
+
+def dispatch(args):
+    if args.command in ('context', 'status'):
+        return context()
+    if args.command == 'diagnose':
+        return read_log(args.log)
+    if args.command == 'diff':
+        return diff(args.logs, args.case)
+    env = environment()
+    if args.command == 'test':
+        return run_suite(['unit'], env, {}, None, args.json)
+    paths = packages(args.usb)
+    kit = find_kit(env, args.kit)
+    if args.command == 'boot':
+        names = [args.case]
+    else:
+        names = list(dict.fromkeys(args.case or CASES))
+        if args.command == 'doctor':
+            return doctor(env, paths, kit, names)
+        names.insert(0, 'unit')
+    return run_suite(names, env, paths, kit, args.json)
+
+
+if __name__ == '__main__':
+    args = cli()
+    try:
+        data = dispatch(args)
+    except (ValueError, OSError, KeyError) as exc:
+        data = dict(ok=False, error=str(exc))
+    output = dict(schema_version=1, command=args.command, ok=True)
+    output.update(data)
+    sys.stdout.reconfigure(encoding='utf-8')
+    if args.json:
+        print(json.dumps(output, ensure_ascii=False, separators=(',', ':')))
+    elif 'results' in data:
+        print('Report', data['directory']+'/summary.json')
+    elif 'changes' in data:
+        print(data['trend'], *data['logs'])
+        for key, change in data['changes'].items():
+            print(f"  {key:18} {change['before']} -> {change['after']}")
+    else:
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+    sys.exit(0 if output['ok'] else 1)

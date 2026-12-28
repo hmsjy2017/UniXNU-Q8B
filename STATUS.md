@@ -9,7 +9,7 @@
 | 最新实机 · beta.3 | APFS 挂载后出现 `unexpected SIGKILL of init`，退出原因 `9/0x1`。[实机记录](evidence/Q8B-md0.md#beta3-实机验证) |
 | 最新测试包 · beta.5 | **优先实测此包**。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
 | 最新模拟 · beta.5 | 两次签名检查和 init 执行请求都返回 0，观察到 dyld 的两个 EL0 执行块和后续系统调用入口。[对照记录](evidence/Q8B-md0.md#beta5-用户态入口) |
-| 回归 | 24 项单元测试、6 组 ARM64 QEMU 对照通过。beta.5 ZIP 解压后复测通过。beta.4 仍复现 9/0x8。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 33 项单元测试、6 组 ARM64 QEMU 对照。两轮同用例对比均无差异。beta.4 仍复现 9/0x8。 |
 
 ## 启动进度
 
@@ -33,6 +33,7 @@
 | 功能 | 当前状态 | 已确认的范围与限制 |
 | --- | --- | --- |
 | 构建、预链接、打包 | 已验证 | [Actions 内核输入](evidence/Q8B-v08.md)与本地预链接可用。beta.5 复用 v0.8 内核。 |
+| 本地开发工具 | 已验证 | [项目上下文、六组回归、日志诊断和对比](evidence/Q8B-dev.md)。只记录本机运行，不自动认定实机通过。 |
 | 原厂 UEFI、DarwinBoot | 实机通过 | [板型识别、报告保存、退出固件并交接 EL1](evidence/Q8B-v02.md)。 |
 | CPU0、GICv3、定时器 | 实机通过 | [19.2 MHz、INTID 27、PAC 指令往返](evidence/Q8B-v03.md)。 |
 | 多核、PSCI | 未验证 | 仅启用 CPU0。八核合成设备树通过格式检查，尚未启动副核。 |
@@ -54,6 +55,7 @@
 ### P0 · 验证实机并定位 dyld 后续行为
 
 - [ ] 记录 beta.5 实机结果。若需对照，再测 beta.4。停屏不能单独证明已进入 EL0。
+- [x] 通过 `scripts/dev.py` 统一读取结构化上下文、运行 QEMU 矩阵、提取里程碑和比较历史日志。
 - [x] 核对并使用同版官方 v2 StaticTrustCache。v1 RestoreTrustCache 仅作离线核对，未修改或加载。
 - [ ] 记录 dyld 打开的路径和系统调用返回值，定位首个失败点，检查共享缓存和运行期依赖。
 - [x] 完成 beta.4 逐页审计和增强复测。两组三次缓存查询均返回 KERN_NOT_FOUND，MAC 凭证更新阶段返回 EPERM。
@@ -81,6 +83,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-28 | 开发工具 | [两轮回归](evidence/Q8B-dev.md)覆盖六组对照，差异分析识别出 beta.4 到 beta.5 的用户态变化。 | 实机和 launchd 主程序仍待验证 |
 | 2026-12-28 | beta.5 | 加入官方静态缓存后，模拟中 PID 1 首次进入 dyld 的 EL0 入口。[记录](evidence/Q8B-md0.md#beta5-用户态入口) | 实机和 launchd 主程序待验证 |
 | 2026-12-28 | beta.4 诊断增强 | 60 个文件的 3,482 个代码槽通过复核，完成独立 EL0 正对照。[记录](evidence/Q8B-md0.md#诊断增强与复测边界) | 六次缓存查询均未命中 |
 | 2026-12-28 | beta.4 | 原始 launchd、dyld 和依赖已核对。模拟中 dyld 查找从 ENOENT 变为成功。[记录](evidence/Q8B-md0.md#v090-beta4-恢复环境程序加载测试) | 签名拒绝，实机待测 |

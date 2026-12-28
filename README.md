@@ -18,6 +18,49 @@ v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器
 
 </details>
 
+## 一键开发与回归
+
+已有测试包时，在仓库根目录使用 Python 3.11+ 运行以下命令。新会话先读 `context`，日常调试用 `boot`，提交前用 `regress`。
+
+```powershell
+python scripts/dev.py context --json
+python scripts/dev.py doctor
+python scripts/dev.py boot
+python scripts/dev.py regress
+python scripts/dev.py diff
+```
+
+| 命令 | 范围 |
+| --- | --- |
+| `context` 或 `status` | 读取板级配置、移植区域、Git 版本和改动、实机与模拟记录、分级待办、各用例最近一次本地结果。无需 QEMU。 |
+| `doctor` | 检查 ARM64 QEMU、固定版本 XnuPrelink、包版本及必要文件。列出 dtc 与 UniXNU 路径供单测排查。实际镜像哈希和轨迹由原测试脚本验证。 |
+| `test` | 只跑仓库单元测试。依赖与原有 unittest 相同。 |
+| `boot [用例]` | 单次 QEMU 测试，默认 `static`。例如 `boot restore` 复测 beta.4。 |
+| `regress` | 顺序跑单测和全部六组 QEMU。可用 `--case restore --case static` 缩小范围。某项失败仍继续，任一未通过时退出码非零。 |
+| `diagnose 日志` | 从单次 `tests/qemu_md0.py` 输出提取里程碑、关键返回值、退出原因和 EL0 证据。 |
+| `diff [旧日志 新日志]` | 省略路径时比较同一用例最近两次本地记录，默认 `static`，可用 `--case` 指定。 |
+
+所有命令支持 `--json`，标准输出为单个 UTF-8 对象。运行类命令的 `ok` 表示测试是否符合预期。分析类命令的 `ok` 表示读取成功，需另看 `pass_marker`、`error` 和 `trend`。每次测试单独保存到 `out/dev/<UTC时间>/`，包含原始输出、`summary.json` 和与同用例上次运行的差异。历史只保留在本机。工具不会修改启动包或自动写入实机结论。
+
+| 用例 | 默认目录 | 验证终点 |
+| --- | --- | --- |
+| `blank` | `out/v08/md0-rebuilt` | 空白 md0 挂载返回 19，再次查找根设备 |
+| `empty` | `out/v09/usb` | 空卷查找 launchd 返回 2 |
+| `lookup` | `out/v09/beta2/usb` | 文本可读，执行返回 8 |
+| `macho` | `out/v09/beta3/usb` | 找不到 dyld，退出原因 9/0x1 |
+| `restore` | `out/v09/beta4/usb` | dyld 加载成功，退出原因 9/0x8 |
+| `static` | `out/v09/beta5/usb` | dyld 进入 EL0 并发起系统调用 |
+
+工具优先使用 `UNIXNU`，否则查找 `out/UniXNU` 或相邻的 UniXNU，并在上游 kits 和 `out/XnuPrelink-*` 中按原脚本摘要选择工具。可用 `--kit 路径` 以及可重复的 `--usb 用例=路径` 覆盖。缺包时先按下方说明准备，或只选已有用例。
+
+```powershell
+python scripts/dev.py doctor --case static --usb static=out/static-usb
+python scripts/dev.py boot static --usb static=out/static-usb --json
+python scripts/dev.py diff out/v09/beta4/macho.log out/v09/beta4/restore.log --json
+```
+
+差异分析忽略地址和重复 I/O，合并相邻的同名系统调用。里程碑序列延长或缩短分别标为 `advanced`、`fewer_milestones`，其他变化标为 `changed`，相同为 `unchanged`。缺少通过标志或出现异常时标为 `inconclusive`。不同用例的目标不同，不能据此直接判定代码回退。`first_nonzero` 指向挂载、读取、签名或执行等关键操作的首个非零返回，可能属于预期对照。`el0` 区分实际观测、明确未观察到及日志未覆盖。详见[回归记录](evidence/Q8B-dev.md)。
+
 ## 首次构建内核输入
 
 已有 v0.8 预链接 md0 对照包时，可直接做下方 APFS 测试，无需重新运行 Actions。
