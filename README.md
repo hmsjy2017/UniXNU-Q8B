@@ -1,10 +1,21 @@
 # 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.4
 
-**[beta.4 测试说明](ci/APFS-restore.txt)** · [普通包操作说明](ci/USB.txt) · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
+**[支持状态与 TODO](STATUS.md)** · [启动进度](STATUS.md#启动进度) · [beta.4 测试说明](ci/APFS-restore.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[完整 v0.8 实机](evidence/Q8B-v08.md) 已越过旧断言，显示 `IOFindBSDRoot waitForService`，确认到达 BSD 根设备等待调用点。[v0.8.0-md0 实机](evidence/Q8B-md0.md) 已选中空白内存盘，挂载返回 ENODEV 后重试。v0.9.0-beta.1 在实机上挂载了空 APFS 卷，执行 `/sbin/launchd` 返回 ENOENT（2）。beta.2 在实机和 QEMU 上执行同一路径的纯文本文件均返回 ENOEXEC（8）。尚无可运行的用户空间。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**当前卡在 PID 1 执行策略检查，尚未进入用户态或桌面。**
 
-beta.3 实机收到 PID 1 SIGKILL（9/0x1）。beta.4 使用同版恢复盘的原始程序，QEMU 已能找到 dyld，随后执行策略拒绝 PID 1（9/0x8）。实机待测。
+| 环境 | 最新进展 |
+| --- | --- |
+| Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
+| ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
+| 下一步 | [实测 beta.4](ci/APFS-restore.txt)，核对执行策略拒绝原因，单独验证用户态入口。[查看待办](STATUS.md#todo) |
+
+<details>
+<summary>v0.1 至 beta.2 的实机里程碑</summary>
+
+v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[完整 v0.8 实机](evidence/Q8B-v08.md) 已越过旧断言，显示 `IOFindBSDRoot waitForService`，确认到达 BSD 根设备等待调用点。[v0.8.0-md0 实机](evidence/Q8B-md0.md) 已选中空白内存盘，挂载返回 ENODEV 后重试。v0.9.0-beta.1 在实机上挂载了空 APFS 卷，执行 `/sbin/launchd` 返回 ENOENT（2）。beta.2 在实机和 QEMU 上执行同一路径的纯文本文件均返回 ENOEXEC（8）。
+
+</details>
 
 ## 首次构建内核输入
 
@@ -176,7 +187,7 @@ python3 tests/highmem.py
 | 原生 ARM64 EFI | 交叉编译完成。QEMU virt 从 FAT32 进入 UniXNU，加载 DarwinBoot，生成并读回检测报告 |
 | 交接 | 在 QEMU 退出 Boot Services 后，用专用 Mach-O 测试程序验证 EL1、boot_args 和 ADT 中的实际内存范围。没有运行 XNU |
 | 实机 | 已确认 UEFI EL1、GOP、内存描述符、启动核 PAC 与 16 KiB 特性位。实机已验证退出固件后的 16 KiB 页别名和 PACIA/AUTIA，已收到 INTID 27。其他核心与 PSCI 尚未验证 |
-| 桌面 | 尚无根卷、Data 或用户空间。仍需适配存储、USB、显示、Adreno 690、网络、音频与电源管理 |
+| 桌面 | 已挂载临时 APFS 根卷。完整系统卷、Data 和用户空间仍待验证。仍需适配存储、USB、显示、Adreno 690、网络、音频与电源管理 |
 
 [evidence](evidence/) 保存测试输出。qemu-report.txt 来自 QEMU，不能用于板级配置。旧版 tests/virt.S 只供模拟器使用，使用 virt 专属 PL011 地址，**不可在实机运行**。v0.2 包含 handoff/ 下的独立 GOP 测试程序。移植记录见 [porting.toml](porting.toml)。
 
@@ -244,7 +255,7 @@ scripts/build-native.sh
 python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
 ```
 
-开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。尚未验证实际存储控制器、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步核对匹配版本的用户态启动文件及其依赖。
+开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。尚未验证实际存储控制器、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。当前进展见[支持状态与 TODO](STATUS.md)。
 
 ## 来源与版本
 

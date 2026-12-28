@@ -15,8 +15,8 @@ configuration = ["Local SC8280XP feed, arm64e, 16 KiB CPU pages, arch/soc/os/dev
 procedure = ["scripts/check.sh"]
 findings = ["The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected. All 183 patches apply to the pinned XNU sources."]
 completion = ["Resolve board and compile selected archives."]
-limits = ["Archive build untested."]
-next_action = ["Check kernel build with Apple toolchain."]
+limits = ["The latest board tests use the v0.8 prelinked md0 collection."]
+next_action = ["Recheck the pinned build inputs when changing the kernel or toolchain."]
 evidence = [{kind = "source", reference = "board.toml", result = "The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected."}]
 
 [[area]]
@@ -44,7 +44,7 @@ procedure = ["Use boot MPIDR 0 first, then test eight affinities at 0x100 interv
 findings = ["MIDR 0x410fd4b0, MPIDR 0x81000000, CNTFRQ 19.2 MHz, APA=3, GPA=1, TGran16=1."]
 completion = ["Confirm timer and SGI on every enabled core."]
 limits = ["Only the boot core was sampled. MP services unavailable. EL1 key writes, EL0 and SMP not tested."]
-next_action = ["CPU0 received INTID 27 on Q8B. Check the XNU ArmCpu path."]
+next_action = ["CPU0 received INTID 27 on Q8B. Check secondary CPU startup and interprocessor interrupts separately."]
 evidence = [{kind = "source", reference = "soc/sc8280xp/dts/sc8280xp.dtsi", result = "MIDR 0x410fd4b0, MPIDR 0x81000000, CNTFRQ 19.2 MHz, APA=3, GPA=1, TGran16=1."}]
 
 [[area]]
@@ -58,7 +58,7 @@ procedure = ["scripts/smoke.sh handoff"]
 findings = ["Patch rewrites chosen DRAM fields using the final EFI allocation. QEMU receiver checks both fields against boot_args."]
 completion = ["Check reservations and kernel pages on board."]
 limits = ["Memory window is for early tests only. SMMU ownership unverified."]
-next_action = ["Physical v0.2 allocated 1 GiB at 4 GiB. Check XNU early mappings."]
+next_action = ["XNU reached BSD on CPU0. Check reserved ranges and DMA mappings before expanding the 1 GiB window."]
 evidence = [{kind = "source", reference = "patches/darwinboot/q8b-window.patch", result = "Patch rewrites chosen DRAM fields using the final EFI allocation. QEMU receiver checks both fields against boot_args."}]
 
 [[area]]
@@ -176,7 +176,7 @@ evidence = [{kind = "source", reference = "evidence/Q8B-v07.md", result = "Local
 [[area]]
 id = "diagnostics"
 status = "implemented"
-paths = ["handoff/**", "scripts/build-handoff.py", "scripts/smoke.sh", "tests/**", "evidence/**"]
+paths = ["STATUS.md", "handoff/**", "scripts/build-handoff.py", "scripts/smoke.sh", "tests/**", "evidence/**"]
 components = []
 inputs = ["QEMU virt with AArch64 EDK II."]
 configuration = ["Serial output and FAT report."]
