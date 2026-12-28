@@ -109,10 +109,11 @@ def checkpoints(table, kc, probe=None):
         calls.append(('_load_init_program', '_load_init_program_at_path'))
         calls.append(('_exec_activate_image', '_vn_rdwr'))
     if probe == MACHO:
-        for name in ('_load_machfile', '_load_dylinker'):
+        for name in ('_load_machfile', '_load_dylinker', '_os_reason_create'):
             watch[symbols[name]] = name
         # get_macho_vnode is inlined in load_dylinker in the Q8B v0.8 collection.
-        calls.extend([('_load_dylinker', '_namei'), ('_parse_machfile', '_load_dylinker'),
+        calls.extend([('_parse_machfile', '_load_code_signature'),
+                      ('_load_dylinker', '_namei'), ('_parse_machfile', '_load_dylinker'),
                       ('_exec_mach_imgact', '_load_machfile'), ('_exec_mach_imgact', '_load_return_to_errno')])
     for caller, callee in calls:
         start = symbols[caller]
@@ -160,10 +161,14 @@ def verify(events, probe=None):
                     ('_mdevstrategy', '_buf_flags returned', '_buf_biodone returned')]
         expected = [] if probe == EMPTY else [('_vn_rdwr returned', 0)]
         if probe == MACHO:
+            # The ad hoc fixture records a signature failure before the dyld lookup.
             # LOAD_ENOENT (8) is a Mach loader result, distinct from BSD ENOEXEC (8).
-            expected.extend([('_load_machfile', None), ('_load_dylinker', None),
+            expected.extend([('_load_machfile', None), ('_os_reason_create', (3, 1)),
+                             ('_load_code_signature returned', 4), ('_load_dylinker', None),
                              ('_namei returned', 2), ('_load_dylinker returned', 8),
-                             ('_load_machfile returned', 8), ('_load_return_to_errno returned', 2)])
+                             ('_load_machfile returned', 8), ('_load_return_to_errno returned', 2),
+                             # bsd/sys/reason.h: OS_REASON_EXEC, EXEC_EXIT_REASON_BAD_MACHO
+                             ('_os_reason_create', (9, 1))])
         else:
             expected.append(('_load_init_program_at_path returned', 8 if probe == LOOKUP else 2))
         expected.append((panic, None))
@@ -185,11 +190,14 @@ def run(work, watch, kc, probe=None):
     def read():
         log = trace.read_text(errors='replace') if trace.exists() else ''
         events = []
-        for pc, x0, x2 in re.findall(r'PC=([\da-f]+) X00=([\da-f]{16}) X01=[\da-f]+\s+X02=([\da-f]{16})', log):
+        pattern = r'PC=([\da-f]+) X00=([\da-f]{16}) X01=([\da-f]{16})\s+X02=([\da-f]{16})'
+        for pc, x0, x1, x2 in re.findall(pattern, log):
             name = watch.get(int(pc, 16))
             if not name:
                 continue
             value = int(x0, 16)
+            if name == '_os_reason_create':
+                value = (value, int(x1, 16))
             if probe and name == '_load_init_program_at_path' and kc.read(int(x2, 16), 14) == b'/sbin/launchd\0':
                 name = '/sbin/launchd'
             if probe and name == '_panic':
@@ -220,10 +228,13 @@ def run(work, watch, kc, probe=None):
                 vm.kill()
     events = read()
     for name, value in events:
-        print(f'{name} x0={value:#x}')
+        if name == '_os_reason_create':
+            print(f'{name} namespace={value[0]} code={value[1]:#x}')
+        else:
+            print(f'{name} x0={value:#x}')
     verify(events, probe)
     if probe == MACHO:
-        print('PASS  md0 mounted, Mach-O read, dyld lookup ENOENT, expected PID 1 SIGKILL panic')
+        print('PASS  expected signature failure 3/0x1, dyld ENOENT, exec reason 9/0x1 and PID 1 SIGKILL panic')
     elif probe == LOOKUP:
         print('PASS  md0 mounted, /sbin/launchd read succeeded, ENOEXEC (8), expected PID 1 panic')
     elif probe == EMPTY:

@@ -122,14 +122,33 @@ llvm-objdump --macho --private-headers out/probe
 
 ```text
 _load_machfile
+_os_reason_create namespace=3 code=0x1
+_load_code_signature returned x0=0x4
 _load_dylinker
 _namei returned x0=0x2
 _load_dylinker returned x0=0x8
 _load_machfile returned x0=0x8
 _load_return_to_errno returned x0=0x2
+_os_reason_create namespace=9 code=0x1
 PID 1 SIGKILL panic
 ```
 
 在本次构建中，`get_macho_vnode` 被内联到 `load_dylinker`。根据 `bsd/kern/mach_loader.c:4150` 的错误处理和 `mach_loader.h:144` 的定义，查找返回 ENOENT（2），转换为加载器内部的 LOAD_ENOENT（8），再转回 BSD ENOENT（2）。beta.2 的数字 8 来自 BSD ENOEXEC，两者含义不同。结合加载命令和镜像内容，判断缺少的是 `/usr/lib/dyld`。
 
-在 `bsd/kern/kern_sig.c:2088` 的 initproc 分支，panic 格式字符串以 `unexpected SIGKILL of` 开头。未观察到用户态入口，不能推断真实 launchd 或系统卷认证可用。待实机核对[最后一屏](../ci/APFS-macho.txt)。
+增加退出原因跟踪后，QEMU 还记录了更早的签名错误。`bsd/sys/reason.h:147,313` 将 3/0x1 定义为 OS_REASON_CODESIGNING 和 CODESIGNING_EXIT_REASON_TASKGATED_INVALID_SIG。`load_code_signature` 返回 LOAD_FAILURE（4）。本次模拟随后仍进入动态加载器查找。测试程序的 ad hoc 签名没有通过这次验证，不能据此预计补齐 dyld 就能运行。
+
+### beta.3 实机验证
+
+2026-12-28 21:38:57 的照片 `WIN_20261228_21_38_57_Pro.jpg` 显示绿色首行 Q8B v0.8，参数为 `rd=md0 offline-apfs-load=1 -v serial=3`。关键输出如下。
+
+```text
+BSD root: md0
+vfs_mountroot mounted; authentication pending
+vfs_mountroot enter
+PANIC
+unexpected SIGKILL of init  with reason -- namespace 9 code 0x1 description none
+```
+
+这与[测试说明](../ci/APFS-macho.txt)的预期和 QEMU 最后一次创建的退出原因一致。`bsd/sys/reason.h:153,320` 将 9/0x1 定义为 OS_REASON_EXEC 和 EXEC_EXIT_REASON_BAD_MACHO。`bsd/kern/kern_exec.c:2106–2118` 在多种 Mach-O 加载失败时使用这一通用原因。`bsd/kern/kern_sig.c:2088` 在 initproc 收到 SIGKILL 时输出了上述 panic。
+
+实机已通过本轮预期失败对照。照片能确认挂载和最终退出原因，无法单独确认较早的签名错误或 dyld 路径查找结果。没有证据显示已执行用户态指令或完成系统卷认证。下一步需要验证匹配版本的原始签名程序与系统依赖。

@@ -3,7 +3,7 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. The beta.3 Mach-O reached dyld lookup in QEMU."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. Both Q8B and QEMU reported beta.3 init SIGKILL with exec reason 9/0x1."
 
 [[area]]
 id = "configuration"
@@ -73,7 +73,7 @@ findings = ["Firmware file I/O ends at ExitBootServices. Hardware selected md0 a
 completion = ["Read signed system volumes and mount Data."]
 limits = ["No physical storage driver selected. No system volume or userspace."]
 next_action = ["Identify a controller for read-only testing."]
-evidence = [{kind = "source", reference = "evidence/Q8B-md0.md", result = "Physical blank md0 returned ENODEV. On Q8B the empty APFS md0 mounted and launchd lookup returned ENOENT. Q8B and QEMU returned ENOEXEC for the beta.2 marker."}]
+evidence = [{kind = "source", reference = "evidence/Q8B-md0.md", result = "Physical blank md0 returned ENODEV. On Q8B the empty APFS md0 mounted and launchd lookup returned ENOENT. Q8B and QEMU returned ENOEXEC for the beta.2 marker and observed exec reason 9/0x1 for beta.3."}]
 
 [[area]]
 id = "display"
@@ -170,7 +170,7 @@ procedure = ["Run Q8B XNU in prelink mode and assemble locally with scripts/prel
 findings = ["The v0.7 fileset resolved 14 dependencies without stubs. Both final code digests matched. Two assemblies yielded identical kernel bytes."]
 completion = ["Start real XNU and report the first kernel checkpoint."]
 limits = ["No Apple system files included."]
-next_action = ["Check the beta.3 Mach-O result on Q8B and locate matching macOS user-space dependencies."]
+next_action = ["Verify matching original signed executables and macOS user-space dependencies."]
 evidence = [{kind = "source", reference = "evidence/Q8B-v07.md", result = "Local assembly of the v0.7 Actions input produced an eight-member collection."}]
 
 [[area]]
@@ -183,6 +183,6 @@ configuration = ["Serial output and FAT report."]
 procedure = ["Run tests/boot_v02.py out/v03/usb and the separate QEMU virt IRQ test."]
 findings = ["EL1 handoff verified using a freestanding receiver. Physical v0.7 reproduced the ml_unsafe_kernel_text assertion. With virt GIC addresses and the v0.8 ADT, QEMU reached IOFindBSDRoot."]
 completion = ["Match serial and USB observations on hardware."]
-limits = ["Hardware reported ENOEXEC for beta.2. Only QEMU traced the read return value and the beta.3 dyld lookup failure."]
-next_action = ["Compare the beta.3 SIGKILL panic on hardware with QEMU before testing user-mode entry."]
+limits = ["Hardware showed the final beta.3 exec reason. Only QEMU traced the earlier signature and dyld lookup failures."]
+next_action = ["Distinguish user-mode entry from a Mach-O load attempt with matching system files."]
 evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v06.md", result = "Physical v0.6 reported both interfaces missing at trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v08.md", result = "The full v0.8 board photo shows IOFindBSDRoot waitForService. QEMU entered the wait function."}]

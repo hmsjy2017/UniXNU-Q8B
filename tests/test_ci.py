@@ -73,16 +73,24 @@ class CI(unittest.TestCase):
         lookup = mounted[:-2] + [('_vn_rdwr returned', 0),
                                  ('_load_init_program_at_path returned', 8), mounted[-1]]
         qemu_md0.verify(lookup, apfs_probe.LOOKUP)
-        macho = lookup[:-2] + [('_load_machfile', 100), ('_load_dylinker', 200),
+        macho = lookup[:-2] + [('_load_machfile', 100), ('_os_reason_create', (3, 1)),
+                               ('_load_code_signature returned', 4), ('_load_dylinker', 200),
                                ('_namei returned', 2), ('_load_dylinker returned', 8),
                                ('_load_machfile returned', 8), ('_load_return_to_errno returned', 2),
-                               ('PID 1 SIGKILL panic', 0)]
+                               ('_os_reason_create', (9, 1)), ('PID 1 SIGKILL panic', 0)]
         qemu_md0.verify(macho, apfs_probe.MACHO)
-        for bad in [mounted, lookup, macho[:-1], macho[:-1] + [mounted[-1]],
-                    macho[:-5] + macho[-4:], macho[:-5] + [('_namei returned', 0)] + macho[-4:],
-                    macho[:-2] + [('_load_return_to_errno returned', 8), macho[-1]]]:
+        for bad in [mounted, lookup, macho[:-1], macho[:-1] + [mounted[-1]]]:
             with self.assertRaises(ValueError):
                 qemu_md0.verify(bad, apfs_probe.MACHO)
+        for event, wrong in [(('_os_reason_create', (3, 1)), (9, 1)),
+                             (('_load_code_signature returned', 4), 0),
+                             (('_namei returned', 2), 0),
+                             (('_load_return_to_errno returned', 2), 8),
+                             (('_os_reason_create', (9, 1)), (9, 2))]:
+            i = macho.index(event)
+            for replacement in [[], [(event[0], wrong)]]:
+                with self.subTest(event=event, replacement=replacement), self.assertRaises(ValueError):
+                    qemu_md0.verify(macho[:i] + replacement + macho[i+1:], apfs_probe.MACHO)
         for bad in [mounted, lookup[:-1], lookup[:-3] + lookup[-2:],
                     lookup[:-3] + [('_vn_rdwr returned', 5)] + lookup[-2:],
                     lookup[:-2] + mounted[-2:], mounted[:-1] + lookup[-3:]]:

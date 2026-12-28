@@ -78,7 +78,7 @@ python3 scripts/apfs_probe.py out/md0-usb --output out/macho-usb --macho-image o
 python3 tests/qemu_md0.py out/macho-usb --macho-probe
 ```
 
-QEMU 进入 `load_dylinker` 后查找文件返回 ENOENT，随后触发 PID 1 的 `unexpected SIGKILL`。这是缺少动态加载器的对照测试，尚未执行用户态指令。实机待验证，见[读屏说明](ci/APFS-macho.txt)。
+实机和 QEMU 均在挂载后报告 `unexpected SIGKILL of init`，最终退出原因为 `namespace 9 code 0x1`。QEMU 还记录了测试程序的签名验证失败，随后动态加载器查找返回 ENOENT。实机照片无法单独确认这两个中间步骤。尚未验证用户态运行，见[实机记录](evidence/Q8B-md0.md#beta3-实机验证)和[读屏说明](ci/APFS-macho.txt)。
 
 ### 实机读屏
 
