@@ -214,3 +214,15 @@ PID 1 SIGKILL panic
 ```
 
 两次 mac_vnode_check_signature 都返回 EPERM（1），ubc_cs_blob_add 将错误传回，load_code_signature 返回 LOAD_FAILURE（4）。见本次 XNU 的 bsd/kern/ubc_subr.c:4893 和 bsd/kern/mach_loader.c:3896。与 beta.3 相比，dyld 查找和两个加载函数均已返回成功。随后 process_signature 创建 OS_REASON_EXEC / EXEC_EXIT_REASON_SECURITY_POLICY（9/0x8）。没有观察到 mac_proc_check_launch_constraints 入口，与 bsd/kern/kern_exec.c:11357 的 ip_mac_return 分支一致。尚未证明用户态指令开始运行或根卷已完成认证。
+
+### 诊断增强与复测边界
+
+本轮没有更换内核、EFI、恢复卷或任何认证材料，增加了三项独立核验。
+
+- `restore_probe.py` 在整文件 SHA-256、依赖闭包和原始缓存 CDHash 匹配之外，逐项校验两个切片的主 CodeDirectory 中连续 16 KiB SHA-256 代码槽。`--audit-existing` 可只读检查已有提取目录，省去重复解压。有意修改代码页首尾、末页及目录结构的合成负对照均被拒绝。
+- `qemu_md0.py` 跟踪信任缓存查询、MAC 凭证更新及 `process_signature` 前后的退出原因。新增低 48 位地址范围内的 CPU 轨迹，不过低地址本身不代表 EL0，必须由 PSTATE 确认异常级别。
+- 独立 ARM64 QEMU 小型正对照先在 EL1 执行启动代码，再经 ERET 进入 EL0，写入寄存器测试值。检测器识别了首次 EL0 PC，并正确拒绝不完整或异常级别不一致的合成轨迹。
+
+2026-12-28 复测通过 22 项单元测试。只读核对 60 个文件、120 个主 CodeDirectory 和 3,482 个代码槽，全部匹配。完整 beta.4 模拟中，两个文件的查询类型均依次为 1、2、3，长度均为 20 字节。通过 AMFI 导入桩和集合重定位表定位调用返回点，六次均返回 KERN_NOT_FOUND（56）。mac_cred_check_label_update_execve 返回 1 是请求更新的布尔值。实际更新时 mac_error_select 返回 EPERM（1），exec_handle_sugid 返回 0，随后 process_signature 创建 9/0x8。低地址范围内只见 EL1，未观察到 EL0。
+
+官方信任材料仍保持原样。现有上游 `bundle-ipsw-trust.py` 要求精确的 v2 模块；XNU `load_static_trust_cache` 从 `chosen/memory-map/TrustCache` 读取启动缓存，并将首个模块作为静态类型传给 `amfi->TrustCache.loadModule`。这仅确认调用链，尚不能证明该 AMFI 运行库支持本次 v1 恢复模块，也未证明缺少它是唯一拒绝原因。

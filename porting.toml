@@ -3,7 +3,7 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. Both Q8B and QEMU reported beta.3 init SIGKILL with exec reason 9/0x1. QEMU beta.4 loaded dyld and recorded a policy denial (9/0x8). Board test pending."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. Both Q8B and QEMU reported beta.3 init SIGKILL with exec reason 9/0x1. QEMU beta.4 loaded dyld and recorded a policy denial (9/0x8). An independent QEMU control validates EL0 detection and 22 unit tests passed. All 3482 code slots verified. Board test pending."
 
 [[area]]
 id = "configuration"
@@ -170,7 +170,7 @@ procedure = ["Run Q8B XNU in prelink mode and assemble locally with scripts/prel
 findings = ["The v0.7 fileset resolved 14 dependencies without stubs. Both final code digests matched. Two assemblies yielded identical kernel bytes."]
 completion = ["Start real XNU and report the first kernel checkpoint."]
 limits = ["Apple system binaries remain local and are excluded from the repository."]
-next_action = ["Check supported trust cache formats for the matching restore environment. Keep the original module unchanged."]
+next_action = ["Check whether the matching AMFI runtime accepts the original v1 restore trust cache through its supported loading path. Keep the original module unchanged. Re-audit the manifest-pinned extraction with the new code-slot verifier."]
 evidence = [{kind = "source", reference = "evidence/Q8B-v07.md", result = "Local assembly of the v0.7 Actions input produced an eight-member collection."}]
 
 [[area]]
@@ -181,8 +181,8 @@ components = []
 inputs = ["QEMU virt with AArch64 EDK II."]
 configuration = ["Serial output and FAT report."]
 procedure = ["Run tests/boot_v02.py out/v03/usb and the separate QEMU virt IRQ test."]
-findings = ["EL1 handoff verified using a freestanding receiver. Physical v0.7 reproduced the ml_unsafe_kernel_text assertion. With virt GIC addresses and the v0.8 ADT, QEMU reached IOFindBSDRoot."]
+findings = ["EL1 handoff verified using a freestanding receiver. Physical v0.7 reproduced the ml_unsafe_kernel_text assertion. With virt GIC addresses and the v0.8 ADT, QEMU reached IOFindBSDRoot. An independent ARM64 QEMU control verified the PSTATE-based EL0 detector; the manifest-pinned code-slot and read-only tree audit has synthetic negative controls."]
 completion = ["Match serial and USB observations on hardware."]
-limits = ["Hardware showed the final beta.3 exec reason. Only QEMU traced the earlier signature and dyld lookup failures. Beta.4 reached process_signature in QEMU only."]
+limits = ["Hardware showed the final beta.3 exec reason. Only QEMU traced the earlier signature and dyld lookup failures. Beta.4 reached process_signature in QEMU only. Six trust cache queries returned KERN_NOT_FOUND. No EL0 block observed."]
 next_action = ["Compare the beta.4 QEMU policy rejection with hardware. Verify user-mode entry separately."]
 evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v06.md", result = "Physical v0.6 reported both interfaces missing at trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v08.md", result = "The full v0.8 board photo shows IOFindBSDRoot waitForService. QEMU entered the wait function."}]

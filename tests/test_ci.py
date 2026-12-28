@@ -1,9 +1,12 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -45,13 +48,90 @@ class CI(unittest.TestCase):
                 path.unlink()
 
     def test_restore_code_directory(self):
-        directory = struct.pack('>II', 0xfade0c02, 38) + bytes(29) + b'\x02'
-        header = struct.pack('>5I', 0xfade0cc0, 58, 1, 0, 20)
-        self.assertEqual(restore_probe.cdhash(header + directory),
-                         (hashlib.sha256(directory).digest()[:20], 2))
-        for bad in [directory[:-1], directory[:-1] + b'\x01', bytes(38)]:
+        code = bytes(16384) + b'tail'
+        directory = struct.pack('>9I4B', 0xfade0c02, 152, 0x20400, 0, 88, 0, 0, 2, len(code), 32, 2, 0, 14)
+        directory += bytes(48) + hashlib.sha256(code[:16384]).digest() + hashlib.sha256(code[16384:]).digest()
+        signature = struct.pack('>5I', 0xfade0cc0, 172, 1, 0, 20) + directory
+        self.assertEqual(restore_probe.check_signature(signature, code),
+                         ((hashlib.sha256(directory).digest()[:20], 2), 2))
+        for i, slot in [(0, 0), (16383, 0), (16384, 1), (len(code)-1, 1)]:
+            changed = bytearray(code)
+            changed[i] ^= 1
+            with self.subTest(i=i), self.assertRaisesRegex(ValueError, f'code slot {slot}'):
+                restore_probe.check_signature(signature, changed)
+        for bad in [signature[:-1], signature[:8], bytes(len(signature))]:
             with self.assertRaises(ValueError):
-                restore_probe.cdhash(header + bad)
+                restore_probe.check_signature(bad, code)
+        for i in (11, 15, 19, 27, 39, 51, 55, 56, 57, 59, 67):
+            bad = bytearray(signature)
+            bad[i] ^= 1
+            with self.subTest(i=i), self.assertRaises(ValueError):
+                restore_probe.check_signature(bad, code)
+
+    def test_restore_audit_existing_tree(self):
+        payload = {'sbin/launchd': b'launchd', 'usr/lib/dyld': b'dyld'}
+        expected = {name: hashlib.sha256(data).hexdigest() for name, data in payload.items()}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, data in payload.items():
+                path = root/name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            with patch.object(restore_probe, 'dependencies', side_effect=[({'usr/lib/dyld'}, 2), (set(), 1)]):
+                self.assertEqual(restore_probe.audit_tree(root, expected, set()), (2, 3))
+            for names, message in [({'usr/lib/absent'}, 'unlisted dependency'), (set(), 'unused files')]:
+                with self.subTest(names=names), patch.object(restore_probe, 'dependencies', return_value=(names, 1)):
+                    with self.assertRaisesRegex(ValueError, message):
+                        restore_probe.audit_tree(root, expected, set())
+            (root/'usr/lib/dyld').write_bytes(b'changed')
+            with patch.object(restore_probe, 'dependencies') as deps:
+                with self.assertRaisesRegex(ValueError, 'restore file set or digest mismatch'):
+                    restore_probe.audit_tree(root, expected, set())
+                deps.assert_not_called()
+
+    def test_el0_trace(self):
+        start = ' PC=0000000041000000 X00=0000000000000000\nPSTATE=400003c5 -Z-- EL1h\n'
+        kernel = ' PC=fffffff007004000 X00=0000000000000000\nPSTATE=204003c4 --C- EL1t\n'
+        user = ' PC=0000000100000450 X00=0000000000000000\nPSTATE=00000000 ---- EL0t\n'
+        self.assertIsNone(qemu_md0.first_el0(start + kernel, final=True))
+        self.assertIsNone(qemu_md0.first_el0(start + user[:30]))
+        self.assertEqual(qemu_md0.first_el0(start + kernel + user + kernel, final=True), 0x100000450)
+        for bad in ['', kernel, start + user[:30], start + user.replace('EL0t', 'EL1t'),
+                    start + user[:30] + '\n' + kernel]:
+            with self.assertRaises(ValueError):
+                qemu_md0.first_el0(bad, final=True)
+
+    @unittest.skipUnless(shutil.which('qemu-system-aarch64'), 'requires ARM64 QEMU')
+    def test_el0_qemu_control(self):
+        # Isolated EL1 stub: ADR X0, user; MSR ELR_EL1, X0; MSR SPSR_EL1, XZR; ERET.
+        # EL0 writes X0 = 42, then branches twice into a spin loop outside the trace filter.
+        stub = struct.pack('<8I', 0x10000080, 0xd5184020, 0xd518401f, 0xd69f03e0,
+                           0xd2800540, 0x14000001, 0x14000001, 0x14000000)
+        start = qemu_md0.START
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp)/'el0.bin').write_bytes(stub)
+            trace = Path(tmp)/'el0.log'
+            cmd = ['qemu-system-aarch64', '-machine', 'virt,gic-version=3', '-cpu', 'max', '-accel', 'tcg',
+                   '-nodefaults', '-nic', 'none', '-display', 'none', '-serial', 'null', '-monitor', 'stdio',
+                   '-device', f'loader,file=el0.bin,force-raw=on,addr={start:#x},cpu-num=0',
+                   '-d', 'cpu', '-D', trace.name, '-dfilter', f'{start:#x}+28']
+            marker = f'PC={start+24:016x} X00=000000000000002a'
+            with subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as vm:
+                try:
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline and vm.poll() is None:
+                        if trace.exists() and marker in trace.read_text():
+                            break
+                        time.sleep(0.05)
+                    vm.stdin.write(b'stop\nquit\n')
+                    vm.stdin.flush()
+                    self.assertEqual(vm.wait(timeout=5), 0)
+                finally:
+                    if vm.poll() is None:
+                        vm.kill()
+            log = trace.read_text()
+            self.assertEqual(qemu_md0.first_el0(log, final=True), start+16)
+            self.assertIn(marker, log)
 
     def test_md0_package(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -109,13 +189,27 @@ class CI(unittest.TestCase):
                                ('_load_machfile returned', 8), ('_load_return_to_errno returned', 2),
                                ('_os_reason_create', (9, 1)), ('PID 1 SIGKILL panic', 0)]
         qemu_md0.verify(macho, apfs_probe.MACHO)
-        rejected = [('_os_reason_create', (3, 1)), ('_mac_vnode_check_signature returned', 1),
+        queries = []
+        for kind in (1, 2, 3):
+            queries.extend([('_query_trust_cache_with_length', (kind, 20)),
+                            ('_query_trust_cache_with_length returned', 56)])
+        rejected = [*queries, ('_os_reason_create', (3, 1)), ('_mac_vnode_check_signature returned', 1),
                     ('_ubc_cs_blob_add returned', 1), ('_load_code_signature returned', 4)]
         restore = lookup[:-2] + [('_load_machfile', 100), *rejected, ('_load_dylinker', 200),
                                  ('_namei returned', 0), *rejected, ('_load_dylinker returned', 0),
-                                 ('_load_machfile returned', 0), ('_exec_resettextvp', 300),
+                                 ('_load_machfile returned', 0),
+                                 ('_mac_cred_check_label_update_execve returned', 1),
+                                 ('_kauth_proc_label_update_execve', 300), ('_mac_cred_label_update_execve', 400),
+                                 ('_mac_error_select returned', 1), ('_exec_handle_sugid returned', 0),
+                                 ('_exec_resettextvp', 300),
                                  ('_process_signature', 300), ('_os_reason_create', (9, 8)), macho[-1]]
         qemu_md0.verify(restore, apfs_probe.RESTORE)
+        for name, wrong in [('_query_trust_cache_with_length', (1, 19)),
+                            ('_query_trust_cache_with_length returned', 0),
+                            ('_mac_error_select returned', 0), ('_exec_handle_sugid returned', 1)]:
+            bad = [(stage, wrong if stage == name else value) for stage, value in restore]
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                qemu_md0.verify(bad, apfs_probe.RESTORE)
         for bad in [macho, restore[:-2] + macho[-2:],
                     restore[:-2] + [('_mac_proc_check_launch_constraints', 0)] + restore[-2:]]:
             with self.assertRaises(ValueError):

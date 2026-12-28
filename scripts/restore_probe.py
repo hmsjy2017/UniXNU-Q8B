@@ -59,22 +59,35 @@ def cache_entries(path):
     return {(digest, kind) for digest, kind, _ in struct.iter_unpack('20sBB', data[24:])}
 
 
-def cdhash(signature):
+def check_signature(signature, code):
+    """Verify contiguous 16 KiB code slots in the pinned primary CodeDirectory."""
+    require(len(signature) >= 12, 'short embedded signature')
     magic, length, count = struct.unpack_from('>3I', signature)
-    require(magic == 0xfade0cc0 and length <= len(signature), 'unexpected embedded signature')
-    for slot, offset in struct.iter_unpack('>II', signature[12:12+8*count]):
-        if slot == 0:
-            tag, size = struct.unpack_from('>II', signature, offset)
-            require(tag == 0xfade0c02 and 38 <= size <= length-offset, 'invalid CodeDirectory')
-            directory = signature[offset:offset+size]
-            require(directory[37] == 2, 'expected SHA-256 CodeDirectory')
-            return hashlib.sha256(directory).digest()[:20], directory[37]
-    raise ValueError('missing primary CodeDirectory')
+    index_end = 12 + 8*count
+    require(magic == 0xfade0cc0 and index_end <= length <= len(signature), 'unexpected embedded signature')
+    primary = [off for slot, off in struct.iter_unpack('>II', signature[12:index_end]) if slot == 0]
+    require(len(primary) == 1 and index_end <= primary[0] <= length-88, 'invalid primary CodeDirectory')
+    offset = primary[0]
+    tag, size, version, _, hashes, _, special, slots, limit, width, kind, _, shift = struct.unpack_from(
+        '>9I4B', signature, offset)
+    require(tag == 0xfade0c02 and version == 0x20400 and 88 <= size <= length-offset,
+            'invalid CodeDirectory')
+    directory = signature[offset:offset+size]
+    require((width, kind, shift) == (32, 2, 14) and struct.unpack_from('>I', directory, 44)[0] == 0,
+            'expected contiguous 16 KiB SHA-256 code slots')
+    page = 1 << shift
+    require(limit == len(code) > 0 and slots == (limit + page-1)//page and
+            88 + special*width <= hashes and hashes + slots*width == size, 'invalid code slot layout')
+    for i in range(slots):
+        digest = hashlib.sha256(code[i*page:(i+1)*page]).digest()
+        require(directory[hashes+i*width:hashes+(i+1)*width] == digest, f'code slot {i} digest mismatch')
+    return (hashlib.sha256(directory).digest()[:20], kind), slots
 
 
 def dependencies(data, entries):
     """Inspect both slices of a manifest-verified file. Never execute extracted code."""
     require(struct.unpack_from('>II', data) == (0xcafebabe, 2), 'expected FAT with two slices')
+    names, pages = set(), 0
     for i, subtype in enumerate((0x80000002, 0x8000000c)):
         cpu, sub, start, size, _ = struct.unpack_from('>5I', data, 8+20*i)
         image = data[start:start+size]
@@ -82,22 +95,47 @@ def dependencies(data, entries):
         require(magic == 0xfeedfacf and cpu == arch == 0x100000c and
                 sub == variant == subtype and len(image) == size, 'unexpected ARM64 slice')
         pos = 32
-        hashes = []
+        checked = False
         for _ in range(count):
             cmd, n = struct.unpack_from('<II', image, pos)
             require(8 <= n <= 32+length-pos, 'invalid load command')
             if cmd == 0x1d:  # LC_CODE_SIGNATURE
+                require(n == 16 and not checked, 'invalid or duplicate LC_CODE_SIGNATURE')
                 off, size = struct.unpack_from('<II', image, pos+8)
-                hashes.append(cdhash(image[off:off+size]))
+                require(32+length <= off and off+size <= len(image), 'signature outside slice')
+                key, slots = check_signature(image[off:off+size], image[:off])
+                require(key in entries, f'unmatched CodeDirectory for {subtype:#x}')
+                checked = True
+                pages += slots
             elif (cmd & 0x7fffffff) in (12, 14, 24, 31, 32, 35):
                 off, = struct.unpack_from('<I', image, pos+8)
                 name = image[pos+off:pos+n].split(b'\0')[0].decode()
                 if (cmd, name) != (0x80000018, '/usr/lib/libobjc-env.dylib'):
                     require(name.startswith('/'), 'unexpected install name')
-                    yield name[1:]
+                    names.add(name[1:])
             pos += n
-        require(pos == 32+length and len(hashes) == 1 and hashes[0] in entries,
-                f'missing or unmatched CodeDirectory for {subtype:#x}')
+        require(pos == 32+length and checked, f'missing CodeDirectory for {subtype:#x}')
+    return names, pages
+
+
+def audit_tree(root, expected, entries):
+    """Read-only verification of an already extracted, manifest-pinned tree."""
+    check_tree(root, expected)
+    todo, seen = {'sbin/launchd'}, set()
+    pages = 0
+    while todo:
+        name = todo.pop()
+        require(name in expected, f'unlisted dependency: {name}')
+        seen.add(name)
+        names, checked = dependencies((root/name).read_bytes(), entries)
+        todo.update(names - seen)
+        pages += checked
+    require(seen == set(expected), 'unused files in restore manifest')
+    return len(seen), pages
+
+
+def report_audit(count, pages):
+    print(f'Checked {count} files, {2*count} CodeDirectory hashes and {pages} code slots (offline only)')
 
 
 def extract(disk, cache, output):
@@ -111,22 +149,21 @@ def extract(disk, cache, output):
         selection = Path(tmp)/'paths.txt'
         selection.write_text('\n'.join(expected)+'\n', encoding='ascii')
         subprocess.run(['7z', 'x', '-y', '-o'+str(root), disk, '@'+str(selection)], check=True)
-        check_tree(root, expected)
-        todo, seen = {'sbin/launchd'}, set()
-        while todo:
-            name = todo.pop()
-            require(name in expected, f'unlisted dependency: {name}')
-            seen.add(name)
-            todo.update(set(dependencies((root/name).read_bytes(), entries)) - seen)
-        require(seen == set(expected), 'unused files in restore manifest')
+        count, pages = audit_tree(root, expected, entries)
         root.rename(output)
-    print(f'Checked {len(seen)} files and {2*len(seen)} CodeDirectory hashes (offline only)')
+    report_audit(count, pages)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('disk', type=Path, help='original RestoreRamDisk IM4P')
+    parser.add_argument('source', type=Path, help='original RestoreRamDisk IM4P or previously extracted tree')
     parser.add_argument('cache', type=Path, help='original RestoreTrustCache IM4P')
-    parser.add_argument('--output', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--output', type=Path, help='extract into a new directory')
+    mode.add_argument('--audit-existing', action='store_true', help='read-only audit of an existing extracted tree')
     opts = parser.parse_args()
-    extract(opts.disk, opts.cache, opts.output)
+    if opts.audit_existing:
+        require(opts.source.is_dir(), 'expected an extracted tree')
+        report_audit(*audit_tree(opts.source, files(), cache_entries(opts.cache)))
+    else:
+        extract(opts.source, opts.cache, opts.output)

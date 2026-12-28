@@ -8,6 +8,7 @@
 | --- | --- |
 | Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
+| 诊断增强 | 逐页代码签名哈希和已有目录只读审计，独立 ARM64 QEMU 已验证 EL0 识别；实际 beta.4 用户态尚未证明。 |
 | 下一步 | [实测 beta.4](ci/APFS-restore.txt)，核对执行策略拒绝原因，单独验证用户态入口。[查看待办](STATUS.md#todo) |
 
 <details>
@@ -95,10 +96,11 @@ python3 tests/qemu_md0.py out/macho-usb --macho-probe
 
 ### v0.9.0-beta.4 恢复环境程序加载测试
 
-从固定的 26C5035r IPSW 的 k114cap 清单取 RestoreRamDisk 和 RestoreTrustCache 两个原始组件。本地需要 Python 3.11 以上和支持 APFS 的 7z。下例假定两份组件已放在 out 目录下。脚本校验清单摘要，提取原始文件并离线核对两个 ARM64 切片的依赖和代码目录哈希。
+从固定的 26C5035r IPSW 的 k114cap 清单取 RestoreRamDisk 和 RestoreTrustCache 两个原始组件。本地需要 Python 3.11 以上和支持 APFS 的 7z。下例假定两份组件已放在 out 目录下。脚本校验清单摘要，提取原始文件并离线核对两个 ARM64 切片的依赖、代码目录哈希和主 CodeDirectory 的每个 16 KiB 代码槽。若已有之前提取的目录，可直接执行只读复核，无需重复解压。
 
 ```sh
 python3 scripts/restore_probe.py out/141-22079-021.dmg out/141-22079-021.dmg.trustcache --output out/restore-files
+python3 scripts/restore_probe.py out/restore-files out/141-22079-021.dmg.trustcache --audit-existing
 ```
 
 按[制作记录](evidence/Q8B-md0.md#v090-beta4-恢复环境程序加载测试)将提取的文件写入独立的 128 MiB APFS 测试镜像。只使用本地制作的测试卷。保留原始恢复盘和配套缓存，测试包不加载恢复缓存。镜像和生成包仅供本地使用。
@@ -108,7 +110,7 @@ python3 scripts/apfs_probe.py out/md0-usb --output out/restore-usb --restore-ima
 python3 tests/qemu_md0.py out/restore-usb --restore-probe
 ```
 
-本次 PASS 要求重复观察到两次签名拒绝、dyld 查找和加载返回 0、执行策略错误 9/0x8 及 PID 1 panic。尚未验证用户态入口或桌面。实机请核对菜单版本并按[读屏说明](ci/APFS-restore.txt)记录最后一屏。
+本次 PASS 要求重复观察到两次签名拒绝、dyld 查找和加载返回 0、执行策略错误 9/0x8 及 PID 1 panic。新增跟踪点还检查信任缓存查询与 MAC 凭证更新，并通过 PSTATE 区分低地址的 EL1 启动代码和 EL0。独立 QEMU 正对照通过。beta.4 复测的六次查询均返回 KERN_NOT_FOUND，未观察到 EL0。尚未验证用户态入口或桌面。实机请核对菜单版本并按[读屏说明](ci/APFS-restore.txt)记录最后一屏。
 
 ### 实机读屏
 
