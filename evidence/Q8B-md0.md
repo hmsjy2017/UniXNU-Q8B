@@ -100,3 +100,36 @@ Process 1 exec of /sbin/launchd failed, errno 8 @kern_exec.c:10889
 ```
 
 实机从空卷的 ENOENT（2）变为文本标记的 ENOEXEC（8），与 QEMU 对照一致，符合[测试说明](../ci/APFS-lookup.txt)。照片能确认执行格式错误，未直接记录读取函数的返回值。尚未验证系统卷认证或用户态程序运行。
+
+## v0.9.0-beta.3 Mach-O 加载测试
+
+使用 Debian LLVM 19.1.7 编译[测试程序](../tests/probe.c)，以 macOS 13 为最低目标版本。该程序只返回 0，不使用 SDK 头文件。链接器生成 ARM64 PIE、LC_MAIN、指向 `/usr/lib/dyld` 的 LC_LOAD_DYLINKER 和 ad hoc 签名。没有修改内核认证配置。
+
+```sh
+clang -target arm64-apple-macos13 -ffreestanding -Os -c tests/probe.c -o out/probe.o
+ld64.lld-19 -arch arm64 -platform_version macos 13.0 13.0 -adhoc_codesign -o out/probe out/probe.o
+llvm-objdump --macho --private-headers out/probe
+```
+
+沿用 beta.2 的隔离客户机步骤，从 beta.1 新复制一份空卷。将编译出的 `probe` 作为客户机的 `/marker` 传入，跳过写入纯文本的 printf 步骤。将它复制到卷内的 `/sbin/launchd`，权限为 0755。未放入 dyld 或系统库。只读重挂后 cmp 一致，apfsck 通过。打包命令见 [README](../README.md#v090-beta3-mach-o-加载测试)。
+
+- 16864 字节的 probe SHA-256 为 `0b791a4f97264b329e44a3c01b02b41bdc050a03e2ef4c924625851249ac613b`，从仓库源码重新构建后相同。
+- 64 MiB 的 APFS 镜像 SHA-256 为 `e4fc548ba2b6a43b8994c3c415c80dacb77f88819393cb53422f172c6207e1ce`。
+
+### QEMU 对照结果
+
+沿用 `1d6dea4` 的 md0 内核。挂载成功后，内核尝试执行 `/sbin/launchd`，读取返回 0。实际跟踪到的后续调用如下。
+
+```text
+_load_machfile
+_load_dylinker
+_namei returned x0=0x2
+_load_dylinker returned x0=0x8
+_load_machfile returned x0=0x8
+_load_return_to_errno returned x0=0x2
+PID 1 SIGKILL panic
+```
+
+在本次构建中，`get_macho_vnode` 被内联到 `load_dylinker`。根据 `bsd/kern/mach_loader.c:4150` 的错误处理和 `mach_loader.h:144` 的定义，查找返回 ENOENT（2），转换为加载器内部的 LOAD_ENOENT（8），再转回 BSD ENOENT（2）。beta.2 的数字 8 来自 BSD ENOEXEC，两者含义不同。结合加载命令和镜像内容，判断缺少的是 `/usr/lib/dyld`。
+
+在 `bsd/kern/kern_sig.c:2088` 的 initproc 分支，panic 格式字符串以 `unexpected SIGKILL of` 开头。未观察到用户态入口，不能推断真实 launchd 或系统卷认证可用。待实机核对[最后一屏](../ci/APFS-macho.txt)。

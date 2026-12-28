@@ -1,6 +1,6 @@
-# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.2
+# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.3
 
-**[beta.2 测试说明](ci/APFS-lookup.txt)** · [普通包操作说明](ci/USB.txt) · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
+**[beta.3 测试说明](ci/APFS-macho.txt)** · [普通包操作说明](ci/USB.txt) · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
 
 目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[完整 v0.8 实机](evidence/Q8B-v08.md) 已越过旧断言，显示 `IOFindBSDRoot waitForService`，确认到达 BSD 根设备等待调用点。[v0.8.0-md0 实机](evidence/Q8B-md0.md) 已选中空白内存盘，挂载返回 ENODEV 后重试。v0.9.0-beta.1 在实机上挂载了空 APFS 卷，执行 `/sbin/launchd` 返回 ENOENT（2）。beta.2 在实机和 QEMU 上执行同一路径的纯文本文件均返回 ENOEXEC（8）。尚无可运行的用户空间。
 
@@ -68,6 +68,17 @@ python3 tests/qemu_md0.py out/lookup-usb --file-probe
 ```
 
 菜单显示 `v0.9.0-beta.2 | APFS lookup`。挂载返回 0 后，模拟脚本检查 `/sbin/launchd` 的文件读取返回 0、执行返回 ENOEXEC（8）和预期的 PID 1 panic。EFI 菜单中的 `Power key = confirm` 在 Q8B 上用键盘 Enter 确认。红色 PANIC 是本次测试终点。详见[测试说明](ci/APFS-lookup.txt)。
+
+### v0.9.0-beta.3 Mach-O 加载测试
+
+使用[最小 ARM64 程序](tests/probe.c)替换 beta.2 的纯文本文件。按[制作记录](evidence/Q8B-md0.md#v090-beta3-mach-o-加载测试)在新的空卷副本里放入程序，不添加 dyld。镜像打包和验证命令如下。
+
+```sh
+python3 scripts/apfs_probe.py out/md0-usb --output out/macho-usb --macho-image out/macho.apfs
+python3 tests/qemu_md0.py out/macho-usb --macho-probe
+```
+
+QEMU 进入 `load_dylinker` 后查找文件返回 ENOENT，随后触发 PID 1 的 `unexpected SIGKILL`。这是缺少动态加载器的对照测试，尚未执行用户态指令。实机待验证，见[读屏说明](ci/APFS-macho.txt)。
 
 ### 实机读屏
 

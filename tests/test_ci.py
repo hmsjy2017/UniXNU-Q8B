@@ -73,6 +73,16 @@ class CI(unittest.TestCase):
         lookup = mounted[:-2] + [('_vn_rdwr returned', 0),
                                  ('_load_init_program_at_path returned', 8), mounted[-1]]
         qemu_md0.verify(lookup, apfs_probe.LOOKUP)
+        macho = lookup[:-2] + [('_load_machfile', 100), ('_load_dylinker', 200),
+                               ('_namei returned', 2), ('_load_dylinker returned', 8),
+                               ('_load_machfile returned', 8), ('_load_return_to_errno returned', 2),
+                               ('PID 1 SIGKILL panic', 0)]
+        qemu_md0.verify(macho, apfs_probe.MACHO)
+        for bad in [mounted, lookup, macho[:-1], macho[:-1] + [mounted[-1]],
+                    macho[:-5] + macho[-4:], macho[:-5] + [('_namei returned', 0)] + macho[-4:],
+                    macho[:-2] + [('_load_return_to_errno returned', 8), macho[-1]]]:
+            with self.assertRaises(ValueError):
+                qemu_md0.verify(bad, apfs_probe.MACHO)
         for bad in [mounted, lookup[:-1], lookup[:-3] + lookup[-2:],
                     lookup[:-3] + [('_vn_rdwr returned', 5)] + lookup[-2:],
                     lookup[:-2] + mounted[-2:], mounted[:-1] + lookup[-3:]]:
@@ -144,6 +154,24 @@ class CI(unittest.TestCase):
             self.assertEqual(info['ramdisk_sha256'], ci_usb.sha(image))
             self.assertEqual(info['sha256'], ci_usb.sha(native))
             self.assertFalse(info['userspace'] or info['boot_verified'])
+
+            macho = path/'macho'
+            with self.assertRaisesRegex(ValueError, 'marker'):
+                apfs_probe.stage(source, macho, image, apfs_probe.MACHO)
+            with image.open('r+b') as f:
+                f.seek(4096)
+                f.write(apfs_probe.MACHO_MARKER)
+            with self.assertRaisesRegex(ValueError, 'dyld command'):
+                apfs_probe.stage(source, macho, image, apfs_probe.MACHO)
+            with image.open('r+b') as f:
+                f.seek(8192)
+                f.write(struct.pack('<4I', 0xfeedfacf, 0x100000c, 0, 2))
+                f.write(struct.pack('<3I', 14, 32, 12) + b'/usr/lib/dyld\0')
+            apfs_probe.stage(source, macho, image, apfs_probe.MACHO)
+            menu = tomllib.loads((macho/'EFI/UniXNU/unixnu.toml').read_text())
+            self.assertEqual(menu['entry'][1]['initrd'], apfs_probe.MACHO.path)
+            self.assertIn('v0.9.0-beta.3 | Mach-O probe', menu['ui']['title'])
+            self.assertEqual(json.loads((macho/'build.json').read_text())['ramdisk_sha256'], ci_usb.sha(image))
 
     def test_loader_rejects_malformed_images(self):
         for offset,fmt,value in [(8,'I',0),(12,'I',12),(36,'I',0),(80,'Q',32768),

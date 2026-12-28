@@ -12,12 +12,15 @@ import time
 import tomllib
 
 from test_port import decode
-from apfs_probe import EMPTY, LOOKUP, APFS_SIZE, check_image
+from apfs_probe import EMPTY, LOOKUP, MACHO, APFS_SIZE, check_image
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, UP, require
 from collection import KERNEL, ROOTS, check_collection
 from prelink import STORAGE, select_kit
 
 PA, WINDOW, PAGE = 0x101004000, 1 << 30, 16384
+EXEC_PANIC = 'PID 1 exec panic'
+KILL_PANIC = 'PID 1 SIGKILL panic'
+PANICS = {'_panic', EXEC_PANIC, KILL_PANIC}
 
 
 def align(n):
@@ -105,6 +108,12 @@ def checkpoints(table, kc, probe=None):
             watch[symbols[name]] = name
         calls.append(('_load_init_program', '_load_init_program_at_path'))
         calls.append(('_exec_activate_image', '_vn_rdwr'))
+    if probe == MACHO:
+        for name in ('_load_machfile', '_load_dylinker'):
+            watch[symbols[name]] = name
+        # get_macho_vnode is inlined in load_dylinker in the Q8B v0.8 collection.
+        calls.extend([('_load_dylinker', '_namei'), ('_parse_machfile', '_load_dylinker'),
+                      ('_exec_mach_imgact', '_load_machfile'), ('_exec_mach_imgact', '_load_return_to_errno')])
     for caller, callee in calls:
         start = symbols[caller]
         end = min(a for a in table if a > start)
@@ -119,13 +128,14 @@ def checkpoints(table, kc, probe=None):
 
 
 def verify(events, probe=None):
-    require(all(name != '_panic' for name, _ in events), 'unexpected kernel panic')
+    panic = KILL_PANIC if probe == MACHO else EXEC_PANIC
+    require([name for name, _ in events if name in PANICS] == ([panic] if probe else []),
+            'unexpected or missing kernel panic')
     if probe:
         tail = ('_IOSecureBSDRoot', '_bsd_utaskbootstrap', '/sbin/launchd')
         require(sum(name == '_IOFindBSDRoot' for name, _ in events) == 1, 'unexpected root retry')
     else:
         tail = ('_IOFindBSDRoot',)
-        require(all(name != 'PID 1 exec panic' for name, _ in events), 'unexpected PID 1 panic')
     it = iter(events)
     for stage in ('_native_apfs_probe_checkpoint', '_IOFindBSDRoot', '_mdevadd', '_mdevlookup',
                   '_mdevlookup returned',
@@ -146,12 +156,20 @@ def verify(events, probe=None):
             require(x0 == (0 if probe else 19), f'unexpected mount result {x0}')
     if probe:
         # Ignore earlier init candidates. Bind the read and errno to this specific attempt.
-        relevant = [(name, value) for name, value in it if name in
-                    ('_vn_rdwr returned', '_load_init_program_at_path returned',
-                     '_load_init_program_at_path', '/sbin/launchd', 'PID 1 exec panic')]
-        expected = [('_vn_rdwr returned', 0)] if probe == LOOKUP else []
-        expected.append(('_load_init_program_at_path returned', 8 if probe == LOOKUP else 2))
-        require(relevant and relevant[-1][0] == 'PID 1 exec panic' and relevant[:-1] == expected,
+        relevant = [(name, value) for name, value in it if name not in
+                    ('_mdevstrategy', '_buf_flags returned', '_buf_biodone returned')]
+        expected = [] if probe == EMPTY else [('_vn_rdwr returned', 0)]
+        if probe == MACHO:
+            # LOAD_ENOENT (8) is a Mach loader result, distinct from BSD ENOEXEC (8).
+            expected.extend([('_load_machfile', None), ('_load_dylinker', None),
+                             ('_namei returned', 2), ('_load_dylinker returned', 8),
+                             ('_load_machfile returned', 8), ('_load_return_to_errno returned', 2)])
+        else:
+            expected.append(('_load_init_program_at_path returned', 8 if probe == LOOKUP else 2))
+        expected.append((panic, None))
+        require(len(relevant) == len(expected) and all(
+                name == want and (code is None or value == code)
+                for (name, value), (want, code) in zip(relevant, expected)),
                 f'unexpected launchd trace for {probe.version}: {relevant}')
 
 
@@ -174,8 +192,12 @@ def run(work, watch, kc, probe=None):
             value = int(x0, 16)
             if probe and name == '_load_init_program_at_path' and kc.read(int(x2, 16), 14) == b'/sbin/launchd\0':
                 name = '/sbin/launchd'
-            if probe and name == '_panic' and kc.read(value, 64).startswith(b'Process 1 exec of %s failed, errno %d'):
-                name = 'PID 1 exec panic'
+            if probe and name == '_panic':
+                message = kc.read(value, 64)
+                if message.startswith(b'Process 1 exec of %s failed, errno %d'):
+                    name = EXEC_PANIC
+                elif message.startswith(b'unexpected SIGKILL of %s %s with reason -- namespace'):
+                    name = KILL_PANIC
             events.append((name, value))
         return events
 
@@ -186,7 +208,7 @@ def run(work, watch, kc, probe=None):
                 time.sleep(0.25)
                 require(vm.poll() is None, 'QEMU exited early')
                 names = [name for name, _ in read()]
-                if '_panic' in names or 'PID 1 exec panic' in names or names.count('_IOFindBSDRoot') >= 2:
+                if PANICS.intersection(names) or names.count('_IOFindBSDRoot') >= 2:
                     break
             # Keep stdin open until the Windows monitor has consumed the command.
             vm.stdin.write(b'stop\nquit\n')
@@ -200,7 +222,9 @@ def run(work, watch, kc, probe=None):
     for name, value in events:
         print(f'{name} x0={value:#x}')
     verify(events, probe)
-    if probe == LOOKUP:
+    if probe == MACHO:
+        print('PASS  md0 mounted, Mach-O read, dyld lookup ENOENT, expected PID 1 SIGKILL panic')
+    elif probe == LOOKUP:
         print('PASS  md0 mounted, /sbin/launchd read succeeded, ENOEXEC (8), expected PID 1 panic')
     elif probe == EMPTY:
         print('PASS  md0 mounted, /sbin/launchd returned ENOENT, expected PID 1 panic')
@@ -216,6 +240,8 @@ if __name__ == '__main__':
                        help='expect an empty APFS mount and missing launchd')
     modes.add_argument('--file-probe', dest='probe', action='store_const', const=LOOKUP,
                        help='expect an APFS text marker read and ENOEXEC')
+    modes.add_argument('--macho-probe', dest='probe', action='store_const', const=MACHO,
+                       help='expect a Mach-O load and failed dyld lookup')
     parser.add_argument('--kit', type=Path, default=UP/'kits/XnuPrelink')
     opts = parser.parse_args()
     select_kit(opts.kit)

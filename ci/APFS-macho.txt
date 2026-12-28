@@ -1,0 +1,11 @@
+Q8B v0.9.0-beta.3 · Mach-O 加载测试
+
+仅供已通过 beta.2 的 Dragon Q8B。备份旧 EFI 后，将本包 EFI 整体复制到
+专用 FAT32 测试盘。保持 1080p 连接。确认菜单显示 v0.9.0-beta.3 和 Mach-O probe。
+选择第 2 项，等一秒再按 Enter。绿色首行沿用 Q8B v0.8。
+
+根盘中的 /sbin/launchd 是自编译的 ARM64 测试程序。镜像不含 /usr/lib/dyld。
+先看 BSD root: md0 和 vfs_mountroot mounted; authentication pending。
+QEMU 随后触发红色 PANIC，文字以 unexpected SIGKILL of 开头。
+请拍清整屏，尤其是 namespace、code 和 description。若有其他报错，也请完整记录。
+这项测试只检查加载过程，预期不会进入用户态或桌面。记录后断电并拔掉测试盘。

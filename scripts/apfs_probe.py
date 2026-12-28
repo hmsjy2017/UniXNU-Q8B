@@ -1,4 +1,4 @@
-"""Stage an empty or file lookup APFS probe with the existing Q8B md0 collection."""
+"""Stage an APFS root, file read or Mach-O probe with the existing Q8B md0 collection."""
 import argparse
 import json
 from pathlib import Path
@@ -14,6 +14,7 @@ from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, ROOT, require, sha
 
 APFS_SIZE = 64 << 20
 MARKER = b'Q8B APFS lookup probe v0.9.0-beta.2 - plain text, no executable code\n'
+MACHO_MARKER = b'Q8B Mach-O probe v0.9.0-beta.3\0'
 
 
 class Probe(NamedTuple):
@@ -28,6 +29,8 @@ EMPTY = Probe('0.9.0-beta.1', 'Payloads/empty-md0.apfs', 'APFS md0',
               'XNU CPU0 - empty APFS (no launchd)', 'APFS.txt')
 LOOKUP = Probe('0.9.0-beta.2', 'Payloads/lookup-md0.apfs', 'APFS lookup',
                'XNU CPU0 - APFS text file (errno 8)', 'APFS-lookup.txt')
+MACHO = Probe('0.9.0-beta.3', 'Payloads/macho-md0.apfs', 'Mach-O probe',
+              'XNU CPU0 - dyld lookup (no dyld)', 'APFS-macho.txt')
 
 
 def check_image(path, probe):
@@ -37,7 +40,14 @@ def check_image(path, probe):
             struct.unpack_from('<4sIQ', header, 32) == (b'NXSB', 4096, APFS_SIZE // 4096),
             'unexpected APFS container geometry')
     # Catch swapped test images. Only a boot trace verifies the actual pathname.
-    require((MARKER in path.read_bytes()) == (probe == LOOKUP), 'APFS lookup marker mismatch')
+    data = path.read_bytes()
+    require((MARKER in data) == (probe == LOOKUP) and
+            (MACHO_MARKER in data) == (probe == MACHO), 'APFS probe marker mismatch')
+    if probe == MACHO:
+        # ARM64 MH_EXECUTE and the LC_LOAD_DYLINKER command emitted for tests/probe.c.
+        require(struct.pack('<4I', 0xfeedfacf, 0x100000c, 0, 2) in data and
+                struct.pack('<3I', 0xe, 32, 12) + b'/usr/lib/dyld\0' in data,
+                'missing ARM64 Mach-O probe or dyld command')
 
 
 def menu_for_apfs(menu, revision, probe):
@@ -95,7 +105,9 @@ if __name__ == '__main__':
     parser.add_argument('source', type=Path, help='trusted v0.8 --md0-probe directory')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--tools', type=Path, help='directory containing mkapfs and apfsck')
-    parser.add_argument('--lookup-image', type=Path, help='trusted 64 MiB APFS image with the beta.2 text marker')
+    images = parser.add_mutually_exclusive_group()
+    images.add_argument('--lookup-image', type=Path, help='trusted 64 MiB APFS image with the beta.2 text marker')
+    images.add_argument('--macho-image', type=Path, help='trusted 64 MiB APFS image with the beta.3 Mach-O probe')
     opts = parser.parse_args()
     dest = opts.output.resolve()
     require(not dest.exists() and not dest.is_relative_to(opts.source.resolve()),
@@ -103,12 +115,13 @@ if __name__ == '__main__':
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as work:
         image = Path(work)/'probe.apfs'
-        probe = LOOKUP if opts.lookup_image else EMPTY
+        source_image = opts.macho_image or opts.lookup_image
+        probe = MACHO if opts.macho_image else LOOKUP if opts.lookup_image else EMPTY
         tools = [('apfsck', [])]
-        if opts.lookup_image:
-            require(opts.lookup_image.is_file() and opts.lookup_image.stat().st_size == APFS_SIZE,
+        if source_image:
+            require(source_image.is_file() and source_image.stat().st_size == APFS_SIZE,
                     'expected a 64 MiB APFS image file')
-            shutil.copyfile(opts.lookup_image, image)
+            shutil.copyfile(source_image, image)
         else:
             with image.open('xb') as f:
                 f.truncate(APFS_SIZE)
