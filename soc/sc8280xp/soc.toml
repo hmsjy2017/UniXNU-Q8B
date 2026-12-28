@@ -1,0 +1,9 @@
+schema_version = 2
+[soc]
+name = "sc8280xp"
+description = "Qualcomm SC8280XP CPU and interrupt controller"
+source_repository = "https://github.com/torvalds/linux"
+source_revision = "a79543c10b2022bbe6bc557a4c2f945f3b959e9e"
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu"]

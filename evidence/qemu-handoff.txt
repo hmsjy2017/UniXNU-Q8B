@@ -1,0 +1,18 @@
+UEFI firmware (version 2025.02-8+deb13u1 built at 18:06:17 on Nov 8 2025)
+BdsDxe: loading Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+BdsDxe: starting Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+UNIXNU: UniXNU 0.1.0 starting as application, firmware Debian distribution of EDK II rev 0x10000
+UNIXNU: config: loaded \EFI\UniXNU\unixnu.toml
+UNIXNU: config: 1 entries, 1 drivers, 0 dt patches, 0 acpi tables, 0 slices, 0 kits loaded, 0 skipped
+DARWINBOOT: loader v2 installed EL1
+UNIXNU: driver \EFI\UniXNU\Drivers\DarwinBoot.efi (config): started
+UNIXNU: ui: text console 80x50
+Radxa Dragon Q8B | UniXNU (UniXNU 0.1.0) config: \EFI\UniXNU\unixnu.toml drivers 1 loaded / 0 failed kits 0 acpi 0 > 1. QEMU-only Mach-O ABI test [xnu] Up/Down: select Enter: boot 1-9: boot entry Esc: stop timer UNIXNU: menu: shown 1 entries, default 0 'probe', timeout 4000 ms, input yes, rotate 0 ms
+Booting QEMU-only Mach-O ABI test in 4 s Booting QEMU-only Mach-O ABI test in 3 s Booting QEMU-only Mach-O ABI test in 2 s Booting QEMU-only Mach-O ABI test in 1 s UNIXNU: menu: timeout, booting default 0
+UNIXNU: boot: entry 'probe' (QEMU-only Mach-O ABI test)
+UNIXNU: xnu: handing off 0 staged kext(s) to loader
+DARWINBOOT: ARM64 va=0xFFFFFE0008000000 pa=0x48000000 args=0x48004000 entry=0x48001000 owned=0x40000000
+DARWINBOOT: video base=0x0 display=0 row=0 width=0 height=0 depth=0
+DARWINBOOT: command line: 
+DARWINBOOT: inputs validated; exiting boot services
+VIRT PASS EL1 boot_args and ADT DRAM window (test payload, no XNU)

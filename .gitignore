@@ -1,0 +1,6 @@
+/out/
+__pycache__/
+*.pyc
+/local.toml
+/Q8B*.TXT
+/.cache/

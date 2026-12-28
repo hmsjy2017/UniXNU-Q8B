@@ -1,0 +1,18 @@
+UEFI firmware (version 2025.02-8+deb13u1 built at 18:06:17 on Nov 8 2025)
+BdsDxe: loading Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+BdsDxe: starting Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+UNIXNU: UniXNU 0.1.0 starting as application, firmware Debian distribution of EDK II rev 0x10000
+UNIXNU: config: loaded \EFI\UniXNU\unixnu.toml
+UNIXNU: config: 2 entries, 1 drivers, 0 dt patches, 0 acpi tables, 0 slices, 0 kits loaded, 0 skipped
+DARWINBOOT: loader v2 installed EL1
+UNIXNU: driver \EFI\UniXNU\Drivers\DarwinBoot.efi (config): started
+UNIXNU: ui: text console 80x50
+Radxa Dragon Q8B | UniXNU (UniXNU 0.1.0) config: \EFI\UniXNU\unixnu.toml drivers 1 loaded / 0 failed kits 0 acpi 0 > 1. Q8B hardware report (no OS) [efi] 2. Return to firmware [action] Up/Down: select Enter: boot 1-9: boot entry Esc: stop timer UNIXNU: menu: shown 2 entries, default 0 'probe', timeout 4000 ms, input yes, rotate 0 ms
+Booting Q8B hardware report (no OS) in 4 s Booting Q8B hardware report (no OS) in 3 s Booting Q8B hardware report (no OS) in 2 s Booting Q8B hardware report (no OS) in 1 s UNIXNU: menu: timeout, booting default 0
+UNIXNU: boot: entry 'probe' (Q8B hardware report (no OS))
+UNIXNU: boot: starting \EFI\UniXNU\Payloads\Q8bProbe.efi
+Q8B UniXNU probe v1 | DarwinBoot protocol found
+Boot CPU MIDR F0510 EL1 timer 1000000000 Hz
+ISAR1 111211110211502 ISAR2 110012 MMFR0 2100032310201126
+Report saved to Q8B000.TXT
+Diagnostic only. Press a key to return.

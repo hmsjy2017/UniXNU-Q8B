@@ -1,0 +1,3 @@
+# The pinned OS boot progress patch expects a different SoC's conditional.
+# Supply its context only during patching. Device series removes it in full.
+progress-context.patch

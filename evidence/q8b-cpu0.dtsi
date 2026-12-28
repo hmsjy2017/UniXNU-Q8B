@@ -1,0 +1,11 @@
+/ {
+    cpus { timebase-frequency = <19200000>; };
+    memory@100000000 { device_type = "memory"; reg = <0x1 0x0 0x3 0x0>; };
+};
+&cpu1 { status = "disabled"; };
+&cpu2 { status = "disabled"; };
+&cpu3 { status = "disabled"; };
+&cpu4 { status = "disabled"; };
+&cpu5 { status = "disabled"; };
+&cpu6 { status = "disabled"; };
+&cpu7 { status = "disabled"; };

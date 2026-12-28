@@ -1,0 +1,142 @@
+# 瑞莎 Dragon Q8B · UniXNU v0.4
+
+**[Windows 与 GitHub Actions 操作说明](QUICKSTART.txt)** · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
+
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 到 v0.3 在 Q8B 上已依次完成固件探测、EL1 交接和启动核定时器中断测试。**尚未在 Q8B 上启动 XNU 或 macOS。** v0.4 的目标是生成一个可测试 XNU 冷启动入口的 U 盘目录。没有根卷、可安装系统或桌面。
+
+## 先运行 GitHub Actions
+
+将本目录的内容放到新私有仓库的默认分支根目录，保留 .github 目录。打开 **Actions → Q8B XNU → Run workflow**，选择默认的 **kernel**。工作流只读仓库，按需下载指定版本的上游源码，使用 macos-26 和 Xcode 26 系列。无需自行配置密钥。私有仓库使用 macOS 构建机可能产生费用，任务设置了 180 分钟超时。
+
+| 模式 | 任务 | Artifacts |
+| --- | --- | --- |
+| kernel | 运行全部检查，编译单核实验内核，核对构建记录、哈希、Mach-O 入口和 EFI 文件后打包 | 成功时提供 Q8B-v0.4-USB 和 Q8B-logs |
+| check | 只检查设备配置、EFI、设备树、补丁及测试样例 | Q8B-logs |
+
+常规失败也会尝试收集日志。先看首个失败步骤与 native.log 或 check.log，再看对应的详细编译日志。上游为生成编译记录会先执行一次引导编译，该阶段单独出现的链接错误可能被上游接受。以最终失败步骤为准。
+
+### 测试包内容和边界
+
+- 使用 v0.3 在实机验证过的三个 EFI 文件，保存于 ci/loader，校验值见同目录 SHA256SUMS。重建步骤见下文。v0.4 菜单只在手动确认第 2 项后交接给内核。
+- 设备树基于本机公开化的单核参数 evidence/q8b-cpu0.dtsi，每次构建生成临时平台标识。离线候选区为从 4 GiB 开始的 12 GiB 连续区。DarwinBoot 启动时重新申请 1 GiB，并将实际地址和大小写入设备树。不要把这个实验标识用于正式系统。
+- 源码构建使用 macOS 27.3 兼容配置、arm64e、16 KiB 页和 --skip-prelink。board.toml 选择上游构建完成完整性处理的 .unstripped 文件。打包检查 kernel.json 和对应的 .crypto-hmac.json 与产物是否一致。检查通过也不代表系统能启动。
+- 本地已用 actionlint 和 8 个单元测试检查工程，180 个补丁已应用到临时源码树。tests/boot_v04_menu.py 在 QEMU 使用 v0.3 接收程序代替 XNU，验证新版菜单、确认、参数、设备树和交接。此项仅用于开发环境，需要先生成 out/v03。完整 Xcode 编译、启动标记和内核运行仍待验证。
+- 生成的 USB 包只用于该 Q8B 的启动实验。停止后请断电退出，详细步骤见 [ci/USB.txt](ci/USB.txt)。本工程不含原始报告、照片、Apple 系统二进制或可刷写固件。
+
+## v0.3 单核定时器中断
+
+基础编译完成后用实机报告打包。只将 **out/v03/usb/EFI** 复制到 Q8B 专用测试盘。菜单第 2 项需要手动确认。会重做 v0.2 的检查，然后尝试进入 EL1 IRQ 向量。请用原来的显示连接，拍摄完整结果，断电退出。
+
+```sh
+python3 scripts/build-handoff.py --irq /path/to/Q8B000.TXT
+python3 tests/boot_v02.py out/v03/usb
+```
+
+实机版要求启动核 MIDR、MPIDR、计时器频率和显示参数匹配原报告。在模拟器上应得到 [LAB PASS](evidence/qemu-v03-board.png)，此处还没有访问 GIC。下列命令仅用于 QEMU virt，**不可把 out/virt03 复制到实机**。模拟器版使用 virt 专用 GIC 地址，实测结果为 [VIRT PASS](evidence/qemu-v03-irq.png)。
+
+```sh
+python3 scripts/build-handoff.py --virt-irq /path/to/Q8B000.TXT
+python3 tests/boot_v02.py out/virt03/usb --virt-irq
+```
+
+测试会临时配置 GICD、启动核 GICR、ICC 和 PPI 27，设置约 10 ms 的虚拟定时器，只在汇编等待段开放 IRQ。要求进入向量、读取到 INTID 27 且定时器已到期，才显示通过。等待带超时，无法保证总线访问出错时能恢复。测试按断电退出设计，不恢复固件状态，不启动副核，不写磁盘。已在该 Q8B 上实测通过。
+
+## 保留的 v0.2 重建步骤
+
+实机观察及验证范围见 [Q8B 记录](evidence/Q8B-v02.md)。下方基础编译步骤完成后，使用以下命令。Python 3.11+，请保留上游固定版本。原始报告由使用者本地保管。
+
+```sh
+python3 scripts/build-handoff.py /path/to/Q8B000.TXT
+python3 tests/boot_v02.py
+python3 tests/highmem.py
+```
+
+复制 **out/v02/usb/EFI** 到专用 U 盘。第 2 项手动确认后将退出固件并停机显示结果。不要将此诊断用 ADT 或平台种子用于真实系统。第 1 项继续运行 v0.1 探测程序。高地址测试采用稀疏虚拟内存，无需分配实际 32 GiB 物理内存。模拟器的结果截图见 [QEMU virt](evidence/qemu-v02.png)。
+
+## 验证边界
+
+| 项目 | 结果 |
+| --- | --- |
+| UniXNU 格式 2 | 已解析本地 SC8280XP、arm64e、16 KiB 和 macOS 27.3 配置，通过上游移植记录校验 |
+| 板级描述 | 单核和八核合成样本均通过 dtc、上游 make-adt.py 和独立 ADT 解码检查 |
+| 原生 ARM64 EFI | 交叉编译完成。QEMU virt 从 FAT32 进入 UniXNU，加载 DarwinBoot，生成并读回检测报告 |
+| 交接 | 在 QEMU 退出 Boot Services 后，用专用 Mach-O 测试程序验证 EL1、boot_args 和 ADT 中的实际内存范围。没有运行 XNU |
+| 实机 | 已确认 UEFI EL1、GOP、内存描述符、启动核 PAC 与 16 KiB 特性位。实机已验证退出固件后的 16 KiB 页别名和 PACIA/AUTIA，已收到 INTID 27。其他核心与 PSCI 尚未验证 |
+| 桌面 | 未构建或启动真实内核、根卷和 Data。尚需适配存储、USB、显示、Adreno 690、网络、音频与电源管理 |
+
+[evidence](evidence/) 保存测试输出。qemu-report.txt 来自 QEMU，不能用于板级配置。旧版 tests/virt.S 只供模拟器使用，使用 virt 专属 PL011 地址，**不可在实机运行**。v0.2 包含 handoff/ 下的独立 GOP 测试程序。移植记录见 [porting.toml](porting.toml)。
+
+## 构建并测试
+
+在全新父目录中解压源码，使用无空格路径。已测试 Debian 13 x86_64、Python 3.11 以上、Clang/LLD/LLVM 19、GNU Make、GCC、uuid-dev、NASM、patch、git、dtc 1.7.2。模拟测试需要 qemu-system-arm、qemu-efi-aarch64、mtools 和 dosfstools。解压器若没有保留可执行位，先执行 `chmod +x scripts/*.sh`。
+
+```sh
+cd UniXNU-q8b
+export PATH="/usr/lib/llvm-19/bin:$PATH"
+scripts/checkout.sh
+scripts/check.sh
+scripts/build-efi.sh
+scripts/smoke.sh
+scripts/smoke.sh handoff
+```
+
+checkout.sh 将固定版本下载到同级 UniXNU 和 mu_basecore 目录。已有源码可直接设置 UNIXNU、UNIXNU_EDK2 的绝对路径，跳过下载。模拟器固件可通过 QEMU_EFI 指定。此步骤编译 v0.1 基础组件，结果位于 out/usb/EFI，模拟测试在 out/virt.* 下新建临时 FAT 镜像。check.sh 验证配置、移植记录和八项测试。build-efi.sh 只在 out/edk 内的 DarwinBoot 副本上应用补丁。
+
+## 单独生成用于开发的候选树
+
+先用 U 盘测试包采集 Q8B000.TXT，再执行以下命令。只读报告检查不依赖上游代码。生成候选树需要 UniXNU 源码、dtc 和本地非零十六进制平台种子，使用固定私有值并在后续构建中保留。
+
+```sh
+python3 scripts/report.py /path/to/Q8B000.TXT
+# 仅首次生成，并自行妥善保留此值
+export UNIXNU_UNIQUE_CHIP_ID="$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+python3 scripts/report.py /path/to/Q8B000.TXT --adt
+```
+
+- 固件不提供 FDT 标识时，人工核对板型后可加 `--confirmed-q8b`。如果存在明确不匹配的兼容列表，工具会拒绝生成。
+- 默认只启用 MPIDR 亲和值为 0 的启动核。附加 `--smp` 要求采到全部八核对应的特性和计时器。没有 MP 服务时仍能做启动核测试。CPU 类型、GICv3 地址和 PSCI 接口来自 Linux DTSI，E/P 是相对性能分类。计时器频率取自报告。
+- 上游 DarwinBoot 的入口要求 EL1。16 KiB 页、PAC 地址与通用认证特性位，以及 GOP 格式都要核对。启动核 EL1 的 PACIA/AUTIA 已实测，EL0 尚未验证。若处于 EL2，当前加载器不能直接交接。
+- 只取可容纳 1 GiB 窗口和对齐余量的连续可写回 EFI 常规内存作为候选。报告不会授权内存分配。用打过补丁的 DarwinBoot 交接时，加载器重新分配单个完整窗口，并将真实地址和大小写入 /chosen 的 dram-base 和 dram-size。未启用跨区分配和窗口外内存回收。1 GiB 是早期验证参数，不能推算桌面可用内存。
+- 输出在 out/board 下，包含 measured.dtsi、hardware.dtb 和 kernel.macho.adt。实机首次测试请保存报告、固件版本、内存容量、所用显示口和最后一屏照片。未确认保留区、DMA 和热管理前不要执行持续负载。
+
+## 后续内核开发
+
+核心配置由 board.toml、configs、dts 和 soc/sc8280xp 组成。上游 macOS 配置采用 XNU 12377.121.6 及兼容补丁。当前选择 ArmDTPlatform、ArmCpu、DarwinBoot 与 XnuPrelink。没有套用 SM8550 的 UFS、Adreno 740 或电源控制驱动。Q8B 的存储介质和外设需要独立验证。
+
+### 补丁检查与原生内核候选
+
+执行 scripts/checkout.sh 和 scripts/check.sh 后可复测以下步骤。使用 Git 和支持 arm64e 的 Clang。已有该提交的本地 Git 仓库可以直接将路径传给 check-xnu.py。
+
+```sh
+git init -q out/xnu-src
+git -C out/xnu-src fetch --depth=1 https://github.com/apple-oss-distributions/xnu.git ac9718fb1af618d5ce8678d0dc6e8a58f252216f
+git -C out/xnu-src checkout --detach FETCH_HEAD
+python3 scripts/check-xnu.py out/xnu-src
+```
+
+已在临时副本中逐个应用 180 个补丁并单独汇编 Q8B 冷启动标记，结果见 [检查记录](evidence/xnu-v03.txt)。上游 macOS 配置通过补丁将 Darwin 26 接口移至 XNU 12377。SoC 补丁为上游进度补丁提供所需的条件块，板级补丁随后移除整个块，脚本核对 bsd_init.c 中没有残留的 sheng_pmgr_run 调用。
+
+原生内核开发用以下命令。需要具备完整 Xcode、iPhoneOS SDK、CMake、Ninja、unifdef 的 macOS 主机，或已部署上游 UniXNU Linux 交叉工具链的开发机。会联网获取依赖。当前环境未安装所需工具链，仅完成构建前检查，未编译链接完整内核。此处选择源代码提供的启动组件与 --skip-prelink，未加入原系统内核扩展。
+
+```sh
+scripts/build-native.sh
+```
+
+预期输出为 out/host/q8b/macos-27.3-26C5035r/q8b_macos/kernel/kernel.macho。仅此内核候选包含 osfmk/arm64/start.s 的冷启动标记。进入 start_first_cpu 并设置低地址向量后，若 CPU、MMU 和显示参数符合预期，将在左上角画三个青色小方块，后续显示可能覆盖。标记只能确认执行到此处。v0.3 的 U 盘诊断不显示该标记。
+
+开发者如已有为本机编译的可信 UniXNU arm64e MH_EXECUTE 内核，可用下面的命令在全新 out/dev 目录准备单独的开发文件。此命令只用于组织文件，内核头检查不能验证来源、版本或可启动性。若有匹配的 UniXNU 信任缓存包，可加 `--cache /path/to/kernel.macho.trustcache`。
+
+```sh
+python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
+```
+
+开发目录仍默认运行检测，实验内核条目需手动确认。打包脚本只用合成输入验证过。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步为观察 XNU 冷启动标记和首条内核日志，再逐项引入存储及外设。
+
+## 来源与版本
+
+- [瑞莎 Q8B 规格](https://docs.radxa.com/dragon/q8b) 和 [UEFI 入口](https://docs.radxa.com/dragon/q8b/other-system/debian)
+- [Q8B 板型兼容字符串](https://lore-kernel.gnuweeb.org/linux-pci/20261009-q8b-dts-v2-4-eda11e5dea8b%40radxa.com/) 和 [SC8280XP DTSI](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/arm64/boot/dts/qcom/sc8280xp.dtsi)
+- [UniXNU](https://github.com/UniXNU/UniXNU/tree/478f084e0d617b9439318f8d8a69ce8f3141407e) 与 [macOS profile](https://unixnu.com/porting/macos)、[arm64e 要求](https://unixnu.com/porting/arm64e)
+- [DarwinBoot](https://github.com/UniXNU/DarwinBoot/tree/e27fa7b0708023282b7bc9850e2b913efe96b51c) 和 [Mu Basecore](https://github.com/microsoft/mu_basecore/tree/6500085b307d2ff2b3631d58a53a48e6719a3a32)
+
+原始代码与第三方组件的许可见 LICENSE 和 licenses 目录。

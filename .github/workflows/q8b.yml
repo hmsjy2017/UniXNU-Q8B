@@ -1,0 +1,91 @@
+name: Q8B XNU
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Build the native kernel or just verify sources
+        type: choice
+        options:
+          - kernel
+          - check
+        default: kernel
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: q8b-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native:
+    name: Q8B arm64e / macOS 27 profile
+    runs-on: macos-26
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+        working-directory: device
+    env:
+      UNIXNU: ${{ github.workspace }}/UniXNU
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: Check out Q8B project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: device
+          persist-credentials: false
+      - name: Fetch pinned UniXNU and components
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 478f084e0d617b9439318f8d8a69ce8f3141407e
+          path: UniXNU
+          persist-credentials: false
+          submodules: recursive
+      - name: Select Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Select Xcode and host tools
+        run: |
+          mkdir -p out/ci
+          bash ci/tools.sh 2>&1 | tee out/ci/tools.log
+      - name: Verify board, device tree, EFI and XNU patch series
+        run: |
+          bash ci/check.sh 2>&1 | tee out/ci/check.log
+      - name: Compile and link native XNU
+        if: inputs.mode == 'kernel'
+        timeout-minutes: 140
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/build-native.sh 2>&1 | tee out/ci/native.log
+      - name: Validate and stage test USB
+        if: inputs.mode == 'kernel'
+        run: |
+          python3 scripts/ci_usb.py 2>&1 | tee out/ci/package.log
+      - name: Save Q8B USB directory
+        if: success() && inputs.mode == 'kernel'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Q8B-v0.4-USB
+          path: device/out/native-usb/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Collect filtered build logs
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/logs.py
+      - name: Save logs even after a failed build
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Q8B-logs
+          path: device/out/filtered-logs/
+          if-no-files-found: warn
+          retention-days: 7

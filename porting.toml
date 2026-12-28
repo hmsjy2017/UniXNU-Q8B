@@ -1,0 +1,188 @@
+schema_version = 1
+[device]
+name = "q8b"
+soc = "SC8280XP"
+os_profile = "macos-27.3-26C5035r"
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. XNU not booted."
+
+[[area]]
+id = "configuration"
+status = "implemented"
+paths = ["board.toml", "configs/**", "feeds.toml", "soc/sc8280xp/soc.toml", "scripts/checkout.sh", "scripts/check.sh", "patches/xnu/**"]
+components = []
+inputs = ["UniXNU 478f084e0d617b9439318f8d8a69ce8f3141407e"]
+configuration = ["Local SC8280XP feed, arm64e, 16 KiB CPU pages, arch/soc/os/device patch order"]
+procedure = ["scripts/check.sh"]
+findings = ["The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected."]
+completion = ["Resolve board and compile selected archives."]
+limits = ["Archive build untested."]
+next_action = ["Check kernel build with Apple toolchain."]
+evidence = [{kind = "source", reference = "board.toml", result = "The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected."}]
+
+[[area]]
+id = "firmware"
+status = "implemented"
+paths = ["Q8bPkg/**", "scripts/build-efi.sh"]
+components = ["DarwinBoot"]
+inputs = ["Stock ARM64 UEFI and a clean FAT32 volume."]
+configuration = ["UEFI removable path with a payload driver, no firmware replacement."]
+procedure = ["scripts/build-efi.sh and scripts/smoke.sh"]
+findings = ["Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
+completion = ["Obtain a report on Q8B."]
+limits = ["Physical v0.2 passed after ExitBootServices. No XNU observations."]
+next_action = ["Check the v0.4 cold-entry marker."]
+evidence = [{kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
+
+[[area]]
+id = "cpu"
+status = "implemented"
+paths = ["soc/sc8280xp/dts/**", "dts/**"]
+components = ["ArmDTPlatform", "ArmCpu"]
+inputs = ["Linux SC8280XP DTSI, MP services when available."]
+configuration = ["GICD 0x17a00000, GICR 0x17a60000 stride 0x20000, virtual INTID 27, PSCI SMC."]
+procedure = ["Use boot MPIDR 0 first, then test eight affinities at 0x100 intervals."]
+findings = ["MIDR 0x410fd4b0, MPIDR 0x81000000, CNTFRQ 19.2 MHz, APA=3, GPA=1, TGran16=1."]
+completion = ["Confirm timer and SGI on every enabled core."]
+limits = ["Only the boot core was sampled. MP services unavailable. EL1 key writes, EL0 and SMP not tested."]
+next_action = ["CPU0 received INTID 27 on Q8B. Check the XNU ArmCpu path."]
+evidence = [{kind = "source", reference = "soc/sc8280xp/dts/sc8280xp.dtsi", result = "MIDR 0x410fd4b0, MPIDR 0x81000000, CNTFRQ 19.2 MHz, APA=3, GPA=1, TGran16=1."}]
+
+[[area]]
+id = "memory"
+status = "implemented"
+paths = ["patches/darwinboot/**", "scripts/report.py", "tests/virt.*"]
+components = []
+inputs = ["UEFI memory descriptors and allocation at handoff."]
+configuration = ["Request a 1 GiB single run. No DMA or outside-memory adoption."]
+procedure = ["scripts/smoke.sh handoff"]
+findings = ["Patch rewrites chosen DRAM fields using the final EFI allocation. QEMU receiver checks both fields against boot_args."]
+completion = ["Check reservations and kernel pages on board."]
+limits = ["Memory window is for early tests only. SMMU ownership unverified."]
+next_action = ["Physical v0.2 allocated 1 GiB at 4 GiB. Check XNU early mappings."]
+evidence = [{kind = "source", reference = "patches/darwinboot/q8b-window.patch", result = "Patch rewrites chosen DRAM fields using the final EFI allocation. QEMU receiver checks both fields against boot_args."}]
+
+[[area]]
+id = "storage"
+status = "planned"
+paths = ["board.toml"]
+components = []
+inputs = ["Board storage SKU, PCIe link, DMA, controller and GPT."]
+configuration = ["No storage controller or writable Data enabled."]
+procedure = ["Inventory selected medium and SMMU stream IDs."]
+findings = ["Firmware file I/O ends at ExitBootServices."]
+completion = ["Read signed system volumes and mount Data."]
+limits = ["No XNU storage driver selected."]
+next_action = ["Verify read-only controller access and map on test media."]
+evidence = []
+
+[[area]]
+id = "display"
+status = "implemented"
+paths = ["Q8bPkg/Q8bProbe.c"]
+components = []
+inputs = ["UEFI GOP mode and framebuffer aperture."]
+configuration = ["Report format, width, height, stride and capacity."]
+procedure = ["Compare with DarwinBoot BootVideo.h."]
+findings = ["Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive)."]
+completion = ["Retain framebuffer through handoff."]
+limits = ["No native modesetting."]
+next_action = ["Post-EBS scanout confirmed by v0.2. Check the XNU entry marker."]
+evidence = [{kind = "source", reference = "Q8bPkg/Q8bProbe.c", result = "Q8B000.TXT reports 1920 x 1080 BGRX, pitch 7680, framebuffer 0xc6200000..0xc69e9000 (end exclusive)."}]
+
+[[area]]
+id = "input"
+status = "planned"
+paths = ["board.toml"]
+components = []
+inputs = ["USB host and wired keyboard."]
+configuration = ["UEFI text input only."]
+procedure = ["Map host controller, clocks and PHY."]
+findings = ["UEFI input does not provide an XNU HID stack."]
+completion = ["Receive USB keyboard events."]
+limits = ["Host DMA unknown."]
+next_action = ["Check XHCI enumeration."]
+evidence = []
+
+[[area]]
+id = "gpu"
+status = "planned"
+paths = ["configs/**"]
+components = []
+inputs = ["Adreno 690, GMU firmware and GPU SMMU."]
+configuration = ["CONFIG_XNU_NATIVE_ADRENO=n"]
+procedure = ["Collect firmware and identify supported A6xx backend."]
+findings = ["A740 paths were excluded."]
+completion = ["Test fenced submission and presentation."]
+limits = ["No Metal implementation."]
+next_action = ["Determine GPU mapping and power sequence."]
+evidence = []
+
+[[area]]
+id = "network"
+status = "planned"
+paths = ["board.toml"]
+components = []
+inputs = ["Dual Ethernet PCIe endpoints."]
+configuration = ["No network component."]
+procedure = ["Record PCI identifiers and bridge topology."]
+findings = ["Requires PCIe enumeration."]
+completion = ["Transfer packets with a macOS network interface."]
+limits = ["No network DMA."]
+next_action = ["Collect IDs and IRQ routing."]
+evidence = []
+
+[[area]]
+id = "audio"
+status = "planned"
+paths = ["board.toml"]
+components = []
+inputs = ["Audio DSP and codec topology."]
+configuration = ["No audio component."]
+procedure = ["Trace DSP firmware and clock dependencies."]
+findings = ["No validated IPC transport."]
+completion = ["Playback and capture."]
+limits = ["No codec driver enabled."]
+next_action = ["Identify audio endpoints."]
+evidence = []
+
+[[area]]
+id = "power"
+status = "planned"
+paths = ["configs/**"]
+components = []
+inputs = ["PMIC, thermal policy and clocks."]
+configuration = ["CONFIG_XNU_SHENG_PMGR=n"]
+procedure = ["Observe firmware defaults and sensor access."]
+findings = ["No SM8550 power sequence is run."]
+completion = ["Validate safe limits and reset."]
+limits = ["No sleep or DVFS driver."]
+next_action = ["Measure baseline temperatures."]
+evidence = []
+
+[[area]]
+id = "packaging"
+status = "implemented"
+paths = ["scripts/stage.py", "tests/test_stage.py", "scripts/ci_usb.py", "tests/test_ci.py", ".github/workflows/q8b.yml"]
+components = ["XnuPrelink"]
+inputs = ["UniXNU XNU 12377.121.6, macOS 27.3 26C5035r."]
+configuration = ["Separate development directory for arm64e MH_EXECUTE and matching ADT."]
+procedure = ["Run Q8B XNU in kernel mode. Use stage.py only for separate manual builds."]
+findings = ["A synthetic input tests packaging and manual confirmation."]
+completion = ["Start real XNU and report the first kernel checkpoint."]
+limits = ["No Apple system files included."]
+next_action = ["Build the native-only kernel and verify first entry."]
+evidence = [{kind = "source", reference = "scripts/stage.py", result = "A synthetic input tests packaging and manual confirmation."}]
+
+[[area]]
+id = "diagnostics"
+status = "implemented"
+paths = ["handoff/**", "scripts/build-handoff.py", "scripts/smoke.sh", "tests/**", "evidence/**"]
+components = []
+inputs = ["QEMU virt with AArch64 EDK II."]
+configuration = ["Serial output and FAT report."]
+procedure = ["Run tests/boot_v02.py out/v03/usb and the separate QEMU virt IRQ test."]
+findings = ["EL1 handoff verified using a freestanding receiver."]
+completion = ["Match serial and USB observations on hardware."]
+limits = ["Only the portable GOP receiver ships. The PL011 fixture stays in tests/."]
+next_action = ["Record the native cold start and any fault codes."]
+evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}]

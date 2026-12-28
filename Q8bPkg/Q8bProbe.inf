@@ -1,0 +1,33 @@
+[Defines]
+  INF_VERSION = 0x00010019
+  BASE_NAME = Q8bProbe
+  FILE_GUID = 68e6aa6f-d41d-4f4d-bfab-d650cf160788
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT = ProbeMain
+
+[Sources]
+  Q8bProbe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UniXNUPkg/UniXNUPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  FdtLib
+  PrintLib
+  MemoryAllocationLib
+  UefiLib
+  UefiBootServicesTableLib
+  UefiApplicationEntryPoint
+
+[Guids]
+  gFdtTableGuid
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiMpServiceProtocolGuid
+  gUniXNULoaderProtocolGuid

@@ -1,0 +1,56 @@
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+import ci_usb
+from test_port import decode
+
+def fixture_kernel():
+    base = 0xfffffff007004000
+    image = struct.pack('<8I',0xfeedfacf,0x100000c,0x80000002,2,2,360,0,0)
+    image += struct.pack('<II16s4Q4I',0x19,72,b'__TEXT',base,16384,0,16384,5,5,0,0)
+    image += struct.pack('<4I',5,288,6,68)+bytes(256)+struct.pack('<QQ',base+4096,0)
+    return image.ljust(16384,b'\0')
+
+class CI(unittest.TestCase):
+    def test_loader_rejects_malformed_images(self):
+        for offset,fmt,value in [(8,'I',0),(12,'I',12),(36,'I',0),(80,'Q',32768),
+                                 (92,'I',1),(104,'I',0),(376,'Q',0)]:
+            data = bytearray(fixture_kernel())
+            struct.pack_into('<'+fmt,data,offset,value)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                ci_usb.inspect_macho(data)
+
+    def test_candidate_and_wrong_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            kernel = path/'kernel/kernel.macho'
+            source = path/'tree'/ci_usb.BOARD['kernel']['prelink']['kernel']
+            for target in (kernel,source):
+                target.parent.mkdir(parents=True)
+                target.write_bytes(fixture_kernel())
+            sha = ci_usb.sha(kernel)
+            kernel.with_suffix('.json').write_text(json.dumps(dict(mode='native-only',prelink_skipped=True,
+                kernelcache_kexts_added=False,candidate_sha256=sha,native_sha256=sha)))
+            seal = Path(str(source)+'.crypto-hmac.json')
+            seal.write_text(json.dumps(dict(kernel_sha256='wrong')))
+            dest = path/'usb'
+            with self.assertRaisesRegex(ValueError,'record mismatch'):
+                ci_usb.stage(dest,path)
+            self.assertFalse(dest.exists())
+            seal.write_text(json.dumps(dict(kernel_sha256=sha)))
+            ci_usb.stage(dest,path)
+            for row in (dest/'SHA256SUMS').read_text().splitlines():
+                digest,name = row.split('  ',1)
+                self.assertEqual(digest,hashlib.sha256((dest/name).read_bytes()).hexdigest())
+            adt = decode((dest/'EFI/UniXNU/Payloads/kernel.macho.adt').read_bytes())
+            self.assertEqual(len(adt['cpus']),1)
+            self.assertEqual(adt['arm-io']['timer']['interrupts'][24:36],struct.pack('<III',1,11,8))
+            self.assertFalse(json.loads((dest/'build.json').read_text())['boot_verified'])
+            with self.assertRaisesRegex(ValueError,'new USB'):
+                ci_usb.stage(dest,path)

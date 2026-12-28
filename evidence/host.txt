@@ -1,0 +1,26 @@
+unixnu: on Linux the kernel step uses the toolchain of scripts/linux/setup-toolchain.py; --skip-setup and seed-data-grow need macOS hdiutil
+== configuration q8b_macos_defconfig -> /workspace/UniXNU-q8b/out/host/q8b/macos-27.3-26C5035r/q8b_macos/.config
+unixnu: on Linux the kernel step uses the toolchain of scripts/linux/setup-toolchain.py; --skip-setup and seed-data-grow need macOS hdiutil
+profile  arch                     /tmp/UniXNU/profiles/arch/arm64e
+profile  soc                      /workspace/UniXNU-q8b/soc/sc8280xp
+profile  os                       /tmp/UniXNU/profiles/os/macos-27.3-26C5035r
+profile  device                   /workspace/UniXNU-q8b
+component ArmCpu                  arm64
+component ArmDTPlatform           arm64
+component DarwinBoot              firmware
+component XnuPrelink              tool
+q8b: 13 structured areas checked
+test_adt (test_port.Port.test_adt) ... ADT: /tmp/tmpvl172yuy/kernel.macho.adt (13380 bytes)
+ADT: /tmp/tmpkixkuz0f/kernel.macho.adt (15732 bytes)
+ok
+test_bad_map (test_port.Port.test_bad_map) ... ok
+test_partial_mp (test_port.Port.test_partial_mp) ... ok
+test_registers (test_port.Port.test_registers) ... ok
+test_reject (test_port.Port.test_reject) ... ok
+test_stage (test_stage.Staging.test_stage) ... ADT: /tmp/tmptet28ze6/tmp7xfuvpkv/kernel.macho.adt (13380 bytes)
+ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.191s
+
+OK

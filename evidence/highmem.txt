@@ -1,0 +1,3 @@
+PASS 0x100000000: reached LAB PASS after 16K and PAC
+PASS 0x800000000: reached LAB PASS after 16K and PAC
+PASS 0x100000000: bad ADT rejected at step 03

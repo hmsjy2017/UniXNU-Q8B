@@ -1,0 +1,65 @@
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -479,6 +479,61 @@
+ 	add		x0, x0, EXT(LowExceptionVectorBase)@pageoff
+ 	MSR_VBAR_EL1_X0
+ 
++
++	// Q8B_COLD_ENTRY_BEGIN
++	// Only the exact measured Q8B boot display, before enabling the MMU.
++	mrs	x9, SCTLR_EL1
++	tbnz	x9, #0, Lq8b_skip_display
++	mrs	x9, MIDR_EL1
++	mov	w10, #0xd4b0
++	movk	w10, #0x410f, lsl #16
++	cmp	x9, x10
++	b.ne	Lq8b_skip_display
++	ldr	w9, [x20]
++	mov	w10, #2
++	movk	w10, #2, lsl #16
++	cmp	w9, w10
++	b.ne	Lq8b_skip_display
++	ldr	x9, [x20, #40]
++	mov	x10, #0xc6200000
++	cmp	x9, x10
++	b.ne	Lq8b_skip_display
++	ldr	x10, [x20, #48]
++	cbz	x10, Lq8b_skip_display
++	ldr	x10, [x20, #56]
++	mov	x11, #7680
++	cmp	x10, x11
++	b.ne	Lq8b_skip_display
++	ldr	x10, [x20, #64]
++	cmp	x10, #1920
++	b.ne	Lq8b_skip_display
++	ldr	x10, [x20, #72]
++	cmp	x10, #1080
++	b.ne	Lq8b_skip_display
++	ldr	x10, [x20, #80]
++	cmp	x10, #32
++	b.ne	Lq8b_skip_display
++	// Three cyan 24 x 24 squares with 8 pixels of separation.
++	add	x9, x9, #60, lsl #12
++	add	x9, x9, #128
++	mov	w10, #0xffff
++	mov	x12, #24
++Lq8b_row:
++	mov	x13, #24
++	mov	x14, x9
++Lq8b_col:
++	str	w10, [x14]
++	str	w10, [x14, #128]
++	str	w10, [x14, #256]
++	add	x14, x14, #4
++	subs	x13, x13, #1
++	b.ne	Lq8b_col
++	add	x9, x9, x11
++	subs	x12, x12, #1
++	b.ne	Lq8b_row
++	dsb	sy
++Lq8b_skip_display:
++	// Q8B_COLD_ENTRY_END
+ 
+ 	// Get the kernel memory parameters from the boot args
+ 	ldr		x22, [x20, BA_VIRT_BASE]			// Get the kernel virt base

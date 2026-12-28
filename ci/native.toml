@@ -1,0 +1,35 @@
+version = 1
+[boot]
+timeout = -1
+fallback_timeout = 30
+default = "probe"
+connect_all = false
+
+[ui]
+title = "Radxa Dragon Q8B | v0.4 XNU"
+console = "text"
+logo = false
+
+[[driver]]
+path = "Drivers/DarwinBoot.efi"
+connect = false
+
+[[entry]]
+id = "probe"
+title = "Hardware report (save TXT)"
+type = "efi"
+path = "Payloads/Q8bProbe.efi"
+
+[[entry]]
+id = "native"
+title = "XNU cold start (CPU0, no root volume)"
+type = "xnu"
+path = "Payloads/kernel.macho"
+confirm = "Q8B only. No OS volume. Power off to exit. Enter to run."
+args = "-v serial=3"
+
+[[entry]]
+id = "exit"
+title = "Return to firmware"
+type = "action"
+action = "exit"

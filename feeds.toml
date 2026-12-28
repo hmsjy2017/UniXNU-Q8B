@@ -1,0 +1,4 @@
+[[source]]
+name = "sc8280xp"
+kind = "soc"
+local = "soc/sc8280xp"

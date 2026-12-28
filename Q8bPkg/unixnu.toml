@@ -1,0 +1,27 @@
+version = 1
+[boot]
+timeout = 4
+fallback_timeout = 4
+default = "probe"
+connect_all = false
+
+[ui]
+title = "Radxa Dragon Q8B | UniXNU"
+console = "text"
+logo = false
+
+[[driver]]
+path = "Drivers/DarwinBoot.efi"
+connect = false
+
+[[entry]]
+id = "probe"
+title = "Q8B hardware report (no OS)"
+type = "efi"
+path = "Payloads/Q8bProbe.efi"
+
+[[entry]]
+id = "exit"
+title = "Return to firmware"
+type = "action"
+action = "exit"

@@ -1,0 +1,11 @@
+/dts-v1/;
+/include/ "sc8280xp.dtsi"
+
+/ {
+    model = "Radxa Dragon Q8B";
+    compatible = "radxa,dragon-q8b", "qcom,sc8280xp";
+    chassis-type = "embedded";
+};
+
+// Generated from one firmware report. No assumed RAM SKU or timer frequency.
+/include/ "measured.dtsi"

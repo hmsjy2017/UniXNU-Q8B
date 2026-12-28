@@ -1,0 +1,90 @@
+--- a/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -289,7 +289,7 @@
+ 
+ STATIC
+ BOOLEAN
+-AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINTN *AddonOffset, UINTN *PolicyOffset, UINT64 *WindowSize, UINT64 *WindowFloor, BOOLEAN *KeepPacked, UINTN *ExcludedOffset, UINTN *ExcludedCapacity, UINTN *InputsOffset)
++AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINTN *AddonOffset, UINTN *PolicyOffset, UINT64 *WindowSize, UINT64 *WindowFloor, BOOLEAN *KeepPacked, UINTN *ExcludedOffset, UINTN *ExcludedCapacity, UINTN *InputsOffset, UINTN *DramBase, UINTN *DramSize)
+ {
+   UINT32 Properties;
+   UINT32 Children;
+@@ -304,6 +304,8 @@
+   UINTN  FloorCandidate;
+   UINTN  ExcludedCandidate;
+   UINTN  ExcludedLength;
++  UINTN  BaseCandidate = MAX_UINTN;
++  UINTN  SizeCandidate = MAX_UINTN;
+   UINTN  InputsCandidate;
+   CONST UINT8 *Name;
+   UINTN  NameLength;
+@@ -378,6 +380,17 @@
+           !IsZeroBuffer (Data + *Offset, Length)) { return FALSE; }
+       InputsCandidate = *Offset;
+     }
++    if (Depth == 1) {
++      CONST CHAR8 *Key = (CONST CHAR8 *)(Data + *Offset - 36);
++      if (AsciiStrCmp (Key, "dram-base") == 0) {
++        if ((Length != 8) || (BaseCandidate != MAX_UINTN)) { return FALSE; }
++        BaseCandidate = *Offset;
++      }
++      if (AsciiStrCmp (Key, "dram-size") == 0) {
++        if ((Length != 8) || (SizeCandidate != MAX_UINTN)) { return FALSE; }
++        SizeCandidate = *Offset;
++      }
++    }
+     *Offset += Length;
+     if (ALIGN_VALUE (*Offset, 4) > Size) { return FALSE; }
+     *Offset = ALIGN_VALUE (*Offset, 4);
+@@ -386,6 +399,11 @@
+   if (Depth == 0) { Path = 0; }
+   if ((Depth == 1) && (ParentPath == 0) && (NameLength == 7) && (CompareMem (Name, "chosen", 7) == 0)) { Path = 1; }
+   if ((Depth == 2) && (ParentPath == 1) && (NameLength == 11) && (CompareMem (Name, "memory-map", 11) == 0)) { Path = 2; }
++  if (Path == 1) {
++    if ((*DramBase != MAX_UINTN) || (BaseCandidate == MAX_UINTN) || (SizeCandidate == MAX_UINTN)) { return FALSE; }
++    *DramBase = BaseCandidate;
++    *DramSize = SizeCandidate;
++  }
+   if ((Path == 2) && (Candidate != MAX_UINTN)) {
+     if (*RamdiskOffset != MAX_UINTN) { return FALSE; }
+     *RamdiskOffset = Candidate;
+@@ -422,7 +440,7 @@
+   }
+   if (Children > (Size - *Offset) / 8) { return FALSE; }
+   for (Index = 0; Index < Children; Index++) {
+-    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, AddonOffset, PolicyOffset, WindowSize, WindowFloor, KeepPacked, ExcludedOffset, ExcludedCapacity, InputsOffset)) { return FALSE; }
++    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, AddonOffset, PolicyOffset, WindowSize, WindowFloor, KeepPacked, ExcludedOffset, ExcludedCapacity, InputsOffset, DramBase, DramSize)) { return FALSE; }
+   }
+   return TRUE;
+ }
+@@ -1011,6 +1029,8 @@
+   UINT64                          HeadSize;
+   UINT64                          Allocated;
+   UINT64                          Cursor;
++  UINTN                           DramBase = MAX_UINTN;
++  UINTN                           DramSize = MAX_UINTN;
+   UINTN                           InputsOffset;
+   UINTN                           OutsideOffset;
+   UINTN                           OutsideCapacity;
+@@ -1094,7 +1114,10 @@
+   OutsideOffset = MAX_UINTN;
+   OutsideCapacity = 0;
+   if (!FindOutsideTable (Tree, TreeSize, &OutsideOffset, &OutsideCapacity)) { OutsideOffset = MAX_UINTN; }
+-  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &WindowFloor, &KeepPacked, &ExcludedOffset, &ExcludedCapacity, &InputsOffset) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &WindowFloor, &KeepPacked, &ExcludedOffset, &ExcludedCapacity, &InputsOffset, &DramBase, &DramSize) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  // Q8B: only a single, fully allocated window. Never advertise gaps or outside banks.
++  if ((DramBase == MAX_UINTN) || (DramSize == MAX_UINTN) || (ExcludedOffset != MAX_UINTN) ||
++      (OutsideOffset != MAX_UINTN)) { Status = EFI_UNSUPPORTED; goto Fail; }
+   if (!AdtWindowConsistent (WindowFloor, ExcludedOffset)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+   if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+   if (WindowSize == 0) { WindowSize = WINDOW_SIZE; }
+@@ -1245,6 +1268,9 @@
+   Args->DeviceTree = Kernel.Base + TreeAddress - Address;
+   Args->DeviceTreeLength = (UINT32)TreeSize;
+   CopyMem (Args->CommandLine, CommandLine, sizeof (CommandLine));
++  // A previous UEFI boot's memory map is only a sizing hint.
++  WriteUnaligned64 ((UINT64 *)((UINT8 *)Tree + DramBase), Address);
++  WriteUnaligned64 ((UINT64 *)((UINT8 *)Tree + DramSize), WindowSize);
+   CopyMem ((VOID *)(UINTN)TreeAddress, Tree, TreeSize);
+   if (Request->Ramdisk != NULL) {
+     if (KeepPacked) { CopyMem ((VOID *)(UINTN)RamdiskAddress, Request->Ramdisk, Request->RamdiskSize); }

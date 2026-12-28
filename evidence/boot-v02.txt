@@ -1,0 +1,9 @@
+PASS v0.2 AArch64 EFI menu, confirmation, handoff, GOP status rows 03/06/07/10
+UNIXNU: menu: confirmed 'handoff' choice 0
+UNIXNU: boot: entry 'handoff' (EL1 handoff test (no OS, power cycle required))
+UNIXNU: xnu: handing off 0 staged kext(s) to loader
+DARWINBOOT: ARM64 va=0xFFFFFE0008000000 pa=0x48000000 args=0x48020000 entry=0x48001000 owned=0x40000000
+DARWINBOOT: video base=0xCF0F0000 display=1 row=3200 width=800 height=600 depth=32
+DARWINBOOT: command line: q8b-test-v2
+DARWINBOOT: inputs validated; exiting boot services
+

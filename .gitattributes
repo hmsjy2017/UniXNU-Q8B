@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.efi binary
+*.EFI binary
+*.png binary
+evidence/qemu-report.txt -text
+licenses/Mu.txt -text

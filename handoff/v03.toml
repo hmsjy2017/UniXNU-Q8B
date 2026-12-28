@@ -1,0 +1,35 @@
+version = 1
+[boot]
+timeout = -1
+fallback_timeout = 30
+default = "probe"
+connect_all = false
+
+[ui]
+title = "Radxa Dragon Q8B | v0.3"
+console = "text"
+logo = false
+
+[[driver]]
+path = "Drivers/DarwinBoot.efi"
+connect = false
+
+[[entry]]
+id = "probe"
+title = "Hardware report (save TXT)"
+type = "efi"
+path = "Payloads/Q8bProbe.efi"
+
+[[entry]]
+id = "handoff"
+title = "GICv3 + timer IRQ test (no OS, power off to exit)"
+type = "xnu"
+path = "Payloads/check.macho"
+confirm = "Q8B only. Test stops here until power off. Enter to run."
+args = "q8b-test-v3"
+
+[[entry]]
+id = "exit"
+title = "Return to firmware"
+type = "action"
+action = "exit"
