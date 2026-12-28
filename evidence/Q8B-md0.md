@@ -226,3 +226,31 @@ PID 1 SIGKILL panic
 2026-12-28 复测通过 22 项单元测试。只读核对 60 个文件、120 个主 CodeDirectory 和 3,482 个代码槽，全部匹配。完整 beta.4 模拟中，两个文件的查询类型均依次为 1、2、3，长度均为 20 字节。通过 AMFI 导入桩和集合重定位表定位调用返回点，六次均返回 KERN_NOT_FOUND（56）。mac_cred_check_label_update_execve 返回 1 是请求更新的布尔值。实际更新时 mac_error_select 返回 EPERM（1），exec_handle_sugid 返回 0，随后 process_signature 创建 9/0x8。低地址范围内只见 EL1，未观察到 EL0。
 
 官方信任材料仍保持原样。现有上游 `bundle-ipsw-trust.py` 要求精确的 v2 模块；XNU `load_static_trust_cache` 从 `chosen/memory-map/TrustCache` 读取启动缓存，并将首个模块作为静态类型传给 `amfi->TrustCache.loadModule`。这仅确认调用链，尚不能证明该 AMFI 运行库支持本次 v1 恢复模块，也未证明缺少它是唯一拒绝原因。
+
+### beta.5 用户态入口
+
+2026-12-28，ARM64 QEMU 直接交接内核。实机尚未验证本包。beta.4 与 beta.5 使用相同的 v0.8 内核集合、EFI 二进制、启动参数、设备树种子和 128 MiB APFS 镜像。beta.5 新增同一份 26C5035r IPSW 的 k114cap 静态信任缓存及 ADT 占位。未修改签名、AMFI 或系统卷认证检查。
+
+**输入核对**
+
+- `StaticTrustCache` 为 `Firmware/141-22233-021.dmg.aea.trustcache`，原始 IM4P 长 445,681 字节，SHA-384 与 BuildManifest 一致。原始 v2 模块含 18,568 条记录。去掉固定封装，添加模块数 1、首偏移 8 的小端头。模块本身保持逐字节一致，结果与上游 `bundle-ipsw-trust.py` 输出一致，SHA-256 为 `e2bf2eefdb07257df40fea944201080a69503aa940f67713339555a3b605afe6`。
+- 离线按 CDHash 和哈希类型匹配，静态缓存覆盖 120 个切片中的 10 个，包括 launchd 和 dyld 的两个 ARM64 切片各一对。其余切片的运行期验证结果未知。没有加载或转换 v1 恢复缓存。
+- 在原有 RAMDisk 占位之后添加 16 字节全零 TrustCache 属性。QEMU 按 DarwinBoot 的布局将缓存放到内存盘之后，按 16 KiB 对齐，向内存副本的 `chosen/memory-map/TrustCache` 写入物理地址和真实字节数。保留 USB 上的实机 GIC 地址和空占位。
+
+**对照结果**
+
+| 观察点 | beta.4 | beta.5 |
+| --- | --- | --- |
+| 两个文件各自的缓存查询（类型 → 返回值） | 1 → 56、2 → 56、3 → 56 | 1 → 0、3 → 56、1 → 0 |
+| 两次 mac_vnode_check_signature | 均为 EPERM | 均为 0 |
+| 两次 ubc_cs_blob_add 和 load_code_signature | 分别为 1 和 4 | 均为 0 |
+| mac_cred_check_label_update_execve / mac_error_select | 1 / 1 | 1 / 0 |
+| process_signature 后 | 9/0x8，PID 1 被终止 | 进入 mac_proc_check_launch_constraints，类型 0 查询返回 0 |
+| /sbin/launchd 的 load_init_program_at_path | 未成功返回 | 返回 0 |
+| EL0 | 未观察到 | dyld 入口与首个分支匹配 |
+
+**用户态证据**
+
+两个执行块的 PSTATE 均为 EL0t。解压包回归的首个 PC 为 `0x1009f0bf0`，减去固定 arm64e dyld 的 LC_UNIXTHREAD 入口偏移 `0x4bf0`，得到 16 KiB 对齐的装载基址 `0x1009ec000`。第二个 PC 为 `0x100a1c594`，对应首个分支目标偏移 `0x30594`。自动测试允许基址变化。随后 shared_region_check_np、getpid、open、write 的处理函数收到与 process_signature 一致的进程指针。回归在首批 write 后停止，不据此推断调用返回值、launchd 主程序启动或服务持续运行。
+
+ZIP 共 20 个文件，含 19 项文件摘要和清单。解压后逐项核对并再次执行 `--static-probe`，结果一致。ZIP SHA-256 为 `dc9ed388378855b5da5ae28ec88fc8913f3802489140f08f73d7e573eeb62c90`。[实机测试方法](../ci/APFS-static.txt)。

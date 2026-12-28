@@ -1,0 +1,16 @@
+Q8B v0.9.0-beta.5 · dyld EL0
+
+仅供 Dragon Q8B 本地诊断。请勿分发含 Apple 文件的测试包。
+备份旧 EFI，整目录替换专用 FAT32 测试盘上的 EFI，保持 1080p 连接。
+菜单应显示 v0.9.0-beta.5 | dyld EL0 | 1d6dea4。
+按 2 选择 XNU CPU0 - static cache + dyld，等一秒再按 Enter。
+绿色首行 Q8B v0.8 是内核版本。建议从菜单开始录像。
+
+先看 BSD root: md0 和 vfs_mountroot mounted; authentication pending。
+记录挂载后的输出和最后一整屏。若有 unexpected SIGKILL of init，
+请拍清 namespace、code 和 description。若无变化，等约 30 秒再拍，
+记录停留时长。若菜单报错，请一起拍下固件错误。记录后断电并拔掉测试盘。
+
+本包复用 beta.4 的测试卷，另带同版官方 StaticTrustCache。
+只有 QEMU 轨迹确认了 dyld 进入 EL0。实机停屏本身不能证明进入用户态。
+没有完整系统卷、恢复服务或桌面，暂不预期出现登录界面。

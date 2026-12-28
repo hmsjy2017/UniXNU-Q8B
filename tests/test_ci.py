@@ -101,6 +101,22 @@ class CI(unittest.TestCase):
             with self.assertRaises(ValueError):
                 qemu_md0.first_el0(bad, final=True)
 
+    def test_dyld_trace(self):
+        trace = [('_process_signature', 300), ('_mac_proc_check_launch_constraints', 300),
+                 ('EL0', 0x1009f0bf0), ('EL0', 0x100a1c594), ('_shared_region_check_np', 300),
+                 ('_getpid', 300), ('_open', 300), ('_write', 300)]
+        self.assertEqual(qemu_md0.verify_dyld(trace), trace[2:])
+        for i in (0, 2, 3, 4, 5, 6, 7):
+            with self.subTest(removed=i), self.assertRaises(ValueError):
+                qemu_md0.verify_dyld(trace[:i] + trace[i+1:])
+        for i in (1, 2, 3, 4, 5, 6, 7):
+            broken = trace.copy()
+            broken[i] = (trace[i][0], trace[i][1] + 4)
+            with self.subTest(changed=i), self.assertRaises(ValueError):
+                qemu_md0.verify_dyld(broken)
+        with self.assertRaises(ValueError):
+            qemu_md0.verify_dyld(trace[:-2] + trace[-2:][::-1])
+
     @unittest.skipUnless(shutil.which('qemu-system-aarch64'), 'requires ARM64 QEMU')
     def test_el0_qemu_control(self):
         # Isolated EL1 stub: ADR X0, user; MSR ELR_EL1, X0; MSR SPSR_EL1, XZR; ERET.
@@ -168,6 +184,18 @@ class CI(unittest.TestCase):
                              struct.pack('<QQ', 0x109808000, len(disk)))
             self.assertEqual(struct.unpack('<3Q', guest['arm-io']['ranges'])[1], 0x08000000)
             self.assertEqual((base/'Payloads/kernel.macho.adt').read_bytes(), blob)
+            staged = apfs_probe.add_static_slot(blob)
+            self.assertEqual(decode(staged)['chosen']['memory-map'],
+                             {'RAMDisk': bytes(16), 'TrustCache': bytes(16)})
+            mapped = decode(qemu_md0.handoff(staged, 0x109808000, 128 << 20, 445664))
+            self.assertEqual(mapped['chosen']['memory-map']['TrustCache'],
+                             struct.pack('<QQ', 0x111808000, 445664))
+            with self.assertRaises(ValueError):
+                apfs_probe.add_static_slot(staged)
+            with self.assertRaises(ValueError):
+                qemu_md0.handoff(staged, 0x109808000)
+            with self.assertRaises(ValueError):
+                qemu_md0.handoff(blob, 0x109808000, cache_size=445664)
 
     def test_md0_trace(self):
         events = [('_native_apfs_probe_checkpoint', 0), ('_IOFindBSDRoot', 0), ('_mdevadd', 0),
@@ -351,6 +379,25 @@ class CI(unittest.TestCase):
             menu = tomllib.loads((dest/'EFI/UniXNU/unixnu.toml').read_text())
             self.assertIn('v0.9.0-beta.4 | launchd + dyld', menu['ui']['title'])
             self.assertEqual(menu['entry'][1]['initrd'], probe.path)
+
+    def test_static_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'static.trustcache'
+            path.write_bytes(b'wrong cache')
+            with self.assertRaisesRegex(ValueError, 'StaticTrustCache'):
+                restore_probe.static_bundle(path)
+            module = struct.pack('<I16sI', 2, bytes(16), 1) + bytes(20) + bytes([2, 0, 0, 0])
+            path.write_bytes(bytes(25) + module)
+            expected = struct.pack('<II', 1, 8) + module
+            with patch.object(restore_probe, 'STATIC_CACHE', hashlib.sha384(path.read_bytes()).hexdigest()):
+                with self.assertRaisesRegex(ValueError, 'bundle'):
+                    restore_probe.static_bundle(path)
+                with patch.object(restore_probe, 'STATIC_SHA', hashlib.sha256(expected).hexdigest()):
+                    self.assertEqual(restore_probe.static_bundle(path), expected)
+            with self.assertRaisesRegex(ValueError, 'requires'):
+                apfs_probe.stage(None, None, None, apfs_probe.RESTORE, static_cache=path)
+            with self.assertRaisesRegex(ValueError, 'requires'):
+                apfs_probe.stage(None, None, None, apfs_probe.STATIC)
 
     def test_loader_rejects_malformed_images(self):
         for offset,fmt,value in [(8,'I',0),(12,'I',12),(36,'I',0),(80,'Q',32768),

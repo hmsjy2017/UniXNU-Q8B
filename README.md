@@ -1,15 +1,15 @@
-# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.4
+# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.5
 
-**[支持状态与 TODO](STATUS.md)** · [启动进度](STATUS.md#启动进度) · [beta.4 测试说明](ci/APFS-restore.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
+**[支持状态与 TODO](STATUS.md)** · [启动进度](STATUS.md#启动进度) · [beta.5 测试说明](ci/APFS-static.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**当前卡在 PID 1 执行策略检查，尚未进入用户态或桌面。**
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**ARM64 QEMU 已进入 PID 1 的 dyld 用户态入口。** 实机仍待验证，尚未确认 launchd 主程序或桌面启动。
 
 | 环境 | 最新进展 |
 | --- | --- |
 | Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
-| 诊断增强 | 逐页代码签名哈希和已有目录只读审计，独立 ARM64 QEMU 已验证 EL0 识别；实际 beta.4 用户态尚未证明。 |
-| 下一步 | [实测 beta.4](ci/APFS-restore.txt)，核对执行策略拒绝原因，单独验证用户态入口。[查看待办](STATUS.md#todo) |
+| ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，记录到 dyld 的 EL0 入口、首个分支和后续系统调用。 |
+| 下一步 | [优先实测 beta.5](ci/APFS-static.txt)，跟踪运行期依赖和 launchd 主程序入口。[查看待办](STATUS.md#todo) |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>
@@ -112,6 +112,17 @@ python3 tests/qemu_md0.py out/restore-usb --restore-probe
 
 本次 PASS 要求重复观察到两次签名拒绝、dyld 查找和加载返回 0、执行策略错误 9/0x8 及 PID 1 panic。新增跟踪点还检查信任缓存查询与 MAC 凭证更新，并通过 PSTATE 区分低地址的 EL1 启动代码和 EL0。独立 QEMU 正对照通过。beta.4 复测的六次查询均返回 KERN_NOT_FOUND，未观察到 EL0。尚未验证用户态入口或桌面。实机请核对菜单版本并按[读屏说明](ci/APFS-restore.txt)记录最后一屏。
 
+### v0.9.0-beta.5 静态信任缓存与 dyld 入口
+
+沿用 beta.4 的 128 MiB APFS 镜像和 v0.8 空白 md0 包。从同一份 26C5035r 的 k114cap 清单取 `StaticTrustCache` 原件 `Firmware/141-22233-021.dmg.aea.trustcache`。脚本核对原件 SHA-384 和封装后的 SHA-256，只装入原始 v2 模块。v1 恢复缓存仍仅用于离线检查。
+
+```sh
+python3 scripts/apfs_probe.py out/md0-usb --output out/static-usb --restore-image out/restore.apfs --static-cache out/141-22233-021.dmg.aea.trustcache
+python3 tests/qemu_md0.py out/static-usb --static-probe
+```
+
+[模拟验收](evidence/Q8B-md0.md#beta5-用户态入口)要求两次签名检查通过、执行请求成功、dyld 首两个 EL0 执行块匹配，并观察到同进程的系统调用。实机[先测 beta.5](ci/APFS-static.txt)，若仍出现 9/0x8 或在同一阶段停住，可回测 beta.4。无需重编内核。
+
 ### 实机读屏
 
 沿用原来的 1080p 显示连接，按 2 并确认启动，建议全程录像。请记录最多出现几个方块、最后一个阶段名和红色错误全文。各标记的含义如下。
@@ -189,7 +200,7 @@ python3 tests/highmem.py
 | 原生 ARM64 EFI | 交叉编译完成。QEMU virt 从 FAT32 进入 UniXNU，加载 DarwinBoot，生成并读回检测报告 |
 | 交接 | 在 QEMU 退出 Boot Services 后，用专用 Mach-O 测试程序验证 EL1、boot_args 和 ADT 中的实际内存范围。没有运行 XNU |
 | 实机 | 已确认 UEFI EL1、GOP、内存描述符、启动核 PAC 与 16 KiB 特性位。实机已验证退出固件后的 16 KiB 页别名和 PACIA/AUTIA，已收到 INTID 27。其他核心与 PSCI 尚未验证 |
-| 桌面 | 已挂载临时 APFS 根卷。完整系统卷、Data 和用户空间仍待验证。仍需适配存储、USB、显示、Adreno 690、网络、音频与电源管理 |
+| 桌面 | 已挂载临时 APFS 根卷。完整系统卷、Data 和桌面会话仍待验证。仍需适配存储、USB、显示、Adreno 690、网络、音频与电源管理 |
 
 [evidence](evidence/) 保存测试输出。qemu-report.txt 来自 QEMU，不能用于板级配置。旧版 tests/virt.S 只供模拟器使用，使用 virt 专属 PL011 地址，**不可在实机运行**。v0.2 包含 handoff/ 下的独立 GOP 测试程序。移植记录见 [porting.toml](porting.toml)。
 
@@ -257,7 +268,7 @@ scripts/build-native.sh
 python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
 ```
 
-开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。尚未验证实际存储控制器、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。当前进展见[支持状态与 TODO](STATUS.md)。
+开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。尚未验证实际存储控制器、实机用户态或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。当前进展见[支持状态与 TODO](STATUS.md)。
 
 ## 来源与版本
 

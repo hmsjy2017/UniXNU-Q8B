@@ -13,6 +13,19 @@ MANIFEST_SHA = '61ca52adfd2c8140935cccef92ee04df3828da6616e3f7016100bfa589144c95
 # BuildManifest.plist, k114cap. These hashes cover the original IM4P wrappers.
 DISK = '32c2c0163d45cb465130c8cc629b621668e18f31fd7308c3c62b6d651231a521ca8295d280f85e90552068c9390ec13f'
 CACHE = '29120565baa22f04d3b8bb7e3e0cf912bdceb3cd4ffef51f46b469556c23941de3372de0daeb0be478851ecabdc997bb'
+STATIC_CACHE = '16bbff2f074a3c7e7e83389a39f7d0929b810a54a3931c5d5283f5055eee834d81ec6568e45c03655e7b44ea50d53738'
+# Output of UniXNU bundle-ipsw-trust.py with just the above StaticTrustCache.
+STATIC_SHA = 'e2bf2eefdb07257df40fea944201080a69503aa940f67713339555a3b605afe6'
+
+
+def static_bundle(path):
+    """Accept only the unchanged k114cap StaticTrustCache, never the v1 restore module."""
+    data = path.read_bytes()
+    require(hashlib.sha384(data).hexdigest() == STATIC_CACHE, 'wrong 26C5035r StaticTrustCache')
+    # This exact trst IM4P has a 25-byte wrapper. DarwinBoot expects one offset per module.
+    bundle = struct.pack('<II', 1, 8) + data[25:]
+    require(hashlib.sha256(bundle).hexdigest() == STATIC_SHA, 'unexpected static bundle')
+    return bundle
 
 
 def files():

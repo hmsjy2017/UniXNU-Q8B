@@ -12,8 +12,8 @@ import time
 import tomllib
 
 from test_port import decode
-from apfs_probe import EMPTY, LOOKUP, MACHO, RESTORE, check_image
-from restore_probe import MANIFEST_SHA
+from apfs_probe import EMPTY, LOOKUP, MACHO, RESTORE, STATIC, check_image
+from restore_probe import MANIFEST_SHA, STATIC_SHA
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, UP, require
 from collection import AMFI, KERNEL, ROOTS, check_collection
 from prelink import STORAGE, select_kit
@@ -26,25 +26,34 @@ START = 0x41000000
 LOW_VA = '0x0..0xffffffffffff'
 QUERY = '_query_trust_cache_with_length'
 NOT_FOUND = 56  # KERN_NOT_FOUND
+# LC_UNIXTHREAD PC and first branch destination in the pinned arm64e dyld.
+DYLD_ENTRY, DYLD_BRANCH = 0x4bf0, 0x30594
+USER_CALLS = ('_shared_region_check_np', '_getpid', '_open', '_write')
 
 
 def align(n):
     return (n + PAGE - 1) & -PAGE
 
 
-def handoff(tree, disk_pa, disk_size=MD0_SIZE):
+def handoff(tree, disk_pa, disk_size=MD0_SIZE, cache_size=0):
     """Patch only the in-memory copy. Validate the board addresses before replacing them."""
     chosen = decode(tree)['chosen']
-    require(chosen['memory-map'] == {'RAMDisk': bytes(16)} and
+    slots = {'RAMDisk': bytes(16)}
+    if cache_size:
+        slots['TrustCache'] = bytes(16)
+    require(chosen['memory-map'] == slots and
             chosen['ephemeral-storage'] == struct.pack('<I', 1) and
             chosen['kernel-ctrr-to-be-enabled'] == bytes(4), 'wrong md0 ADT')
-    for name, old, new in [
+    changes = [
         ('dram-base', (4 << 30,), (PA,)),
         ('dram-size', (12 << 30,), (WINDOW,)),
         ('RAMDisk', (0, 0), (disk_pa, disk_size)),
         ('ranges', (0, 0x17000000, 0x1000000), (0, 0x08000000, 0x1000000)),
         ('reg', (0xa00000, 0x10000, 0xa60000, 0x100000), (0, 0x10000, 0xa0000, 0x100000)),
-    ]:
+    ]
+    if cache_size:
+        changes.append(('TrustCache', (0, 0), (align(disk_pa + disk_size), cache_size)))
+    for name, old, new in changes:
         fmt = '<32sI' + 'Q' * len(old)
         key = struct.pack(fmt, name.encode(), 8 * len(old), *old)
         require(tree.count(key) == 1, 'unexpected board ADT ' + name)
@@ -58,15 +67,22 @@ def prepare(usb, work, probe=None):
     base = usb/'EFI/UniXNU'
     entry = tomllib.loads((base/'unixnu.toml').read_text())['entry'][1]
     disk_path = probe.path if probe else MD0_PATH
+    cache = b''
+    cache_path = base/'Payloads/kernel.macho.trustcache'
+    if probe == STATIC:
+        cache = cache_path.read_bytes()
+        require(hashlib.sha256(cache).hexdigest() == meta.get('static_trust_cache_sha256') == STATIC_SHA,
+                'wrong 26C5035r static trust cache')
+    else:
+        require(not cache_path.exists(), 'unexpected trust cache')
     require(meta.get('md0_probe') is True and entry['initrd'] == disk_path and
             entry['args'].split() == MD0_ARGS + BOARD['payload']['kernel_args'] and
             entry['path'] == 'Payloads/kernel.macho', 'expected --md0-probe package')
     if probe:
         require(meta['package_version'] == probe.version, 'wrong APFS probe version')
-        if probe == RESTORE:
+        if probe in (RESTORE, STATIC):
             require(meta.get('restore_manifest_sha256') == MANIFEST_SHA and
-                    meta.get('restore_trust_cache_loaded') is False and
-                    not (base/'Payloads/kernel.macho.trustcache').exists(), 'wrong restore control')
+                    meta.get('restore_trust_cache_loaded') is False, 'wrong restore control')
         check_image(base/disk_path, probe)
     disk = (base/disk_path).read_bytes()
     if probe:
@@ -84,9 +100,10 @@ def prepare(usb, work, probe=None):
     args_pa = align(PA + info['span'])
     tree_pa = args_pa + PAGE
     disk_pa = align(tree_pa + len(tree))
-    top = disk_pa + len(disk)
+    cache_pa = align(disk_pa + len(disk))
+    top = align(cache_pa + len(cache))
     require(top <= PA + WINDOW, 'payload exceeds window')
-    tree = handoff(tree, disk_pa, len(disk))
+    tree = handoff(tree, disk_pa, len(disk), len(cache))
     args = struct.pack('<II4Q6QIIQI', 0x20002, 0, kc.base, PA, WINDOW, top,
                        0xc6200000, 1, 7680, 1920, 1080, 32, 0, 0,
                        kc.base + tree_pa - PA, len(tree)) + entry['args'].encode() + b'\0'
@@ -96,7 +113,7 @@ def prepare(usb, work, probe=None):
             if seg['filesize']:
                 f.seek(seg['va'] - kc.base)
                 f.write(data[seg['fileoff']:seg['fileoff'] + seg['filesize']])
-        for addr, buf in [(args_pa, args), (tree_pa, tree), (disk_pa, disk)]:
+        for addr, buf in [(args_pa, args), (tree_pa, tree), (disk_pa, disk), (cache_pa, cache)]:
             f.seek(addr - PA)
             f.write(buf)
     # Mask interrupts, load x0 = boot_args, branch to the physical entry via x1.
@@ -136,14 +153,17 @@ def checkpoints(table, kc, probe=None):
             watch[symbols[name]] = name
         calls.append(('_load_init_program', '_load_init_program_at_path'))
         calls.append(('_exec_activate_image', '_vn_rdwr'))
-    if probe in (MACHO, RESTORE):
+    if probe in (MACHO, RESTORE, STATIC):
         for name in ('_load_machfile', '_load_dylinker', '_os_reason_create'):
             watch[symbols[name]] = name
         # get_macho_vnode is inlined in load_dylinker in the Q8B v0.8 collection.
         calls.extend([('_parse_machfile', '_load_code_signature'),
                       ('_load_dylinker', '_namei'), ('_parse_machfile', '_load_dylinker'),
                       ('_exec_mach_imgact', '_load_machfile'), ('_exec_mach_imgact', '_load_return_to_errno')])
-    if probe == RESTORE:
+    if probe == STATIC:
+        for name in (*USER_CALLS, '_exit1', '_abort_with_payload', '_load_static_trust_cache'):
+            watch[symbols[name]] = name
+    if probe in (RESTORE, STATIC):
         for pc in query_returns(kc, symbols[QUERY]):
             watch[pc] = QUERY + ' returned'
         for name in (QUERY, '_kauth_proc_label_update_execve',
@@ -170,8 +190,11 @@ def checkpoints(table, kc, probe=None):
 
 def verify(events, probe=None):
     panic = KILL_PANIC if probe in (MACHO, RESTORE) else EXEC_PANIC
-    require([name for name, _ in events if name in PANICS] == ([panic] if probe else []),
+    require([name for name, _ in events if name in PANICS] == ([panic] if probe and probe != STATIC else []),
             'unexpected or missing kernel panic')
+    if probe == STATIC:
+        require(events and events[0][0] == '_load_static_trust_cache', 'missing static cache initialization')
+        require(not any(name in ('_exit1', '_abort_with_payload') for name, _ in events), 'early process exit')
     if probe:
         tail = ('_IOSecureBSDRoot', '_bsd_utaskbootstrap', '/sbin/launchd')
         require(sum(name == '_IOFindBSDRoot' for name, _ in events) == 1, 'unexpected root retry')
@@ -200,22 +223,31 @@ def verify(events, probe=None):
         relevant = [(name, value) for name, value in it if name not in
                     ('_mdevstrategy', '_buf_flags returned', '_buf_biodone returned')]
         expected = [] if probe == EMPTY else [('_vn_rdwr returned', 0)]
-        if probe == RESTORE:
-            # Both signatures fail before the loader returns success. The policy
-            # denial precedes the launch constraints hook in process_signature.
-            queries = []
-            for kind in (1, 2, 3):
-                queries.extend([(QUERY, (kind, 20)), (QUERY + ' returned', NOT_FOUND)])
-            rejected = [*queries, ('_os_reason_create', (3, 1)), ('_mac_vnode_check_signature returned', 1),
-                        ('_ubc_cs_blob_add returned', 1), ('_load_code_signature returned', 4)]
-            expected.extend([('_load_machfile', None), *rejected, ('_load_dylinker', None),
-                             ('_namei returned', 0), *rejected, ('_load_dylinker returned', 0),
+        if probe in (RESTORE, STATIC):
+            denied = probe == RESTORE
+            results = [(1, NOT_FOUND), (2, NOT_FOUND), (3, NOT_FOUND)] if denied else [
+                (1, 0), (3, NOT_FOUND), (1, 0)]
+            signature = []
+            for kind, result in results:
+                signature.extend([(QUERY, (kind, 20)), (QUERY + ' returned', result)])
+            if denied:
+                signature.append(('_os_reason_create', (3, 1)))
+            signature.extend([('_mac_vnode_check_signature returned', int(denied)),
+                              ('_ubc_cs_blob_add returned', int(denied)),
+                              ('_load_code_signature returned', 4 if denied else 0)])
+            expected.extend([('_load_machfile', None), *signature, ('_load_dylinker', None),
+                             ('_namei returned', 0), *signature, ('_load_dylinker returned', 0),
                              ('_load_machfile returned', 0),
                              ('_mac_cred_check_label_update_execve returned', 1),
                              ('_kauth_proc_label_update_execve', None), ('_mac_cred_label_update_execve', None),
-                             ('_mac_error_select returned', 1), ('_exec_handle_sugid returned', 0),
-                             ('_exec_resettextvp', None),
-                             ('_process_signature', None), ('_os_reason_create', (9, 8))])
+                             ('_mac_error_select returned', int(denied)), ('_exec_handle_sugid returned', 0),
+                             ('_exec_resettextvp', None), ('_process_signature', None)])
+            if denied:
+                expected.append(('_os_reason_create', (9, 8)))
+            else:
+                expected.extend([('_mac_proc_check_launch_constraints', None), (QUERY, (0, 20)),
+                                 (QUERY + ' returned', 0), ('_load_init_program_at_path returned', 0)])
+                expected.extend(verify_dyld(relevant))
         elif probe == MACHO:
             # The ad hoc fixture records a signature failure before the dyld lookup.
             # LOAD_ENOENT (8) is a Mach loader result, distinct from BSD ENOEXEC (8).
@@ -227,14 +259,31 @@ def verify(events, probe=None):
                              ('_os_reason_create', (9, 1))])
         else:
             expected.append(('_load_init_program_at_path returned', 8 if probe == LOOKUP else 2))
-        expected.append((panic, None))
+        if probe != STATIC:
+            expected.append((panic, None))
         require(len(relevant) == len(expected) and all(
                 name == want and (code is None or value == code)
                 for (name, value), (want, code) in zip(relevant, expected)),
                 f'unexpected launchd trace for {probe.version}: {relevant}')
 
 
-def first_el0(log, *, final=False):
+def verify_dyld(events):
+    """Bind the two EL0 blocks and subsequent syscall handlers to the init attempt."""
+    pcs = [pc for name, pc in events if name == 'EL0']
+    require(len(pcs) == 2 and pcs[0] >= DYLD_ENTRY and pcs[0] < 1 << 48 and
+            (pcs[0] - DYLD_ENTRY) % PAGE == 0 and pcs[1] - pcs[0] == DYLD_BRANCH - DYLD_ENTRY,
+            f'unexpected dyld entry blocks: {pcs}')
+    proc = next((value for name, value in events if name == '_process_signature'), None)
+    require(proc and all(value == proc for name, value in events if name in USER_CALLS or
+                         name in ('_exec_resettextvp', '_mac_proc_check_launch_constraints')),
+            'different process in dyld trace')
+    calls = [name for name, _ in events if name in USER_CALLS]
+    require(calls[:2] == list(USER_CALLS[:2]) and '_open' in calls and '_write' in calls and
+            calls.index('_open') < calls.index('_write'), 'missing or unordered dyld system calls')
+    return [('EL0', pc) for pc in pcs] + [(name, proc) for name in calls]
+
+
+def cpu_blocks(log, *, final=False):
     """A low PC alone is ambiguous. The physical boot stub also runs there at EL1."""
     blocks = re.split(r'(?m)^ *PC=', log)[1:]
     for i, block in enumerate(blocks):
@@ -247,16 +296,18 @@ def first_el0(log, *, final=False):
         require((int(state[1], 16) >> 2) & 3 == level, 'inconsistent QEMU exception level')
         if i == 0:
             require(pc == START and level == 1, 'missing EL1 startup control')
-        if level == 0:
-            return pc
+        yield pc, level, block
     require(blocks or not final, 'empty QEMU CPU trace')
-    return None
+
+
+def first_el0(log, *, final=False):
+    return next((pc for pc, level, _ in cpu_blocks(log, final=final) if level == 0), None)
 
 
 def run(work, watch, kc, probe=None):
     trace = work/'trace.log'
     filters = [f'{a:#x}+4' for a in watch]
-    if probe == RESTORE:
+    if probe in (RESTORE, STATIC):
         filters.append(LOW_VA)
     cmd = ['qemu-system-aarch64', '-machine', 'virt,gic-version=3', '-cpu', 'max,cntfrq=19200000',
            '-icount', 'shift=0,align=off,sleep=off', '-accel', 'tcg', '-m', '4160', '-nodefaults',
@@ -269,16 +320,24 @@ def run(work, watch, kc, probe=None):
         if trace.exists():
             require(trace.stat().st_size <= 32 << 20, 'QEMU CPU trace exceeded 32 MiB')
         log = trace.read_text(errors='replace') if trace.exists() else ''
-        if probe == RESTORE:
-            pc = first_el0(log, final=final)
-            if pc is not None:
-                raise ValueError(f'unexpected EL0 block at {pc:#x}, investigate before accepting this control')
         events = []
-        pattern = r'PC=([\da-f]+) X00=([\da-f]{16}) X01=([\da-f]{16})\s+X02=([\da-f]{16})'
-        for pc, x0, x1, x2 in re.findall(pattern, log):
-            name = watch.get(int(pc, 16))
+        users = 0
+        pattern = r'X00=([\da-f]{16}) X01=([\da-f]{16})\s+X02=([\da-f]{16})'
+        if probe in (RESTORE, STATIC):
+            blocks = cpu_blocks(log, final=final)
+        else:
+            blocks = ((int(m[1], 16), 1, m[0]) for m in re.finditer(r'PC=([\da-f]+) ' + pattern, log))
+        for pc, level, block in blocks:
+            if level == 0:
+                require(probe == STATIC, f'unexpected EL0 block at {pc:#x}')
+                if users < 2:
+                    events.append(('EL0', pc))
+                    users += 1
+                continue
+            name = watch.get(pc)
             if not name:
                 continue
+            x0, x1, x2 = re.search(pattern, block).groups()
             value = int(x0, 16)
             if name == '_os_reason_create':
                 value = (value, int(x1, 16))
@@ -302,7 +361,8 @@ def run(work, watch, kc, probe=None):
                 time.sleep(0.25)
                 require(vm.poll() is None, 'QEMU exited early')
                 names = [name for name, _ in read()]
-                if PANICS.intersection(names) or names.count('_IOFindBSDRoot') >= 2:
+                if (PANICS.intersection(names) or names.count('_IOFindBSDRoot') >= 2 or
+                        (probe == STATIC and set(names).intersection(('_write', '_exit1', '_abort_with_payload')))):
                     break
             # Keep stdin open until the Windows monitor has consumed the command.
             vm.stdin.write(b'stop\nquit\n')
@@ -318,10 +378,14 @@ def run(work, watch, kc, probe=None):
             print(f'{name} namespace={value[0]} code={value[1]:#x}')
         elif name == QUERY:
             print(f'{name} type={value[0]} length={value[1]}')
+        elif name == 'EL0':
+            print(f'EL0 pc={value:#x}')
         else:
             print(f'{name} x0={value:#x}')
     verify(events, probe)
-    if probe == RESTORE:
+    if probe == STATIC:
+        print('PASS  launchd and dyld signatures accepted, init exec returned 0, dyld EL0 and syscall entries')
+    elif probe == RESTORE:
         print('PASS  both signatures rejected, MAC label update EPERM, 9/0x8 and PID 1 SIGKILL panic')
         print('EL1 startup observed, no EL0 block observed in the low 48-bit address range')
     elif probe == MACHO:
@@ -346,6 +410,8 @@ if __name__ == '__main__':
                        help='expect a Mach-O load and failed dyld lookup')
     modes.add_argument('--restore-probe', dest='probe', action='store_const', const=RESTORE,
                        help='expect dyld lookup success and PID 1 security policy rejection')
+    modes.add_argument('--static-probe', dest='probe', action='store_const', const=STATIC,
+                       help='expect dyld EL0 and early syscall entries with the original static cache')
     parser.add_argument('--kit', type=Path, default=UP/'kits/XnuPrelink')
     opts = parser.parse_args()
     select_kit(opts.kit)

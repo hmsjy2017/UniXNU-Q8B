@@ -11,7 +11,7 @@ import tomllib
 from typing import NamedTuple
 
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, ROOT, require, sha
-from restore_probe import MANIFEST_SHA, check_apfs
+from restore_probe import MANIFEST_SHA, STATIC_SHA, check_apfs, static_bundle
 
 APFS_SIZE = 64 << 20
 MARKER = b'Q8B APFS lookup probe v0.9.0-beta.2 - plain text, no executable code\n'
@@ -35,6 +35,16 @@ MACHO = Probe('0.9.0-beta.3', 'Payloads/macho-md0.apfs', 'Mach-O probe',
               'XNU CPU0 - dyld lookup (no dyld)', 'APFS-macho.txt')
 RESTORE = Probe('0.9.0-beta.4', 'Payloads/restore-md0.apfs', 'launchd + dyld',
                 'XNU CPU0 - PID 1 policy test', 'APFS-restore.txt', 128 << 20)
+STATIC = Probe('0.9.0-beta.5', RESTORE.path, 'dyld EL0', 'XNU CPU0 - static cache + dyld',
+               'APFS-static.txt', RESTORE.size)
+
+
+def add_static_slot(tree):
+    """Preserve the existing seed and board data. Extend only the known md0 memory-map node."""
+    node = struct.pack('<II32sI12s32sI16s', 2, 0, b'name', 11, b'memory-map', b'RAMDisk', 16, bytes(16))
+    slot = struct.pack('<32sI16s', b'TrustCache', 16, bytes(16))
+    require(tree.count(node) == 1 and slot[:36] not in tree, 'expected only the blank RAMDisk placeholder')
+    return tree.replace(node, struct.pack('<I', 3) + node[4:] + slot)
 
 
 def check_image(path, probe):
@@ -43,7 +53,7 @@ def check_image(path, probe):
     require(path.stat().st_size == probe.size and len(header) == 48 and
             struct.unpack_from('<4sIQ', header, 32) == (b'NXSB', 4096, probe.size // 4096),
             'unexpected APFS container geometry')
-    if probe == RESTORE:
+    if probe in (RESTORE, STATIC):
         check_apfs(path)
         return
     # Catch swapped test images. Only a boot trace verifies the actual pathname.
@@ -73,7 +83,8 @@ def menu_for_apfs(menu, revision, probe):
     return menu
 
 
-def stage(source, dest, image, probe=EMPTY):
+def stage(source, dest, image, probe=EMPTY, *, static_cache=None):
+    require((probe == STATIC) == (static_cache is not None), 'static cache requires the beta.5 probe')
     require(not dest.exists(), 'choose a new output directory')
     require(not dest.resolve().is_relative_to(source.resolve()), 'output must be outside the source package')
     check_image(image, probe)
@@ -96,10 +107,16 @@ def stage(source, dest, image, probe=EMPTY):
         (target/MD0_PATH).unlink()
         shutil.copyfile(image, target/probe.path)
         (target/'unixnu.toml').write_text(menu, newline='\n')
-        if probe == RESTORE:
+        if probe in (RESTORE, STATIC):
             require(info['profile'] == 'macos-27.3-26C5035r', 'wrong restore profile')
-            require(not (target/'Payloads/kernel.macho.trustcache').exists(), 'unexpected trust cache')
+            cache = target/'Payloads/kernel.macho.trustcache'
+            require(not cache.exists(), 'unexpected trust cache')
             info.update(restore_manifest_sha256=MANIFEST_SHA, restore_trust_cache_loaded=False)
+            if probe == STATIC:
+                cache.write_bytes(static_bundle(static_cache))
+                tree = target/'Payloads/kernel.macho.adt'
+                tree.write_bytes(add_static_slot(tree.read_bytes()))
+                info.update(adt_sha256=sha(tree), static_trust_cache_sha256=STATIC_SHA)
         info.update(package_version=probe.version, kernel_version='0.8', ramdisk_bytes=probe.size,
                     ramdisk_sha256=sha(target/probe.path), ramdisk_filesystem='apfs',
                     boot_verified=False, root_volume=True, userspace=False)
@@ -120,7 +137,10 @@ if __name__ == '__main__':
     images.add_argument('--lookup-image', type=Path, help='trusted 64 MiB APFS image with the beta.2 text marker')
     images.add_argument('--macho-image', type=Path, help='trusted 64 MiB APFS image with the beta.3 Mach-O probe')
     images.add_argument('--restore-image', type=Path, help='local 128 MiB APFS with the 26C5035r subset')
+    parser.add_argument('--static-cache', type=Path, help='beta.5 only, original 26C5035r StaticTrustCache IM4P')
     opts = parser.parse_args()
+    if opts.static_cache and not opts.restore_image:
+        parser.error('--static-cache requires --restore-image')
     dest = opts.output.resolve()
     require(not dest.exists() and not dest.is_relative_to(opts.source.resolve()),
             'choose a new output directory outside the source package')
@@ -146,5 +166,7 @@ if __name__ == '__main__':
                 if prefix:
                     exe = subprocess.check_output(prefix + ['wslpath', '-a', '-u', exe], text=True).strip()
             subprocess.run([*prefix, exe, *args, image.name], cwd=work, check=True)
-        stage(opts.source, dest, image, probe)
+        if opts.static_cache:
+            probe = STATIC
+        stage(opts.source, dest, image, probe, static_cache=opts.static_cache)
     print('Staged', probe.version, probe.title, dest)
