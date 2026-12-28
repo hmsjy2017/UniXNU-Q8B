@@ -1,0 +1,34 @@
+name: Q8B kernel host checks
+on:
+  push:
+    branches: [port/q8b-kernel]
+    paths:
+      - '.github/workflows/kernel-check.yml'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'ci/**'
+      - 'patches/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Verify tracked inputs
+        run: sha256sum --check --quiet SHA256SUMS
+      - name: Run host tests without firmware
+        run: |
+          python scripts/dev.py test || {
+            cat out/dev/*/unit.log
+            exit 1
+          }

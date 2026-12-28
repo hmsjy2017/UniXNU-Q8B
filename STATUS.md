@@ -10,7 +10,7 @@
 | 最新测试包 · beta.5 | 实机可暂缓。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
 | 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [独立 62 文件卷，两组各 120 秒](evidence/Q8B-syslogd.md)。自检失败组停在 gate，正常组进入 Ignition 轮询，结束时均仅见 kernel_task 与 launchd。 |
-| 回归 | [一键回归](README.md#一键开发与回归)通过 58 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 62 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
 | 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
 
 ## 启动进度
@@ -65,7 +65,8 @@
 - [x] 在有匹配工具链的构建机上运行 prelink 并启用 aes_object，核对 285 个槽位的认证信息与驱动重载。
 - [x] 在独立 QEMU 候选接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 服务等待返回。
 - [x] [区分 IODTNVRAM 查询与启动清单读取](evidence/Q8B-ignition.md#逐次核对输入)。保留匹配的 QEMU 对照在清单查询后返回错误 7。
-- [ ] 核对同版启动票据与实际启动集合的绑定关系，验证可信交接。
+- [x] [离线复核原厂票据](evidence/Q8B-ignition.md#同版原厂票据)。两份票据的签名关系和八项摘要匹配，Q8B 重链接集合与原厂集合不同。
+- [ ] 确定能认证 Q8B 实际内核、ADT 和启动卷的受信启动路径，验证交接。缺少该证据时不发布 boot-manifest-hash。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
 - [x] 生成并复核含原版 syslogd 和任务配置的独立 APFS 卷，实测两组均未到达 main。
 - [ ] 在独立测试卷验证 launchd 启动 syslogd，确认进程持续存活并能响应日志请求。

@@ -102,3 +102,29 @@ python scripts/dev.py provider $dir --json
 3. 控制流继续。启动清单读取进入 `_darwinExpertGetChosen`，内核节点对象非空，`boot-manifest-hash` 属性查询返回空指针。清单调用和 magazine 均返回 7，随后触发既有 panic。两个 7 来自不同查询。此处没有证据表明添加 NVRAM 变量即可解除阻塞。
 
 59 项单测通过。与 `20261228T174641.414368Z/software-service.log` 的 dev.py diff 仅新增九个输入观测字段。原有 panic、服务事件和硬件密钥计数均未变。没有发布实机包。
+
+### 同版原厂票据
+
+2026-12-29 · 仅主机检查。通过固定 UniXNU 配置读取 Apple 26C5035r UniversalMac IPSW 的目录和指定成员。未下载完整系统卷。核对的是 k114cap 的 macOS Customer 身份。恢复盘提取所用的 Customer Erase Install 是另一个条目。
+
+| 记录 | SHA-256 | 原始文件核对 |
+| --- | --- | --- |
+| BuildManifest.plist | `58f18ab4195aef17c4d398bc8d9275b64f245730f637cea935343b4dfc2dff4a` | 固定版本及身份 |
+| AP 票据 | `7b7455593e90d029dff3c4ea25533cc58adc693b3a3f1e07f74cfac32c883928` | csys、dtre、isys、krnl、trst |
+| Cryptex1 票据 | `6ee8bbefcd324cef22dc6ff11f3dbba56e8e08cdb40b0eaeae4b179451b53a09` | casy、cssy、trcs |
+
+在固定原始内核中分别取 Apple X86 Secure Boot Root CA - G1、Apple Extra Content Global Root CA - G1，复核证书摘要和签发关系，再用叶证书公钥核对两份 IM4M 的 SET 签名。逐项比对已签名 DGST、BuildManifest Digest 和原始 IM4P 文件的 SHA-384。只接受固定文件的已知布局。没有执行证书时效判定、完整 Image4 策略、设备个性化或启动授权。AP 签名证书的时间字段为 2023-04-20 至 2023-04-21，不能从数学签名匹配推断当前有效性。
+
+原始解压集合 SHA-256 为 `d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9`，software-service 集合为 `98cfb85f6d65a62c35f3d8caf015f9dad32f6e32fdee25511ddf02c25eba71d7`。QEMU 还使用 Q8B 自建 ADT 和 60 文件恢复子集。原始票据没有证明这组启动输入获授权。未向 ADT、内核或 NVRAM 写入任何票据或摘要。
+
+复测需保留 v07 的 mac17j 原始内核及解压文件、beta.4 的两份原始 v2 缓存、beta.5 USB 和 Actions #8 候选。使用 Python 3.13 和 cryptography 51.0.1。首次加 `--fetch` 获取所需的小文件到本工作树的 `out/ipsw/26C5035r/`，后续离线运行。
+
+```powershell
+python -m pip install --target out/tools --only-binary=:all: cryptography==51.0.1
+$env:PYTHONPATH = (Resolve-Path out/tools).Path
+$dir = 'out/v09/beta6/52345175600/software-service'
+python scripts/dev.py image4 $dir --fetch --json
+python scripts/dev.py image4 $dir --json
+```
+
+从空缓存另取八个输入，与现有副本逐字节摘要相符。主机报告 `out/image4.json` 中 ok 表示完成原厂对照，original_collection_match、image4_policy_evaluated、boot_authenticated、handoff_written 均为 false。完整回归 `out/dev/20261228T181211.030603Z/summary.json` 通过 62 项单测，七组 QEMU 与本工作树前轮基线对比均为 unchanged。
