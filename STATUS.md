@@ -2,7 +2,7 @@
 
 更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
 
-**beta.5 在 QEMU 中已进入 PID 1 的 Ignition 阶段，读取 ignition_blob 时进入 AppleImage4 等待。** 下一步核对 IOAESAccelerator 服务并验证 launchd 主程序入口。尚未验证基础服务或桌面。
+**beta.5 在 QEMU 中读取 ignition_blob 时进入 AppleImage4 等待，IOAESAccelerator 实例计数为 0。** 下一步用匹配的 XNU 工具链编译并核验独立驱动对象，再验证服务注册。未确认 launchd 主程序、基础服务或桌面。
 
 | 最近进展 | 结果 |
 | --- | --- |
@@ -10,7 +10,8 @@
 | 最新测试包 · beta.5 | 实机可暂缓。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
 | 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [三次各 120 秒](evidence/Q8B-references.md)均未命中 launchd 主程序入口，结束时仅见 kernel_task 与 launchd。 |
-| 回归 | [一键回归](README.md#一键开发与回归)通过单元测试和 7 组 ARM64 QEMU 对照。两轮同用例对比均无差异。beta.4 仍复现 9/0x8。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 50 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
+| 构建准备 | [SoftwareAES 源码与编译检查](evidence/Q8B-ignition.md#独立驱动对象)已准备。未编译或链接目标驱动，现有包未变。 |
 
 ## 启动进度
 
@@ -59,10 +60,12 @@
 
 - [x] 建立参考索引，核对同版 IOAESAccelerator 接口元数据，使用原版 launchd 的 LC_MAIN 设定独立验收点。
 - [x] 离线核对同版 syslogd 任务、程序与直接依赖。现有 md0 缺少该程序及其启动配置。
-- [ ] 在独立测试卷验证 launchd 启动 syslogd，确认进程持续存活并能响应日志请求。
 - [x] 在 Image4 等待点核实 IOAESAccelerator 类大小、父类链和扩展归属，确认该时刻实例计数为 0。
+- [x] 固定 SoftwareAES 源码和头文件，限制为软件密钥，准备独立对象检查。
+- [ ] 在有匹配工具链的构建机上运行 prelink 并启用 aes_object，核对 285 个槽位的认证信息与驱动重载。
 - [ ] 接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 等待返回。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
+- [ ] 在独立测试卷验证 launchd 启动 syslogd，确认进程持续存活并能响应日志请求。
 - [x] 通过 `scripts/dev.py` 统一读取结构化上下文、运行 QEMU 矩阵、提取里程碑和比较历史日志。
 - [x] 核对并使用同版官方 v2 StaticTrustCache。v1 RestoreTrustCache 仅作离线核对，未修改或加载。
 - [x] 记录 dyld 打开的路径和系统调用返回值。首次 errno 45 后继续执行，随后进入 ignition_blob 读取等待。
@@ -91,6 +94,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | 驱动构建准备 | [固定纯软件密钥驱动输入，添加独立对象检查](evidence/Q8B-ignition.md#独立驱动对象)。50 项单测和七组 QEMU 通过。 | 目标编译、内核链接与运行期自检待验 |
 | 2026-12-29 | 参考库与系统观测 | [三轮长时观测与 syslogd 离线核对](evidence/Q8B-references.md)已完成，未观察到 Image4 等待返回。 | 服务注册、主程序与基础服务待验证 |
 | 2026-12-29 | QEMU 实例检查 | [加速器基类已初始化，采样时实例数为零](evidence/Q8B-ignition.md#加速器实例)。 | 尚未验证服务注册 |
 | 2026-12-29 | beta.5 诊断 | [定位 PID 1 的控制台输出和两处等待](evidence/Q8B-ignition.md)，七组 QEMU 回归一致。 | 需要服务阳性对照，实机仍为 beta.3 |

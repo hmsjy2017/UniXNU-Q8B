@@ -33,3 +33,20 @@ beta.4 可跳过。beta.5 保留为实机对照，待新内核或新的可观察
 - IOAESAccelerator 的实例计数为 0。XNU 的 `libkern/c++/OSMetaClass.cpp` 在首个子类实例构造时递增父类计数。此快照没有发现存活的加速器实例，无法推断采样窗口外的行为。
 
 26C5035r 原始集合的 AppleS8000AES 匹配 AppleARMIODevice 和 `aes,s8000`，Q8B 无此硬件。未添加虚构设备节点。用例新增实例读数后首次 diff 只新增 `aes_instances=0`。完整回归 `out/dev/20261228T163941.308571Z/summary.json` 通过 45 项单测和七组模拟，七组差异均为 `unchanged`。未修改 USB 包。
+
+## 独立驱动对象
+
+2026-12-29 完成主机准备与负对照。使用 UniXNU 固定的 [SoftwareAES 修订](https://github.com/UniXNU/SoftwareAES/tree/f0a748968973a1eb865d431e358cf1be902dbb11)。执行下列命令时，源码目录应含该提交的 NativeAES.cpp 和 OriginalAESABI.h。第一条仅在临时目录核对并处理源码。第二条另需已有的 Q8B prelink 构建树和对应编译工具链。
+
+```powershell
+python scripts/q8b_aes.py --source out/v09/beta5/SoftwareAES
+python scripts/q8b_aes.py --source out/v09/beta5/SoftwareAES --compile
+```
+
+- **源码检查通过。** 对照两个上游文件的 SHA-256，在副本移除设备身份及派生密钥路径。查询与实际请求都只接受选择器 0。保留上游密钥长度、缓冲区和操作码检查，完整保留 knownAnswerTest 及其失败时禁止注册的条件。生成的源文件 SHA-256 为 `bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e`。
+- **主机检查通过。** 用 Debian clang++ 19 单独编译查询和请求中的判断表达式，覆盖 10 个选择器和 7 个操作码，共 80 项常量断言。未执行 XNU 或 AES 自检。单测使用合成对象验证编译命令隔离、错误目标、截断、重定位、槽位认证信息和重载缺失的拒绝路径。
+- **静态接口基线。** 读取 26C5035r 原始集合及 beta.5 中 IOCryptoAcceleratorFamily 的 `__ZTV16IOAESAccelerator`，从符号后 16 字节起逐槽检查链式指针。两侧均为 285 个使用 IA 密钥并含地址区分的认证指针。按顺序连接每槽的小端 uint16 区分值，SHA-256 均为 `74f381c33f51aec05b898c4149f45043f975cfcf171c8ae818f56b8206e1bb47`。另见[同版接口对照](Q8B-references.md)。
+- **目标编译待验。** 此机缺少原生构建树中的 IOPlatformExpert.cpo.json，WSL 的 UniXNU 工具链检查未通过。未触发远端构建。工作流可选 `prelink` 与 `aes_object=true`，复用同次构建生成的编译参数。要求 arm64e、iOS 27.0 内核目标、285 个认证槽以及 start、isKeySupported 和两个 performAES 重载。仅在通过后保留独立对象与摘要。地址绑定、父类初始化顺序和服务注册需要后续单独验证。禁止使用旧架构的预录地址。
+- **原包回归通过。** `out/dev/20261228T164915.543937Z/summary.json` 记录 50 项单测、七组 QEMU 对照，所有同组比较均为 `unchanged`。另一次 120 秒系统采样在 getpid、Image4 gate 和窗口结束时均读到 0 个实例。未观察到 launchd 主程序。
+
+下一阶段需要先验证目标对象，完成同版链接后再用正常自检与错误已知答案对照验证注册条件。保留 beta.5 的零实例负对照，分别确认服务等待返回、Ignition 读取返回和 launchd 主程序入口。若请求依赖不可用的硬件密钥，保留失败结果。
