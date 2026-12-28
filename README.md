@@ -2,14 +2,14 @@
 
 **[支持状态与 TODO](STATUS.md)** · [启动进度](STATUS.md#启动进度) · [beta.5 测试说明](ci/APFS-static.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**ARM64 QEMU 已进入 PID 1 的 dyld 用户态入口。** 实机仍待验证，尚未确认 launchd 主程序或桌面启动。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**ARM64 QEMU 已观察到 PID 1 写出 Ignition 日志，随后进入 Image4 等待。** 实机仍待验证，尚未确认 launchd 主程序或桌面启动。
 
 | 环境 | 最新进展 |
 | --- | --- |
 | Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
-| ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，记录到 dyld 的 EL0 入口、首个分支和后续系统调用。 |
-| 下一步 | [优先实测 beta.5](ci/APFS-static.txt)，跟踪运行期依赖和 launchd 主程序入口。[查看待办](STATUS.md#todo) |
+| ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
+| 下一步 | 核对 IOAESAccelerator 服务，跟踪 Image4 等待和 launchd 主程序入口。实机可按里程碑集中测试。[查看待办](STATUS.md#todo) |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>
@@ -36,8 +36,8 @@ python scripts/dev.py diff
 | `doctor` | 检查 ARM64 QEMU、固定版本 XnuPrelink、包版本及必要文件。列出 dtc 与 UniXNU 路径供单测排查。实际镜像哈希和轨迹由原测试脚本验证。 |
 | `test` | 只跑仓库单元测试。依赖与原有 unittest 相同。 |
 | `boot [用例]` | 单次 QEMU 测试，默认 `static`。例如 `boot restore` 复测 beta.4。 |
-| `regress` | 顺序跑单测和全部六组 QEMU。可用 `--case restore --case static` 缩小范围。某项失败仍继续，任一未通过时退出码非零。 |
-| `diagnose 日志` | 从单次 `tests/qemu_md0.py` 输出提取里程碑、关键返回值、退出原因和 EL0 证据。 |
+| `regress` | 顺序跑单测和全部七组 QEMU。可用 `--case restore --case static` 缩小范围。某项失败仍继续，任一未通过时退出码非零。 |
+| `diagnose 日志` | 从单次 md0 或 ignition 输出提取里程碑、关键返回值、退出原因和 EL0 证据。 |
 | `diff [旧日志 新日志]` | 省略路径时比较同一用例最近两次本地记录，默认 `static`，可用 `--case` 指定。 |
 
 所有命令支持 `--json`，标准输出为单个 UTF-8 对象。运行类命令的 `ok` 表示测试是否符合预期。分析类命令的 `ok` 表示读取成功，需另看 `pass_marker`、`error` 和 `trend`。每次测试单独保存到 `out/dev/<UTC时间>/`，包含原始输出、`summary.json` 和与同用例上次运行的差异。历史只保留在本机。工具不会修改启动包或自动写入实机结论。
@@ -50,6 +50,7 @@ python scripts/dev.py diff
 | `macho` | `out/v09/beta3/usb` | 找不到 dyld，退出原因 9/0x1 |
 | `restore` | `out/v09/beta4/usb` | dyld 加载成功，退出原因 9/0x8 |
 | `static` | `out/v09/beta5/usb` | dyld 进入 EL0 并发起系统调用 |
+| `ignition` | `out/v09/beta5/usb` | PID 1 控制台写入、Image4 服务等待及 ignition_blob 读取等待 |
 
 工具优先使用 `UNIXNU`，否则查找 `out/UniXNU` 或相邻的 UniXNU，并在上游 kits 和 `out/XnuPrelink-*` 中按原脚本摘要选择工具。可用 `--kit 路径` 以及可重复的 `--usb 用例=路径` 覆盖。缺包时先按下方说明准备，或只选已有用例。
 
@@ -164,7 +165,7 @@ python3 scripts/apfs_probe.py out/md0-usb --output out/static-usb --restore-imag
 python3 tests/qemu_md0.py out/static-usb --static-probe
 ```
 
-[模拟验收](evidence/Q8B-md0.md#beta5-用户态入口)要求两次签名检查通过、执行请求成功、dyld 首两个 EL0 执行块匹配，并观察到同进程的系统调用。实机[先测 beta.5](ci/APFS-static.txt)，若仍出现 9/0x8 或在同一阶段停住，可回测 beta.4。无需重编内核。
+[模拟验收](evidence/Q8B-md0.md#beta5-用户态入口)要求两次签名检查通过、执行请求成功、dyld 首两个 EL0 执行块匹配，并观察到同进程的系统调用。运行 `python scripts/dev.py boot ignition` 复测等待，再用 `python scripts/dev.py diff --case ignition` 对比。实机可暂缓，保留 [beta.5 操作说明](ci/APFS-static.txt)供对照。无需重编内核。
 
 ### 实机读屏
 

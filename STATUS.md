@@ -1,15 +1,15 @@
 # Q8B 支持状态与 TODO
 
-更新于 2026-12-28 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
+更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
 
-**beta.5 已在 ARM64 QEMU 中进入 PID 1 的 dyld 用户态入口。** 下一步确认实机表现，并跟踪 dyld 能否把控制权交给 launchd。尚未验证基础服务或桌面。
+**beta.5 在 QEMU 中已进入 PID 1 的 Ignition 阶段，读取 ignition_blob 时进入 AppleImage4 等待。** 下一步核对 IOAESAccelerator 服务并验证 launchd 主程序入口。尚未验证基础服务或桌面。
 
 | 最近进展 | 结果 |
 | --- | --- |
 | 最新实机 · beta.3 | APFS 挂载后出现 `unexpected SIGKILL of init`，退出原因 `9/0x1`。[实机记录](evidence/Q8B-md0.md#beta3-实机验证) |
-| 最新测试包 · beta.5 | **优先实测此包**。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
-| 最新模拟 · beta.5 | 两次签名检查和 init 执行请求都返回 0，观察到 dyld 的两个 EL0 执行块和后续系统调用入口。[对照记录](evidence/Q8B-md0.md#beta5-用户态入口) |
-| 回归 | [一键回归](README.md#一键开发与回归)通过 33 项单元测试、6 组 ARM64 QEMU 对照。两轮同用例对比均无差异。beta.4 仍复现 9/0x8。 |
+| 最新测试包 · beta.5 | 实机可暂缓。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
+| 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。观察到 AppleImage4 等待 IOAESAccelerator 及 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过单元测试和 7 组 ARM64 QEMU 对照。两轮同用例对比均无差异。beta.4 仍复现 9/0x8。 |
 
 ## 启动进度
 
@@ -23,7 +23,8 @@
 - [x] **beta.4**　提取 60 个原始文件，离线匹配 120 个切片的代码目录哈希。QEMU 复现执行策略拒绝（9/0x8）。
 - [x] **诊断增强**　独立 QEMU 对照成功识别 EL1→EL0；新增逐页签名哈希核验及只读目录审计。此项不表示 beta.4 已进入 EL0。
 - [x] **beta.5 模拟**　同版官方静态信任缓存生效，PID 1 进入 dyld，观察到 shared_region_check_np、getpid、open 和 write 的入口。
-- [ ] **下一项 · beta.5 实机**　确认菜单、挂载结果和最后一屏。若重现 9/0x8 或停在同一阶段，再用 beta.4 对照。
+- [x] **beta.5 模拟诊断**　关联签名检查与 PID 1 的系统调用，核对打开路径、写入长度和 Image4 等待。
+- [ ] **实机里程碑**　保留 beta.5 作对照，可跳过 beta.4。新内核或可观察进度变化后集中测试。
 - [ ] **launchd 主程序**　验证 dyld 完成加载并交接，确认 launchd 能持续运行并启动基础服务。
 - [ ] **系统卷**　验证真实介质读取、系统卷认证和 Data 卷挂载。
 - [ ] **交互桌面**　验证 WindowServer、登录界面和桌面会话，实测键鼠输入及画面持续刷新。
@@ -33,7 +34,7 @@
 | 功能 | 当前状态 | 已确认的范围与限制 |
 | --- | --- | --- |
 | 构建、预链接、打包 | 已验证 | [Actions 内核输入](evidence/Q8B-v08.md)与本地预链接可用。beta.5 复用 v0.8 内核。 |
-| 本地开发工具 | 已验证 | [项目上下文、六组回归、日志诊断和对比](evidence/Q8B-dev.md)。只记录本机运行，不自动认定实机通过。 |
+| 本地开发工具 | 已验证 | [项目上下文、回归、日志诊断和对比](evidence/Q8B-dev.md)。只记录本机运行，不自动认定实机通过。 |
 | 原厂 UEFI、DarwinBoot | 实机通过 | [板型识别、报告保存、退出固件并交接 EL1](evidence/Q8B-v02.md)。 |
 | CPU0、GICv3、定时器 | 实机通过 | [19.2 MHz、INTID 27、PAC 指令往返](evidence/Q8B-v03.md)。 |
 | 多核、PSCI | 未验证 | 仅启用 CPU0。八核合成设备树通过格式检查，尚未启动副核。 |
@@ -43,7 +44,7 @@
 | md0、APFS | 实机通过挂载测试 | [临时根卷可挂载并读取文件](evidence/Q8B-md0.md)。未确认系统卷认证。 |
 | 实体存储、系统卷、Data | 未验证 | 尚未选定 XNU 存储驱动。固件能读取 U 盘只覆盖交接前阶段。 |
 | Image4、AMFI、代码签名 | 部分支持 | 实机确认接口注册。beta.5 模拟中 launchd 和 dyld 签名检查通过。尚未验证全部运行期依赖。 |
-| launchd、dyld | **QEMU 已进入 dyld** | 实机未确认 EL0，模拟未确认 launchd 主程序开始执行。 |
+| launchd、dyld | **QEMU 已进入 Ignition** | 实机未确认 EL0，模拟未确认 launchd 主程序开始执行。 |
 | USB、键鼠 | 仅固件阶段 | 菜单可用键盘。XNU 下的 xHCI 和 HID 事件未验证。 |
 | Adreno 690、Metal | 未启用 | 当前配置关闭原生 GPU，尚无 Metal 支持。 |
 | 图形会话、桌面 | 未验证 | 尚未启动 WindowServer、登录界面或桌面会话。 |
@@ -52,12 +53,13 @@
 
 ## TODO
 
-### P0 · 验证实机并定位 dyld 后续行为
+### P0 · 定位 Image4 等待并跟踪 dyld 交接
 
-- [ ] 记录 beta.5 实机结果。若需对照，再测 beta.4。停屏不能单独证明已进入 EL0。
+- [ ] 核实 IOAESAccelerator 基类初始化、服务提供者与接口兼容性，验证真实服务能否解除 AppleImage4 等待。
+- [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
 - [x] 通过 `scripts/dev.py` 统一读取结构化上下文、运行 QEMU 矩阵、提取里程碑和比较历史日志。
 - [x] 核对并使用同版官方 v2 StaticTrustCache。v1 RestoreTrustCache 仅作离线核对，未修改或加载。
-- [ ] 记录 dyld 打开的路径和系统调用返回值，定位首个失败点，检查共享缓存和运行期依赖。
+- [x] 记录 dyld 打开的路径和系统调用返回值。首次 errno 45 后继续执行，随后进入 ignition_blob 读取等待。
 - [x] 完成 beta.4 逐页审计和增强复测。两组三次缓存查询均返回 KERN_NOT_FOUND，MAC 凭证更新阶段返回 EPERM。
 - [x] 用独立 ARM64 QEMU 正对照验证 EL0 检测，再以 dyld 入口、首个分支和同进程系统调用核实 beta.5。
 
@@ -83,6 +85,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | beta.5 诊断 | [定位 PID 1 的控制台输出和两处等待](evidence/Q8B-ignition.md)，七组 QEMU 回归一致。 | 需要服务阳性对照，实机仍为 beta.3 |
 | 2026-12-28 | 开发工具 | [两轮回归](evidence/Q8B-dev.md)覆盖六组对照，差异分析识别出 beta.4 到 beta.5 的用户态变化。 | 实机和 launchd 主程序仍待验证 |
 | 2026-12-28 | beta.5 | 加入官方静态缓存后，模拟中 PID 1 首次进入 dyld 的 EL0 入口。[记录](evidence/Q8B-md0.md#beta5-用户态入口) | 实机和 launchd 主程序待验证 |
 | 2026-12-28 | beta.4 诊断增强 | 60 个文件的 3,482 个代码槽通过复核，完成独立 EL0 正对照。[记录](evidence/Q8B-md0.md#诊断增强与复测边界) | 六次缓存查询均未命中 |

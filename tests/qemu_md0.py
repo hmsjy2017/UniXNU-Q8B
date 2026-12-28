@@ -304,17 +304,20 @@ def first_el0(log, *, final=False):
     return next((pc for pc, level, _ in cpu_blocks(log, final=final) if level == 0), None)
 
 
+def vm_command():
+    return ['qemu-system-aarch64', '-machine', 'virt,gic-version=3', '-cpu', 'max,cntfrq=19200000',
+           '-icount', 'shift=0,align=off,sleep=off', '-accel', 'tcg', '-m', '4160', '-nodefaults',
+           '-nic', 'none', '-display', 'none', '-serial', 'null',
+           '-device', f'loader,file=start.bin,force-raw=on,addr={START:#x},cpu-num=0',
+           '-device', f'loader,file=img,force-raw=on,addr={PA:#x}']
+
+
 def run(work, watch, kc, probe=None):
     trace = work/'trace.log'
     filters = [f'{a:#x}+4' for a in watch]
     if probe in (RESTORE, STATIC):
         filters.append(LOW_VA)
-    cmd = ['qemu-system-aarch64', '-machine', 'virt,gic-version=3', '-cpu', 'max,cntfrq=19200000',
-           '-icount', 'shift=0,align=off,sleep=off', '-accel', 'tcg', '-m', '4160', '-nodefaults',
-           '-nic', 'none', '-display', 'none', '-serial', 'null', '-monitor', 'stdio',
-           '-device', f'loader,file=start.bin,force-raw=on,addr={START:#x},cpu-num=0',
-           '-device', f'loader,file=img,force-raw=on,addr={PA:#x}', '-d', 'cpu', '-D', trace.name,
-           '-dfilter', ','.join(filters)]
+    cmd = vm_command() + ['-monitor', 'stdio', '-d', 'cpu', '-D', trace.name, '-dfilter', ','.join(filters)]
 
     def read(*, final=False):
         if trace.exists():

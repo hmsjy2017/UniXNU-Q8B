@@ -36,7 +36,7 @@ def analyze(text):
     first_failure = None
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
-        if passed and line.startswith(('EL0 pc=', '_os_reason_create ')):
+        if passed and line.startswith(('EL0 pc=', '_os_reason_create ', 'syscall ', 'sysctl ', 'Image4 ')):
             raise ValueError('events after end of run')
         if line.startswith('PASS  '):
             if passed:
@@ -50,6 +50,30 @@ def analyze(text):
             facts['el0'] = 'observed'
             if 'el0' not in milestones:
                 milestones.append('el0')
+        call = re.fullmatch(r'syscall (\d+)(?: path=(\S+)| fd=(\d+) bytes=(\d+))? (errno|result)=(\d+)', line)
+        if call:
+            sysno, path, fd, size, kind, value = call.groups()
+            sysno, value = int(sysno), int(value)
+            if kind == 'errno':
+                facts.setdefault('syscall_errors', []).append([sysno, value])
+                if first_failure is None:
+                    first_failure = dict(event=f'syscall {sysno}', code=value, line=number)
+            if sysno == 20 and kind == 'result':
+                facts['pid'] = value
+                if value == 1:
+                    milestones.append('pid1')
+            elif sysno == 5 and path:
+                facts.setdefault('opens', []).append(dict(path=path, **{kind: value}))
+            elif sysno == 4 and fd == '3' and kind == 'result' and int(size) == value:
+                facts['console_bytes'] = facts.get('console_bytes', 0) + value
+            continue
+        if line == 'sysctl read=security.mac.img4.ignition_blob':
+            facts['sysctl_read'] = 'security.mac.img4.ignition_blob'
+            milestones.append('ignition_read')
+        if line == 'Image4 ignition=gate_wait':
+            facts['image4_gate_wait'] = True
+        if line == 'Image4 service=IOAESAccelerator timeout=UINT64_MAX':
+            facts['service_wait'] = 'IOAESAccelerator'
         reason = re.fullmatch(r'_os_reason_create namespace=(\d+) code=(0x[0-9a-fA-F]+)', line)
         if reason:
             value = f'{reason[1]}/{int(reason[2], 16):#x}'

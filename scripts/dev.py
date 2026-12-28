@@ -23,6 +23,7 @@ CASES = {
     'macho': ('out/v09/beta3/usb', '--macho-probe'),
     'restore': ('out/v09/beta4/usb', '--restore-probe'),
     'static': ('out/v09/beta5/usb', '--static-probe'),
+    'ignition': ('out/v09/beta5/usb', ''),
 }
 CURRENT = 'static'
 
@@ -149,13 +150,13 @@ def doctor(env, paths, kit, cases):
             meta = json.loads((path/'build.json').read_text(encoding='utf-8'))
             base = path/'EFI/UniXNU'
             entry = tomllib.loads((base/'unixnu.toml').read_text(encoding='utf-8'))['entry'][1]
-            probe = getattr(apfs_probe, name.upper()) if name != 'blank' else None
+            probe = apfs_probe.STATIC if name == 'ignition' else getattr(apfs_probe, name.upper(), None)
             if probe and meta['package_version'] != probe.version:
                 raise ValueError(f'expected {probe.version} for {name}')
             if entry['path'] != 'Payloads/kernel.macho' or entry['initrd'] != (probe.path if probe else MD0_PATH):
                 raise ValueError('wrong kernel or RAM disk path')
             files = [entry['path'], entry['path']+'.adt', entry['initrd']]
-            if name == 'static':
+            if probe == apfs_probe.STATIC:
                 files.append(entry['path']+'.trustcache')
             elif (base/(entry['path']+'.trustcache')).exists():
                 raise ValueError('unexpected trust cache')
@@ -187,7 +188,8 @@ def run_case(name, folder, env, paths, kit):
         cmd = ['-m', 'unittest', 'discover', '-s', 'tests', '-v', '-b']
     else:
         flag = CASES[name][1]
-        cmd = ['tests/qemu_md0.py', str(paths[name]), *([flag] if flag else []), '--kit', str(kit)]
+        runner = 'tests/qemu_ignition.py' if name == 'ignition' else 'tests/qemu_md0.py'
+        cmd = [runner, str(paths[name]), *([flag] if flag else []), '--kit', str(kit)]
     if name != 'unit' and not kit:
         log.write_text('ERROR: no matching XnuPrelink, check --kit\n', encoding='utf-8')
         code = 1
