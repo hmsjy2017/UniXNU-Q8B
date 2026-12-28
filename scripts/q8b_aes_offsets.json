@@ -1,0 +1,13 @@
+{
+  "__ZN16IOAESAccelerator10gMetaClassE": "0x5c1c5c0",
+  "__ZN16IOAESAccelerator12_completeAESEP23IOAESAcceleratorCommand": "0x39d16b8",
+  "__ZN16IOAESAccelerator12_queueLockedEP23IOAESAcceleratorCommand": "0x39d13f8",
+  "__ZN16IOAESAccelerator13_startCommandEv": "0x39d15dc",
+  "__ZN16IOAESAccelerator17createSpecialKeysEv": "0x39d190c",
+  "__ZN16IOAESAccelerator17performAESQuantumEP23IOAESAcceleratorCommand": "0x39d1390",
+  "__ZN16IOAESAccelerator18completeAESQuantumEP23IOAESAcceleratorCommand": "0x39d1294",
+  "__ZN16IOAESAccelerator18disableHardwareKeyEj": "0x39d13cc",
+  "__ZN16IOAESAccelerator19performImmediateAESEP23IOAESAcceleratorCommand": "0x39d13bc",
+  "__ZN16IOAESAcceleratorC2EPK11OSMetaClass": "0x39d0024",
+  "__ZN16IOAESAcceleratorD2Ev": "0x39d0094"
+}

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
+from q8b_aes_link import adapters
 
 
 def example():
@@ -33,6 +34,21 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_adapters(self):
+        methods, absolute = adapters().values()
+        self.assertEqual(methods.count('bti c'), 10)
+        self.assertNotIn(aes.META+':', methods)
+        for name, target in aes.bindings().items():
+            symbol = name if name == aes.META else name+'.original'
+            self.assertIn(f'.set {symbol}, {target:#x}', absolute)
+            if name != aes.META:
+                self.assertIn(f'b {symbol}', methods)
+        self.assertEqual(len(absolute), 22)
+
+    def test_negative_kat_requires_pinned_source(self):
+        with self.assertRaisesRegex(ValueError, 'wrong KAT input'):
+            aes.negative_source(b'0x76,0x49,0xab,0xac')
+
     def test_object(self):
         diversity = hashlib.sha256(struct.pack('<4H', 0, 1, 2, 3)).hexdigest()
         with patch.object(aes, 'SLOTS', 4), patch.object(aes, 'DIVERSITY', diversity):

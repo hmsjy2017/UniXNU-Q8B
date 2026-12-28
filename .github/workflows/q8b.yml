@@ -1,5 +1,12 @@
 name: Q8B XNU
 on:
+  push:
+    branches: [main]
+    paths:
+      - ci/Q8BSoftwareAES.cpp
+      - scripts/q8b_aes_link.py
+      - scripts/q8b_aes_offsets.json
+      - patches/xnu/q8b-software-aes.patch
   workflow_dispatch:
     inputs:
       mode:
@@ -13,6 +20,10 @@ on:
         required: true
       aes_object:
         description: After prelink, compile and audit a separate software-key-only AES object (no kernel link)
+        type: boolean
+        default: false
+      aes_link:
+        description: Also relink software and bad-KAT prelink inputs (includes object audit)
         type: boolean
         default: false
 
@@ -63,15 +74,15 @@ jobs:
         run: |
           bash ci/check.sh 2>&1 | tee out/ci/check.log
       - name: Compile and link native XNU
-        if: inputs.mode == 'kernel' || inputs.mode == 'prelink'
+        if: github.event_name == 'push' || inputs.mode == 'kernel' || inputs.mode == 'prelink'
         timeout-minutes: 140
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MODE: ${{ inputs.mode }}
+          MODE: ${{ inputs.mode || 'prelink' }}
         run: |
           bash scripts/build-native.sh "$MODE" 2>&1 | tee out/ci/native.log
       - name: Save native input for local prelink
-        if: success() && inputs.mode == 'prelink'
+        if: success() && (github.event_name == 'push' || inputs.mode == 'prelink')
         uses: actions/upload-artifact@v7
         with:
           name: Q8B-v0.8-Input
@@ -79,14 +90,33 @@ jobs:
           if-no-files-found: error
           retention-days: 5
       - name: Compile and check the isolated Q8B AES object
-        if: inputs.mode == 'prelink' && inputs.aes_object
+        if: github.event_name == 'push' || (inputs.mode == 'prelink' && (inputs.aes_object || inputs.aes_link))
         run: python3 scripts/q8b_aes.py --compile
       - name: Save checked driver object and report
-        if: success() && inputs.mode == 'prelink' && inputs.aes_object
+        if: success() && (github.event_name == 'push' || (inputs.mode == 'prelink' && (inputs.aes_object || inputs.aes_link)))
         uses: actions/upload-artifact@v7
         with:
           name: Q8B-SoftwareAES-object
           path: device/out/aes-object/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Relink Q8B provider and self-test negative control
+        if: github.event_name == 'push' || (inputs.mode == 'prelink' && inputs.aes_link)
+        run: python3 scripts/q8b_aes_link.py
+      - name: Save software provider input
+        if: always() && hashFiles('device/out/input-software/input.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-software
+          path: device/out/input-software/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Save self-test negative control input
+        if: success() && (github.event_name == 'push' || (inputs.mode == 'prelink' && inputs.aes_link))
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-bad-kat
+          path: device/out/input-bad-kat/
           if-no-files-found: error
           retention-days: 5
       - name: Validate and stage test USB

@@ -42,7 +42,7 @@ def spec():
     return settings
 
 
-def export():
+def export(output=ROOT/'out/prelink-input', variant=None):
     sys.path.insert(0, str(UP/'scripts'))
     from unixnu.config import parse_config
     config = parse_config((WORK/'.config').read_text())
@@ -61,7 +61,12 @@ def export():
         ['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     record = dict(profile=PROFILE, revision=revision, mode='prelink-input',
                   sha256=hashlib.sha256(data).hexdigest(), kernelcache_sha256=CACHE_SHA)
-    output = ROOT/'out/prelink-input'
+    if variant:
+        require({'_q8b_start_software_aes', '_q8b_aes_state', '_native_aes_kat_status',
+                 '_native_aes_registered', '__ZTV9NativeAES'} <= symbols, 'missing linked provider')
+        record['provider'] = variant
+    else:
+        require('__ZTV9NativeAES' not in symbols, 'unexpected provider in baseline')
     output.mkdir()
     (output/'native.noctf').write_bytes(data)
     (output/'input.json').write_text(json.dumps(record, indent=2) + '\n')

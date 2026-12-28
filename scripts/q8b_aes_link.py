@@ -1,0 +1,79 @@
+"""Relink two experimental, non-bootable inputs in a completed macOS CI tree."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from ci_usb import ROOT, UP, require, sha
+from prelink import WORK, export, spec
+from q8b_aes import (META, audit, bindings, compile_command, negative_source, prepare)
+
+
+def adapters():
+    code, absolute = ['.text', '.p2align 2'], []
+    for name, address in bindings().items():
+        target = name
+        if name != META:
+            target += '.original'
+            code.extend([f'.globl {name}', f'{name}:', 'bti c', f'b {target}'])
+        absolute.extend([f'.globl {target}', f'.set {target}, {address:#x}'])
+    return {'methods': code, 'addresses': absolute}
+
+
+def run(*args, **kwargs):
+    subprocess.run(args, check=True, **kwargs)
+
+
+def build():
+    tree = WORK/'tree'
+    native = tree/spec()['kernel']
+    record = native.parent/'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
+    recipe = json.loads(record.read_text().strip().rstrip(','))
+    work = ROOT/'out/aes-link'
+    prepare(UP/'drivers/SoftwareAES', work)
+    shutil.copyfile(ROOT/'ci/Q8BSoftwareAES.cpp', work/'Q8BSoftwareAES.cpp')
+    run(*compile_command(recipe, tree, work, 'Q8BSoftwareAES'), cwd=recipe['directory'])
+    for name, lines in adapters().items():
+        source = work/(name+'.S')
+        source.write_text('\n'.join(lines)+'\n')
+        run('xcrun', 'clang', '-target', 'arm64e-apple-ios27.0', '-c', source, '-o', source.with_suffix('.o'))
+    llvm = Path(subprocess.check_output(['brew', '--prefix', 'llvm'], text=True).strip())/'bin'
+    baseline = (tree/'scripts/build-xnu-4k-baseline.sh').read_text()
+    flags = re.search(r'^EXTRA_CFLAGS=\$\{XNU_EXTRA_CFLAGS:-(.+)\}$', baseline, re.M)
+    require(flags and 'XNU_EXTRA_LD_ARCHIVES' in baseline, 'unexpected upstream build flags')
+    armcpu = subprocess.check_output(['python3', ROOT/'scripts/q8b_armcpu.py'], text=True).strip()
+    inputs = [work/(name+'.o') for name in ('Q8BSoftwareAES', 'methods', 'addresses', 'late')]
+    env = dict(os.environ, XNU_EXTRA_CFLAGS=flags[1]+' -DQ8B_SOFTWARE_AES=1',
+               XNU_EXTRA_LD_ARCHIVES=' '.join(map(str, inputs)))
+    source = work/'NativeAES.cpp'
+    obj = work/'NativeAES.o'
+    bsd = native.parent/'bsd/DEVELOPMENT/bsd_init.o'
+    require(bsd.is_file() and native.is_file(), 'missing prelink build')
+    # The upstream stamp tracks its own archives only. Invalidate the two
+    # affected targets on entry and exit, including after a failed experiment.
+    bsd.unlink()
+    try:
+        for variant in ('software', 'bad-kat'):
+            if variant == 'software':
+                shutil.copyfile(ROOT/'out/aes-object/NativeAES.o', obj)
+            else:
+                source.write_bytes(negative_source(source.read_bytes()))
+                run(*compile_command(recipe, tree, work), cwd=recipe['directory'])
+            audit(obj.read_bytes())
+            run(llvm/'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+                '--globalize-symbol=__GLOBAL__sub_I_NativeAES.cpp', obj, work/'late.o')
+            require(b'__mod_init_func' not in (work/'late.o').read_bytes(), 'early constructor retained')
+            native.unlink(missing_ok=True)
+            run(UP/'unixnu', 'build', 'kernel', '--skip-prelink', '-D', ROOT, '--out',
+                ROOT/'out/prelink-host', '--local-module', armcpu, env=env)
+            export(ROOT/'out'/('input-'+variant), dict(variant=variant, source_sha256=sha(source),
+                                                      object_sha256=sha(obj)))
+    finally:
+        bsd.unlink(missing_ok=True)
+        native.unlink(missing_ok=True)
+
+
+if __name__ == '__main__':
+    build()

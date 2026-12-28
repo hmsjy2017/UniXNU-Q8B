@@ -1,4 +1,4 @@
-"""Prepare and optionally compile an isolated Q8B SoftwareAES object. Never link it into a kernel."""
+"""Prepare, compile and audit Q8B SoftwareAES objects for the 26C5035r family."""
 import argparse
 import hashlib
 import json
@@ -9,6 +9,7 @@ import tempfile
 
 from ci_usb import ROOT, UP, require, sha
 from prelink import WORK
+from collection import BASE
 
 REV = 'f0a748968973a1eb865d431e358cf1be902dbb11'
 SOURCE = '7bf55cb0d8913a83941b05ea776defe5eb194cb1c29be805fbc7e3d2c8755479'
@@ -18,6 +19,38 @@ PREPARED = 'bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e'
 # mac17j 26C5035r IOAESAccelerator vtable, also checked against Q8B beta.5.
 SLOTS = 285
 DIVERSITY = '74f381c33f51aec05b898c4149f45043f975cfcf171c8ae818f56b8206e1bb47'
+BAD_KAT = 'a577b4b2c832d9cfd69195b7edf510983b16c3a72341697028fd0c7bdb3e0f5b'
+FAMILY = 'com.apple.iokit.IOCryptoAcceleratorFamily'
+META = '__ZN16IOAESAccelerator10gMetaClassE'
+OFFSETS = Path(__file__).with_name('q8b_aes_offsets.json')
+
+
+def bindings(base=BASE):
+    require(sha(OFFSETS) == '203182891256de9c9f9e06b6d8ac97ff4baa18663ae5cadd1299995f8991f38e',
+            'unexpected Q8B 26C5035r family offsets')
+    return {name: base+int(offset, 16) for name, offset in json.loads(OFFSETS.read_bytes()).items()}
+
+
+def check_family(kc):
+    from kc_image import Image
+    family = Image(kc.data, kc.entries[FAMILY][1])
+    targets = bindings(kc.base)
+    names = family.symbols()
+    for name, address in targets.items():
+        segment = '__DATA' if name == META else '__TEXT_EXEC'
+        require(name in names.get(address, ()) and any(
+            s['name'] == segment and s['va'] <= address < s['va']+s['size'] for s in family.segments),
+            'unexpected family target ' + name)
+    table = kc.base+0x157c948
+    require('__ZTV16IOAESAccelerator' in names[table], 'wrong parent vtable')
+    fixups = kc.fixups()
+    slots = [fixups[table+16+8*i] for i in range(SLOTS)]
+    require(all((auth, key, addr) == (1, 0, 1) for _, auth, key, _, addr in slots),
+            'parent pointer authentication mismatch')
+    check_slots([(0x8001 << 48) | (d << 32) for _, _, _, d, _ in slots])
+    inherited = [names[a][0] for a, *_ in slots[277:]]
+    require(len(set(inherited)) == 8 and set(inherited) <= targets.keys(), 'unexpected inherited slots')
+    return inherited
 
 
 def prepare(source, dest):
@@ -44,7 +77,7 @@ def prepare(source, dest):
     (dest/cpp.name).write_bytes(code.encode())
 
 
-def compile_command(recipe, tree, work):
+def compile_command(recipe, tree, work, stem='NativeAES'):
     """Reuse the generated IOKit command without overwriting XNU build products."""
     args = recipe['arguments']
     require(args.count(recipe['file']) == args.count('-o') == 1 and '-c' in args and
@@ -54,7 +87,7 @@ def compile_command(recipe, tree, work):
     it = iter(args)
     for arg in it:
         if arg == recipe['file']:
-            cmd.append(str(work/'NativeAES.cpp'))
+            cmd.append(str(work/(stem+'.cpp')))
         elif arg in ('-o', '-MF', '-MT', '-MJ', '-MQ'):
             next(it)
         elif arg == '-Xclang':
@@ -63,7 +96,7 @@ def compile_command(recipe, tree, work):
                 cmd.extend([arg, option])
         elif not arg.startswith('-W') and arg not in ('-MD', '-MMD'):
             cmd.append(arg)
-    return cmd + ['-o', str(work/'NativeAES.o'), '-DNATIVE_AES_DARWIN26=1',
+    return cmd + ['-o', str(work/(stem+'.o')), '-DNATIVE_AES_DARWIN26=1',
                   '-I', str(tree/'.cache/xnu-work/osfmk'), '-Wall', '-Wextra', '-Werror',
                   '-Wno-unused-parameter', '-Wno-unnecessary-virtual-specifier', '-Wno-c99-designator',
                   '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion']
@@ -101,12 +134,14 @@ def check_object(data):
     require(pos == end and targets == [(2, 27 << 16)] and len(tables) == 1, 'expected iOS 27.0 kernel ABI')
     syms, count, strings, length = tables[0]
     require(syms+16*count <= len(data) and strings+length <= len(data), 'invalid symbol table')
-    names = []
+    names, imports = [], set()
     vt = []
     for i in range(count):
         index, kind, sec, value = struct.unpack_from('<IBB2xQ', data, syms+i*16)
         name = data[strings+index:data.index(b'\0', strings+index, strings+length)]
         names.append(name)
+        if kind & 0x0f == 1:
+            imports.add(name.decode())
         if name == b'__ZTV9NativeAES' and kind & 14 == 14:
             vt.append((sec, value))
     require(len(vt) == 1 and 1 <= vt[0][0] <= len(sections), 'missing NativeAES vtable')
@@ -128,6 +163,24 @@ def check_object(data):
     for prefix in (b'__ZN9NativeAES5start', b'__ZN9NativeAES14isKeySupported', b'__ZN9NativeAES10performAES'):
         require(sum(n.startswith(prefix) for n in slots.values()) == (2 if prefix.endswith(b'performAES') else 1),
                 'missing provider override ' + prefix.decode())
+    return imports, [name.decode() for _, name in sorted(slots.items())]
+
+
+def audit(data):
+    imports, slots = check_object(data)
+    family = {n for n in imports if '16IOAESAccelerator' in n or '19IOCryptoAccelerator' in n}
+    require(family == bindings().keys(), 'unexpected family imports ' + str(family ^ bindings().keys()))
+    overrides = [i for i, n in enumerate(slots) if n.startswith(('__ZN9NativeAES', '__ZNK9NativeAES'))]
+    require(overrides == [0, 1, 7, 190, 215, 221, 272, 273, 274, 275, 276], 'wrong override positions')
+    require(len(set(slots[277:])) == 8 and set(slots[277:]) <= family, 'wrong inherited methods')
+    return imports, slots
+
+
+def negative_source(code):
+    require(hashlib.sha256(code).hexdigest() == PREPARED, 'wrong KAT input')
+    changed = code.replace(b'0x76,0x49,0xab,0xac', b'0x77,0x49,0xab,0xac')
+    require(hashlib.sha256(changed).hexdigest() == BAD_KAT, 'wrong KAT negative control')
+    return changed
 
 
 def main():
@@ -147,8 +200,9 @@ def main():
             recipe = json.loads(path.read_text().strip().rstrip(','))
             subprocess.run(compile_command(recipe, tree, work), cwd=recipe['directory'], check=True)
             obj = work/'NativeAES.o'
-            check_object(obj.read_bytes())
-            report.update(compiled=True, object_sha256=sha(obj), slots=SLOTS)
+            imports, slots = audit(obj.read_bytes())
+            report.update(compiled=True, object_sha256=sha(obj), slots=SLOTS,
+                          imports=len(imports), inherited=slots[277:])
             folder.mkdir(exist_ok=True)
             obj.replace(folder/obj.name)
             (folder/'report.json').write_text(json.dumps(report, indent=2)+'\n')

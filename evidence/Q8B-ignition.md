@@ -46,7 +46,9 @@ python scripts/q8b_aes.py --source out/v09/beta5/SoftwareAES --compile
 - **源码检查通过。** 对照两个上游文件的 SHA-256，在副本移除设备身份及派生密钥路径。查询与实际请求都只接受选择器 0。保留上游密钥长度、缓冲区和操作码检查，完整保留 knownAnswerTest 及其失败时禁止注册的条件。生成的源文件 SHA-256 为 `bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e`。
 - **主机检查通过。** 用 Debian clang++ 19 单独编译查询和请求中的判断表达式，覆盖 10 个选择器和 7 个操作码，共 80 项常量断言。未执行 XNU 或 AES 自检。单测使用合成对象验证编译命令隔离、错误目标、截断、重定位、槽位认证信息和重载缺失的拒绝路径。
 - **静态接口基线。** 读取 26C5035r 原始集合及 beta.5 中 IOCryptoAcceleratorFamily 的 `__ZTV16IOAESAccelerator`，从符号后 16 字节起逐槽检查链式指针。两侧均为 285 个使用 IA 密钥并含地址区分的认证指针。按顺序连接每槽的小端 uint16 区分值，SHA-256 均为 `74f381c33f51aec05b898c4149f45043f975cfcf171c8ae818f56b8206e1bb47`。另见[同版接口对照](Q8B-references.md)。
-- **目标编译待验。** 此机缺少原生构建树中的 IOPlatformExpert.cpo.json，WSL 的 UniXNU 工具链检查未通过。未触发远端构建。工作流可选 `prelink` 与 `aes_object=true`，复用同次构建生成的编译参数。要求 arm64e、iOS 27.0 内核目标、285 个认证槽以及 start、isKeySupported 和两个 performAES 重载。仅在通过后保留独立对象与摘要。地址绑定、父类初始化顺序和服务注册需要后续单独验证。禁止使用旧架构的预录地址。
+- **目标编译通过。** [Actions #7](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52342789423) 使用 6a5ae19 的 prelink 与 aes_object。产物 ZIP SHA-256 为 `7fbfbb1055462015b595629b48fddddce6824f44b07302a5595a75571b0d03c6`，NativeAES.o 为 `d9eed1f279578364ca8cd3f1e61b194a1302decda27c3f95efa76e9657d392ab`。本地复核 arm64e、iOS 27.0 内核目标及全部 285 个认证槽。11 个重载槽含 190 的 start、273 和 274 的 performAES、275 的 isKeySupported。
+- 317 个未定义符号中，306 个能在 beta.5 的内核符号表找到。使用原始 mac17j 集合独立提取其余 11 个家族符号相对集合基址的偏移，再与 beta.5 逐项核对。包含元类、构造、析构与 277 至 284 的八个继承方法。两份集合均通过 check_family，继承方法顺序与真实对象一致。
+- 可选 aes_link 延迟构造子类，限 IOBSD 已发布、父类已加载且层级和大小符合预期的情况。负对照仅将已知答案首字节 76 改为 77（十六进制），预期 KAT 为 2 且未注册。正常组需观测 KAT 为 1、注册和真实等待返回。两组均保留硬件选择器拒绝和原始系统认证。
 - **原包回归通过。** `out/dev/20261228T164915.543937Z/summary.json` 记录 50 项单测、七组 QEMU 对照，所有同组比较均为 `unchanged`。另一次 120 秒系统采样在 getpid、Image4 gate 和窗口结束时均读到 0 个实例。未观察到 launchd 主程序。
 
-下一阶段需要先验证目标对象，完成同版链接后再用正常自检与错误已知答案对照验证注册条件。保留 beta.5 的零实例负对照，分别确认服务等待返回、Ignition 读取返回和 launchd 主程序入口。若请求依赖不可用的硬件密钥，保留失败结果。
+下一阶段需要完成同版链接后再用正常自检与错误已知答案对照验证注册条件。保留 beta.5 的零实例负对照，分别确认服务等待返回、Ignition 读取返回和 launchd 主程序入口。若请求依赖不可用的硬件密钥，保留失败结果。

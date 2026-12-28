@@ -9,7 +9,7 @@
 | Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
 | ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
-| 下一步 | QEMU 等待点的 IOAESAccelerator 实例数为零。先[编译和核验独立驱动对象](evidence/Q8B-ignition.md#独立驱动对象)，再验证注册和 Image4 返回。实机可按里程碑集中测试。[查看待办](STATUS.md#todo) |
+| 下一步 | QEMU 等待点的 IOAESAccelerator 实例数为零。[独立对象检查](evidence/Q8B-ignition.md#独立驱动对象)已通过，接下来验证注册和 Image4 返回。实机可按里程碑集中测试。[查看待办](STATUS.md#todo) |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>
@@ -102,7 +102,7 @@ python scripts/dev.py system --goal services --seconds 120 --json
 
 ### v0.8 本地预链接
 
-可选的 `aes_object` 默认关闭。启用后会在 `prelink` 成功后复用本次 IOKit 编译参数，单独检查 SoftwareAES 对象。检查通过才生成 `Q8B-SoftwareAES-object`。此对象未链接，不能启动。已有完整预链接构建树和同版 SoftwareAES 子模块时，可用 `python scripts/q8b_aes.py --compile` 单独复测。详见[验证边界](evidence/Q8B-ignition.md#独立驱动对象)。
+可选的 `aes_object` 默认关闭。启用后会在 `prelink` 成功后复用本次 IOKit 编译参数，单独检查 SoftwareAES 对象。检查通过才生成 `Q8B-SoftwareAES-object`。此对象未链接，不能启动。已有完整预链接构建树和同版 SoftwareAES 子模块时，可用 `python scripts/q8b_aes.py --compile` 单独复测。可选的 `aes_link` 复用该对象并增量链接两份非启动输入。推送到 main 时，仅工作流列出的驱动接入文件会触发这项构建。正常输入与自检错误对照均需在本地核验。详见[验证边界](evidence/Q8B-ignition.md#独立驱动对象)。
 
 **不要将 Q8B-v0.8-Input.zip 写入 U 盘。** 请使用可信的本仓库 Actions 产物，检出同一提交。运行 `scripts/checkout.sh` 准备固定版本依赖，设置 `UNIXNU` 指向该 UniXNU 目录，并安装 Python 3.11+ 和 dtc。系统组件和最终集合保留在本机。
 
