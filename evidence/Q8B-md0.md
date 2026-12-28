@@ -152,3 +152,65 @@ unexpected SIGKILL of init  with reason -- namespace 9 code 0x1 description none
 这与[测试说明](../ci/APFS-macho.txt)的预期和 QEMU 最后一次创建的退出原因一致。`bsd/sys/reason.h:153,320` 将 9/0x1 定义为 OS_REASON_EXEC 和 EXEC_EXIT_REASON_BAD_MACHO。`bsd/kern/kern_exec.c:2106–2118` 在多种 Mach-O 加载失败时使用这一通用原因。`bsd/kern/kern_sig.c:2088` 在 initproc 收到 SIGKILL 时输出了上述 panic。
 
 实机已通过本轮预期失败对照。照片能确认挂载和最终退出原因，无法单独确认较早的签名错误或 dyld 路径查找结果。没有证据显示已执行用户态指令或完成系统卷认证。下一步需要验证匹配版本的原始签名程序与系统依赖。
+
+## v0.9.0-beta.4 恢复环境程序加载测试
+
+本轮复用 Actions 52292076664 的 v0.8 md0 集合、EFI、实机 ADT 和启动参数。只更换菜单和内存盘，未执行恢复或安装流程。Q8B 实机待测。
+
+### 输入与离线核验
+
+使用固定 UniXNU 配置中的 Apple 26C5035r UniversalMac IPSW，按 k114cap 的 BuildManifest 提取两个组件。两份 IM4P 的 SHA-384 都与清单 Digest 一致。原始 SHA-256 如下。
+
+| 组件 | 文件 | SHA-256 |
+| --- | --- | --- |
+| RestoreRamDisk | 141-22079-021.dmg | c1a9ff0be65d2ed6f272ee5a285b97be0a6d5413906a997a6a784fab29f8b897 |
+| RestoreTrustCache | Firmware/141-22079-021.dmg.trustcache | a4f40c7897ae30aefdcce74a0444bd27918dbe79eea0c5e244ce7c46d22634f0 |
+
+原盘 SystemVersion.plist 显示 macOS 27.3、26C5035r、Restore。7-Zip 按 APFS 打开，起点在 IM4P 头后 27 字节处。[提取脚本](../scripts/restore_probe.py)根据[文件清单](restore-26C5035r.sha256)核验 60 个原始文件，共 59,843,392 字节。从 /sbin/launchd 递归检查两个 ARM64 切片的加载命令，包含 /usr/lib/dyld。缺少的 /usr/lib/libobjc-env.dylib 仅为弱引用。该检查不覆盖运行期按需打开的文件、服务配置和数据目录。
+
+配套 RestoreTrustCache 是版本 1 的 rtsc 模块，共 1,058 条记录。120 个切片的主 CodeDirectory 哈希和哈希类型均在原始缓存中。这里只检查离线对应关系。当前上游 bundle-ipsw-trust.py 和本次 DarwinBoot 的 ValidTrustCaches 要求版本 2。本包没有加载或转换此缓存，未修改代码签名、AMFI 和系统卷认证逻辑。缺少这份缓存是否足以解释本次拒绝，尚未验证。
+
+### 制作与回读
+
+用 mkapfs 在独立的 128 MiB 新镜像中创建 Q8BRestore 卷。沿用 beta.2 的隔离 Linux 客户机，仅连接这份文件作为 /dev/vda。把提取目录作为 /payload、文件清单作为 /files.sha256 放入临时 initramfs，文件权限设为 0755。在客户机内执行下列步骤。
+
+```sh
+mount -t apfs -o readwrite,rw /dev/vda /mnt
+mkdir -p /mnt/dev /mnt/private/var /mnt/private/tmp
+cp -R /payload/. /mnt/
+sync
+umount /mnt
+mount -t apfs -o ro /dev/vda /mnt
+(cd /mnt && sha256sum -c /files.sha256)
+umount /mnt
+```
+
+只读重挂后 60 项全部通过。关机后 apfsck 通过，打包和模拟前分别用 7z 检查卷内路径、权限和 SHA-256。镜像摘要为 `18c7611b13f77c410dc9ffd42f1ced637fecadacfadd0b870c96d3ce4e886ab1`。新卷的标识和时间会变化。见[打包命令](../README.md#v090-beta4-恢复环境程序加载测试)。
+
+### ARM64 QEMU 结果
+
+使用 tests/qemu_md0.py 的 --restore-probe 模式，直接交接内核。挂载返回 0。以下省略内存盘 I/O 及地址。
+
+```text
+/sbin/launchd
+_vn_rdwr returned 0
+_load_machfile
+_os_reason_create 3/0x1
+_mac_vnode_check_signature returned 1
+_ubc_cs_blob_add returned 1
+_load_code_signature returned 4
+_load_dylinker
+_namei returned 0
+_os_reason_create 3/0x1
+_mac_vnode_check_signature returned 1
+_ubc_cs_blob_add returned 1
+_load_code_signature returned 4
+_load_dylinker returned 0
+_load_machfile returned 0
+_exec_resettextvp
+_process_signature
+_os_reason_create 9/0x8
+PID 1 SIGKILL panic
+```
+
+两次 mac_vnode_check_signature 都返回 EPERM（1），ubc_cs_blob_add 将错误传回，load_code_signature 返回 LOAD_FAILURE（4）。见本次 XNU 的 bsd/kern/ubc_subr.c:4893 和 bsd/kern/mach_loader.c:3896。与 beta.3 相比，dyld 查找和两个加载函数均已返回成功。随后 process_signature 创建 OS_REASON_EXEC / EXEC_EXIT_REASON_SECURITY_POLICY（9/0x8）。没有观察到 mac_proc_check_launch_constraints 入口，与 bsd/kern/kern_exec.c:11357 的 ip_mac_return 分支一致。尚未证明用户态指令开始运行或根卷已完成认证。

@@ -1,0 +1,15 @@
+Q8B v0.9.0-beta.4 · launchd + dyld 执行策略测试
+
+仅供 Dragon Q8B 本地诊断。镜像只含 26C5035r 恢复环境的 60 个文件，
+没有恢复服务配置、安装程序或完整系统卷。请勿分发含 Apple 文件的测试包。
+
+备份旧 EFI，将本包 EFI 整体复制到专用 FAT32 测试盘，保持 1080p 连接。
+确认菜单显示 v0.9.0-beta.4 | launchd + dyld | 1d6dea4。
+选择第 2 项 XNU CPU0 - PID 1 policy test，等一秒再按 Enter。
+绿色首行仍显示 Q8B v0.8，这是复用的内核版本。
+
+先看 BSD root: md0 和 vfs_mountroot mounted; authentication pending。
+QEMU 随后显示 unexpected SIGKILL of init，预期 namespace 9 code 0x8。
+上次 beta.3 为 0x1。请拍清包含 namespace、code 和 description 的整屏。
+如出现其他输出或停住，也请记录最后一屏。记录后断电并拔掉测试盘。
+本次不预期进入桌面。实机画面只能确认最后的错误，不能确认中间的签名检查结果。

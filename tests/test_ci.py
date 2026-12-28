@@ -6,6 +6,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import ci_usb
@@ -108,6 +109,20 @@ class CI(unittest.TestCase):
                                ('_load_machfile returned', 8), ('_load_return_to_errno returned', 2),
                                ('_os_reason_create', (9, 1)), ('PID 1 SIGKILL panic', 0)]
         qemu_md0.verify(macho, apfs_probe.MACHO)
+        rejected = [('_os_reason_create', (3, 1)), ('_mac_vnode_check_signature returned', 1),
+                    ('_ubc_cs_blob_add returned', 1), ('_load_code_signature returned', 4)]
+        restore = lookup[:-2] + [('_load_machfile', 100), *rejected, ('_load_dylinker', 200),
+                                 ('_namei returned', 0), *rejected, ('_load_dylinker returned', 0),
+                                 ('_load_machfile returned', 0), ('_exec_resettextvp', 300),
+                                 ('_process_signature', 300), ('_os_reason_create', (9, 8)), macho[-1]]
+        qemu_md0.verify(restore, apfs_probe.RESTORE)
+        for bad in [macho, restore[:-2] + macho[-2:],
+                    restore[:-2] + [('_mac_proc_check_launch_constraints', 0)] + restore[-2:]]:
+            with self.assertRaises(ValueError):
+                qemu_md0.verify(bad, apfs_probe.RESTORE)
+        for i in range(len(lookup)-2, len(restore)):
+            with self.subTest(removed=i), self.assertRaises(ValueError):
+                qemu_md0.verify(restore[:i] + restore[i+1:], apfs_probe.RESTORE)
         for bad in [mounted, lookup, macho[:-1], macho[:-1] + [mounted[-1]]]:
             with self.assertRaises(ValueError):
                 qemu_md0.verify(bad, apfs_probe.MACHO)
@@ -209,6 +224,39 @@ class CI(unittest.TestCase):
             self.assertEqual(menu['entry'][1]['initrd'], apfs_probe.MACHO.path)
             self.assertIn('v0.9.0-beta.3 | Mach-O probe', menu['ui']['title'])
             self.assertEqual(json.loads((macho/'build.json').read_text())['ramdisk_sha256'], ci_usb.sha(image))
+
+    def test_restore_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            native = path/'fixture'
+            native.write_bytes(fixture_kernel() + b'Q8B v0.8 ')
+            info = dict(mode='prelinked', members=sorted(qemu_md0.STORAGE), revision='b'*40,
+                        sha256=ci_usb.sha(native))
+            source, dest = path/'control', path/'usb'
+            ci_usb.publish(source, native, info, md0_probe=True)
+            probe = apfs_probe.RESTORE
+            image = path/'test.apfs'
+            with image.open('wb') as f:
+                f.truncate(probe.size)
+                f.seek(32)
+                f.write(struct.pack('<4sIQ', b'NXSB', 4096, probe.size // 4096))
+            with self.assertRaisesRegex(ValueError, 'geometry'):
+                apfs_probe.stage(source, dest, image, apfs_probe.MACHO)
+            # The 7z inventory and content checks run against real APFS in integration.
+            with patch('apfs_probe.check_apfs', side_effect=ValueError('wrong files')):
+                with self.assertRaisesRegex(ValueError, 'wrong files'):
+                    apfs_probe.stage(source, dest, image, probe)
+            self.assertFalse(dest.exists())
+            with patch('apfs_probe.check_apfs') as check:
+                apfs_probe.stage(source, dest, image, probe)
+                check.assert_called_once_with(image)
+            meta = json.loads((dest/'build.json').read_text())
+            self.assertEqual(meta['ramdisk_bytes'], 128 << 20)
+            self.assertEqual(meta['restore_manifest_sha256'], restore_probe.MANIFEST_SHA)
+            self.assertFalse(meta['restore_trust_cache_loaded'] or meta['userspace'] or meta['boot_verified'])
+            menu = tomllib.loads((dest/'EFI/UniXNU/unixnu.toml').read_text())
+            self.assertIn('v0.9.0-beta.4 | launchd + dyld', menu['ui']['title'])
+            self.assertEqual(menu['entry'][1]['initrd'], probe.path)
 
     def test_loader_rejects_malformed_images(self):
         for offset,fmt,value in [(8,'I',0),(12,'I',12),(36,'I',0),(80,'Q',32768),

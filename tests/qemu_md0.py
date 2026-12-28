@@ -12,7 +12,8 @@ import time
 import tomllib
 
 from test_port import decode
-from apfs_probe import EMPTY, LOOKUP, MACHO, APFS_SIZE, check_image
+from apfs_probe import EMPTY, LOOKUP, MACHO, RESTORE, check_image
+from restore_probe import MANIFEST_SHA
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, UP, require
 from collection import KERNEL, ROOTS, check_collection
 from prelink import STORAGE, select_kit
@@ -58,10 +59,14 @@ def prepare(usb, work, probe=None):
             entry['path'] == 'Payloads/kernel.macho', 'expected --md0-probe package')
     if probe:
         require(meta['package_version'] == probe.version, 'wrong APFS probe version')
+        if probe == RESTORE:
+            require(meta.get('restore_manifest_sha256') == MANIFEST_SHA and
+                    meta.get('restore_trust_cache_loaded') is False and
+                    not (base/'Payloads/kernel.macho.trustcache').exists(), 'wrong restore control')
         check_image(base/disk_path, probe)
     disk = (base/disk_path).read_bytes()
     if probe:
-        require(meta['ramdisk_filesystem'] == 'apfs' and meta['ramdisk_bytes'] == APFS_SIZE and
+        require(meta['ramdisk_filesystem'] == 'apfs' and meta['ramdisk_bytes'] == probe.size and
                 hashlib.sha256(disk).hexdigest() == meta['ramdisk_sha256'], 'wrong APFS image')
     else:
         require(disk == bytes(MD0_SIZE), 'expected a blank md0')
@@ -108,13 +113,18 @@ def checkpoints(table, kc, probe=None):
             watch[symbols[name]] = name
         calls.append(('_load_init_program', '_load_init_program_at_path'))
         calls.append(('_exec_activate_image', '_vn_rdwr'))
-    if probe == MACHO:
+    if probe in (MACHO, RESTORE):
         for name in ('_load_machfile', '_load_dylinker', '_os_reason_create'):
             watch[symbols[name]] = name
         # get_macho_vnode is inlined in load_dylinker in the Q8B v0.8 collection.
         calls.extend([('_parse_machfile', '_load_code_signature'),
                       ('_load_dylinker', '_namei'), ('_parse_machfile', '_load_dylinker'),
                       ('_exec_mach_imgact', '_load_machfile'), ('_exec_mach_imgact', '_load_return_to_errno')])
+    if probe == RESTORE:
+        for name in ('_exec_resettextvp', '_process_signature', '_mac_proc_check_launch_constraints'):
+            watch[symbols[name]] = name
+        calls.extend([('_ubc_cs_blob_add', '_mac_vnode_check_signature'),
+                      ('_load_code_signature', '_ubc_cs_blob_add')])
     for caller, callee in calls:
         start = symbols[caller]
         end = min(a for a in table if a > start)
@@ -129,7 +139,7 @@ def checkpoints(table, kc, probe=None):
 
 
 def verify(events, probe=None):
-    panic = KILL_PANIC if probe == MACHO else EXEC_PANIC
+    panic = KILL_PANIC if probe in (MACHO, RESTORE) else EXEC_PANIC
     require([name for name, _ in events if name in PANICS] == ([panic] if probe else []),
             'unexpected or missing kernel panic')
     if probe:
@@ -160,7 +170,16 @@ def verify(events, probe=None):
         relevant = [(name, value) for name, value in it if name not in
                     ('_mdevstrategy', '_buf_flags returned', '_buf_biodone returned')]
         expected = [] if probe == EMPTY else [('_vn_rdwr returned', 0)]
-        if probe == MACHO:
+        if probe == RESTORE:
+            # Both signatures fail before the loader returns success. The policy
+            # denial precedes the launch constraints hook in process_signature.
+            rejected = [('_os_reason_create', (3, 1)), ('_mac_vnode_check_signature returned', 1),
+                        ('_ubc_cs_blob_add returned', 1), ('_load_code_signature returned', 4)]
+            expected.extend([('_load_machfile', None), *rejected, ('_load_dylinker', None),
+                             ('_namei returned', 0), *rejected, ('_load_dylinker returned', 0),
+                             ('_load_machfile returned', 0), ('_exec_resettextvp', None),
+                             ('_process_signature', None), ('_os_reason_create', (9, 8))])
+        elif probe == MACHO:
             # The ad hoc fixture records a signature failure before the dyld lookup.
             # LOAD_ENOENT (8) is a Mach loader result, distinct from BSD ENOEXEC (8).
             expected.extend([('_load_machfile', None), ('_os_reason_create', (3, 1)),
@@ -233,7 +252,9 @@ def run(work, watch, kc, probe=None):
         else:
             print(f'{name} x0={value:#x}')
     verify(events, probe)
-    if probe == MACHO:
+    if probe == RESTORE:
+        print('PASS  launchd and dyld loaded, both signatures rejected, expected 9/0x8 and PID 1 SIGKILL panic')
+    elif probe == MACHO:
         print('PASS  expected signature failure 3/0x1, dyld ENOENT, exec reason 9/0x1 and PID 1 SIGKILL panic')
     elif probe == LOOKUP:
         print('PASS  md0 mounted, /sbin/launchd read succeeded, ENOEXEC (8), expected PID 1 panic')
@@ -253,6 +274,8 @@ if __name__ == '__main__':
                        help='expect an APFS text marker read and ENOEXEC')
     modes.add_argument('--macho-probe', dest='probe', action='store_const', const=MACHO,
                        help='expect a Mach-O load and failed dyld lookup')
+    modes.add_argument('--restore-probe', dest='probe', action='store_const', const=RESTORE,
+                       help='expect dyld lookup success and PID 1 security policy rejection')
     parser.add_argument('--kit', type=Path, default=UP/'kits/XnuPrelink')
     opts = parser.parse_args()
     select_kit(opts.kit)

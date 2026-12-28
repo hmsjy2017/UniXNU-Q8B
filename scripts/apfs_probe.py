@@ -11,6 +11,7 @@ import tomllib
 from typing import NamedTuple
 
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, ROOT, require, sha
+from restore_probe import MANIFEST_SHA, check_apfs
 
 APFS_SIZE = 64 << 20
 MARKER = b'Q8B APFS lookup probe v0.9.0-beta.2 - plain text, no executable code\n'
@@ -23,6 +24,7 @@ class Probe(NamedTuple):
     title: str
     entry: str
     readme: str
+    size: int = APFS_SIZE
 
 
 EMPTY = Probe('0.9.0-beta.1', 'Payloads/empty-md0.apfs', 'APFS md0',
@@ -31,14 +33,19 @@ LOOKUP = Probe('0.9.0-beta.2', 'Payloads/lookup-md0.apfs', 'APFS lookup',
                'XNU CPU0 - APFS text file (errno 8)', 'APFS-lookup.txt')
 MACHO = Probe('0.9.0-beta.3', 'Payloads/macho-md0.apfs', 'Mach-O probe',
               'XNU CPU0 - dyld lookup (no dyld)', 'APFS-macho.txt')
+RESTORE = Probe('0.9.0-beta.4', 'Payloads/restore-md0.apfs', 'launchd + dyld',
+                'XNU CPU0 - PID 1 policy test', 'APFS-restore.txt', 128 << 20)
 
 
 def check_image(path, probe):
     with path.open('rb') as f:
         header = f.read(48)
-    require(path.stat().st_size == APFS_SIZE and len(header) == 48 and
-            struct.unpack_from('<4sIQ', header, 32) == (b'NXSB', 4096, APFS_SIZE // 4096),
+    require(path.stat().st_size == probe.size and len(header) == 48 and
+            struct.unpack_from('<4sIQ', header, 32) == (b'NXSB', 4096, probe.size // 4096),
             'unexpected APFS container geometry')
+    if probe == RESTORE:
+        check_apfs(path)
+        return
     # Catch swapped test images. Only a boot trace verifies the actual pathname.
     data = path.read_bytes()
     require((MARKER in data) == (probe == LOOKUP) and
@@ -89,7 +96,11 @@ def stage(source, dest, image, probe=EMPTY):
         (target/MD0_PATH).unlink()
         shutil.copyfile(image, target/probe.path)
         (target/'unixnu.toml').write_text(menu, newline='\n')
-        info.update(package_version=probe.version, kernel_version='0.8', ramdisk_bytes=APFS_SIZE,
+        if probe == RESTORE:
+            require(info['profile'] == 'macos-27.3-26C5035r', 'wrong restore profile')
+            require(not (target/'Payloads/kernel.macho.trustcache').exists(), 'unexpected trust cache')
+            info.update(restore_manifest_sha256=MANIFEST_SHA, restore_trust_cache_loaded=False)
+        info.update(package_version=probe.version, kernel_version='0.8', ramdisk_bytes=probe.size,
                     ramdisk_sha256=sha(target/probe.path), ramdisk_filesystem='apfs',
                     boot_verified=False, root_volume=True, userspace=False)
         (tmp/'build.json').write_text(json.dumps(info, indent=2)+'\n', newline='\n')
@@ -108,6 +119,7 @@ if __name__ == '__main__':
     images = parser.add_mutually_exclusive_group()
     images.add_argument('--lookup-image', type=Path, help='trusted 64 MiB APFS image with the beta.2 text marker')
     images.add_argument('--macho-image', type=Path, help='trusted 64 MiB APFS image with the beta.3 Mach-O probe')
+    images.add_argument('--restore-image', type=Path, help='local 128 MiB APFS with the 26C5035r subset')
     opts = parser.parse_args()
     dest = opts.output.resolve()
     require(not dest.exists() and not dest.is_relative_to(opts.source.resolve()),
@@ -115,12 +127,12 @@ if __name__ == '__main__':
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as work:
         image = Path(work)/'probe.apfs'
-        source_image = opts.macho_image or opts.lookup_image
-        probe = MACHO if opts.macho_image else LOOKUP if opts.lookup_image else EMPTY
+        choices = [(RESTORE, opts.restore_image), (MACHO, opts.macho_image), (LOOKUP, opts.lookup_image)]
+        probe, source_image = next(((p, f) for p, f in choices if f), (EMPTY, None))
         tools = [('apfsck', [])]
         if source_image:
-            require(source_image.is_file() and source_image.stat().st_size == APFS_SIZE,
-                    'expected a 64 MiB APFS image file')
+            require(source_image.is_file() and source_image.stat().st_size == probe.size,
+                    f'expected a {probe.size >> 20} MiB APFS image file')
             shutil.copyfile(source_image, image)
         else:
             with image.open('xb') as f:

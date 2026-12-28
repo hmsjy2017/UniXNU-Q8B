@@ -3,7 +3,7 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. Both Q8B and QEMU reported beta.3 init SIGKILL with exec reason 9/0x1."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. Both Q8B and QEMU reported beta.3 init SIGKILL with exec reason 9/0x1. QEMU beta.4 loaded dyld and recorded a policy denial (9/0x8). Board test pending."
 
 [[area]]
 id = "configuration"
@@ -64,14 +64,14 @@ evidence = [{kind = "source", reference = "patches/darwinboot/q8b-window.patch",
 [[area]]
 id = "storage"
 status = "planned"
-paths = ["board.toml", "scripts/prelink.py", "scripts/apfs_probe.py", "tests/qemu_md0.py", "ci/APFS.txt", "ci/APFS-lookup.txt", "ci/APFS-macho.txt", "tests/probe.c"]
+paths = ["board.toml", "scripts/prelink.py", "scripts/apfs_probe.py", "tests/qemu_md0.py", "ci/APFS.txt", "ci/APFS-lookup.txt", "ci/APFS-macho.txt", "ci/APFS-restore.txt", "scripts/restore_probe.py", "evidence/restore-26C5035r.sha256", "tests/probe.c"]
 components = ["XnuPrelink"]
 inputs = ["Board storage SKU, PCIe link, DMA, controller and GPT."]
-configuration = ["Compare a 4 MiB blank RAM disk with empty and populated 64 MiB APFS images. No hardware controller or Data enabled."]
+configuration = ["Compare a 4 MiB blank RAM disk with 64 MiB APFS controls and a 128 MiB APFS restore subset. No hardware controller or Data enabled."]
 procedure = ["Inventory selected medium and SMMU stream IDs."]
 findings = ["Firmware file I/O ends at ExitBootServices. Hardware selected md0 and retried after ENODEV. Hardware mounted the empty APFS volume. The board and QEMU returned ENOEXEC for the text marker."]
 completion = ["Read signed system volumes and mount Data."]
-limits = ["No physical storage driver selected. No system volume or userspace."]
+limits = ["No physical storage driver selected. No bootable system volume or verified user-mode execution."]
 next_action = ["Identify a controller for read-only testing."]
 evidence = [{kind = "source", reference = "evidence/Q8B-md0.md", result = "Physical blank md0 returned ENODEV. On Q8B the empty APFS md0 mounted and launchd lookup returned ENOENT. Q8B and QEMU returned ENOEXEC for the beta.2 marker and observed exec reason 9/0x1 for beta.3."}]
 
@@ -169,8 +169,8 @@ configuration = ["Separate output directories for standalone MH_EXECUTE and prel
 procedure = ["Run Q8B XNU in prelink mode and assemble locally with scripts/prelink.py. Keep kernel mode as a standalone control."]
 findings = ["The v0.7 fileset resolved 14 dependencies without stubs. Both final code digests matched. Two assemblies yielded identical kernel bytes."]
 completion = ["Start real XNU and report the first kernel checkpoint."]
-limits = ["No Apple system files included."]
-next_action = ["Verify matching original signed executables and macOS user-space dependencies."]
+limits = ["Apple system binaries remain local and are excluded from the repository."]
+next_action = ["Check supported trust cache formats for the matching restore environment. Keep the original module unchanged."]
 evidence = [{kind = "source", reference = "evidence/Q8B-v07.md", result = "Local assembly of the v0.7 Actions input produced an eight-member collection."}]
 
 [[area]]
@@ -183,6 +183,6 @@ configuration = ["Serial output and FAT report."]
 procedure = ["Run tests/boot_v02.py out/v03/usb and the separate QEMU virt IRQ test."]
 findings = ["EL1 handoff verified using a freestanding receiver. Physical v0.7 reproduced the ml_unsafe_kernel_text assertion. With virt GIC addresses and the v0.8 ADT, QEMU reached IOFindBSDRoot."]
 completion = ["Match serial and USB observations on hardware."]
-limits = ["Hardware showed the final beta.3 exec reason. Only QEMU traced the earlier signature and dyld lookup failures."]
-next_action = ["Distinguish user-mode entry from a Mach-O load attempt with matching system files."]
+limits = ["Hardware showed the final beta.3 exec reason. Only QEMU traced the earlier signature and dyld lookup failures. Beta.4 reached process_signature in QEMU only."]
+next_action = ["Compare the beta.4 QEMU policy rejection with hardware. Verify user-mode entry separately."]
 evidence = [{kind = "source", reference = "handoff/check.c", result = "EL1 handoff verified using a freestanding receiver."}, {kind = "source", reference = "evidence/Q8B-v05.md", result = "Physical v0.5 reached the pre-VM marker. QEMU reached trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v06.md", result = "Physical v0.6 reported both interfaces missing at trust_cache_runtime_init."}, {kind = "source", reference = "evidence/Q8B-v08.md", result = "The full v0.8 board photo shows IOFindBSDRoot waitForService. QEMU entered the wait function."}]

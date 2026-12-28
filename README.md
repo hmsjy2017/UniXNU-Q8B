@@ -1,8 +1,10 @@
-# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.3
+# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.4
 
-**[beta.3 测试说明](ci/APFS-macho.txt)** · [普通包操作说明](ci/USB.txt) · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
+**[beta.4 测试说明](ci/APFS-restore.txt)** · [普通包操作说明](ci/USB.txt) · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
 
 目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[完整 v0.8 实机](evidence/Q8B-v08.md) 已越过旧断言，显示 `IOFindBSDRoot waitForService`，确认到达 BSD 根设备等待调用点。[v0.8.0-md0 实机](evidence/Q8B-md0.md) 已选中空白内存盘，挂载返回 ENODEV 后重试。v0.9.0-beta.1 在实机上挂载了空 APFS 卷，执行 `/sbin/launchd` 返回 ENOENT（2）。beta.2 在实机和 QEMU 上执行同一路径的纯文本文件均返回 ENOEXEC（8）。尚无可运行的用户空间。
+
+beta.3 实机收到 PID 1 SIGKILL（9/0x1）。beta.4 使用同版恢复盘的原始程序，QEMU 已能找到 dyld，随后执行策略拒绝 PID 1（9/0x8）。实机待测。
 
 ## 首次构建内核输入
 
@@ -79,6 +81,23 @@ python3 tests/qemu_md0.py out/macho-usb --macho-probe
 ```
 
 实机和 QEMU 均在挂载后报告 `unexpected SIGKILL of init`，最终退出原因为 `namespace 9 code 0x1`。QEMU 还记录了测试程序的签名验证失败，随后动态加载器查找返回 ENOENT。实机照片无法单独确认这两个中间步骤。尚未验证用户态运行，见[实机记录](evidence/Q8B-md0.md#beta3-实机验证)和[读屏说明](ci/APFS-macho.txt)。
+
+### v0.9.0-beta.4 恢复环境程序加载测试
+
+从固定的 26C5035r IPSW 的 k114cap 清单取 RestoreRamDisk 和 RestoreTrustCache 两个原始组件。本地需要 Python 3.11 以上和支持 APFS 的 7z。下例假定两份组件已放在 out 目录下。脚本校验清单摘要，提取原始文件并离线核对两个 ARM64 切片的依赖和代码目录哈希。
+
+```sh
+python3 scripts/restore_probe.py out/141-22079-021.dmg out/141-22079-021.dmg.trustcache --output out/restore-files
+```
+
+按[制作记录](evidence/Q8B-md0.md#v090-beta4-恢复环境程序加载测试)将提取的文件写入独立的 128 MiB APFS 测试镜像。只使用本地制作的测试卷。保留原始恢复盘和配套缓存，测试包不加载恢复缓存。镜像和生成包仅供本地使用。
+
+```sh
+python3 scripts/apfs_probe.py out/md0-usb --output out/restore-usb --restore-image out/restore.apfs
+python3 tests/qemu_md0.py out/restore-usb --restore-probe
+```
+
+本次 PASS 要求重复观察到两次签名拒绝、dyld 查找和加载返回 0、执行策略错误 9/0x8 及 PID 1 panic。尚未验证用户态入口或桌面。实机请核对菜单版本并按[读屏说明](ci/APFS-restore.txt)记录最后一屏。
 
 ### 实机读屏
 
