@@ -1,4 +1,4 @@
-# Q8B 单核空白内存盘测试
+# Q8B 单核内存盘与 APFS 测试
 
 2026-12-28 在 QEMU virt 上使用 v0.7 的原生输入（提交 `22fa07b`）和 [v0.8 设备树配置](Q8B-v08.md) 做对照。固定 mac17j 26C5035r 缓存和原版 XnuPrelink。把 4 MiB 全零盘放在设备树之后，按 16 KiB 对齐，计入内核保留区。没有接入真实磁盘。
 
@@ -22,6 +22,81 @@
 3. `mdevstrategy` 中 `buf_flags` 返回 `0x101`，包含 `B_READ`。随后 `buf_biodone` 返回。
 4. `vfs_mountroot` 返回 `ENODEV`（19），再次进入 `IOFindBSDRoot`。观察期间未见 panic。
 
-空白盘无法挂载。上游加载探针的初次采样显示加载返回值为 0、当时的注册标记为 0。仅凭检查点不能确认 APFS 注册成功或具体由哪个文件系统发起读取。尚未验证有效文件系统、根卷认证、用户空间、板上存储或实机内存盘交接。
+空白盘无法挂载。上游加载探针的初次采样显示加载返回值为 0、当时的注册标记为 0。仅凭检查点不能确认 APFS 注册成功或具体由哪个文件系统发起读取。这组早期模拟只验证空白盘路径。
 
-新版读屏代码会保留根设备名和最近的挂载结果。实机预期为 `BSD root: md0`、`vfs_mountroot failed errno=19`，重试时阶段行可以重新显示 `IOFindBSDRoot enter`。旧 v0.7 输入缺少这些提示。
+## v0.8.0-md0 实机结果
+
+2026-12-28 20:28:32 的实机照片中，首行显示 Q8B v0.8，底部参数为 `rd=md0 offline-apfs-load=1 -v serial=3`。七个方块均可见，Image4 和 AMFI 均已注册，信任缓存初始化返回。未见红色 panic。最后三行如下。
+
+```text
+BSD root: md0
+vfs_mountroot failed errno=19
+IOFindBSDRoot enter
+```
+
+这确认了实机已选中 md0，挂载未格式化的 4 MiB 空白盘返回 ENODEV，随后开始重试。画面无法单独证明底层读写完成。对应 `1d6dea4` 集合的 SHA-256 为 `ca77819ed9c3f6fe5a58ee4c3d929e810817b2d1ac4ed94af0fbb9d097879f64`。
+
+## v0.9.0-beta.1 空 APFS 卷对照
+
+保留上述集合、实机 ADT、启动参数和 EFI 二进制。用 Debian apfsprogs 0.2.0 的 mkapfs 生成一个 64 MiB 单卷镜像，apfsck 检查通过。测试包内镜像 SHA-256 为 `1f9009492c6b676a56d8991f50204af4ccde5515c97afaea0a15cdf9c055bb40`。重新创建卷时标识和摘要会变化。
+
+QEMU 中 `mdevlookup(0)` 返回的设备号与打开的设备相同。观察到 B_READ 和 buf_biodone，随后 `vfs_mountroot` 返回 0，进入 IOSecureBSDRoot 和 bsd_utaskbootstrap。内核尝试加载 `/sbin/launchd`，得到 ENOENT（2），最终发生 Process 1 exec panic。早期对照日志也出现 devfs_kernel_mount 失败。空卷没有系统目录或可执行文件。
+
+### 实机验证
+
+2026-12-28 20:39:01 的 Q8B 照片中，绿色首行显示 Q8B v0.8，与此包复用的内核一致。启动参数为 `rd=md0 offline-apfs-load=1 -v serial=3`。七个方块、两项注册和信任缓存初始化返回均可见。
+
+```text
+BSD root: md0
+vfs_mountroot mounted; authentication pending
+vfs_mountroot enter
+PANIC
+Process 1 exec of /sbin/launchd failed, errno 2 @kern_exec.c:10889
+```
+
+绿色结果行在 `vfs_mountroot()` 返回 0 后绘制。琥珀色阶段行保留的是调用之前的提示。结合后续 PID 1 错误，可以确认实机挂载了这份 APFS 内存盘并尝试执行启动程序。应用补丁后的 `bsd/kern/kern_exec.c:10889` 在最后一个候选路径执行失败时报告该 panic。空卷缺少 `/sbin/launchd`，与 ENOENT（2）一致。
+
+这个结果没有证明系统卷认证、用户态代码执行、持久写入或物理存储控制器可用。没有修改 XNU 认证逻辑。
+
+## v0.9.0-beta.2 APFS 文件读取对照
+
+保留 beta.1 的内核集合、设备树、EFI 二进制和启动参数。菜单为 `Q8B v0.9.0-beta.2 | APFS lookup | 1d6dea4`，绿色首行仍为 `Q8B v0.8`。镜像路径为 `EFI/UniXNU/Payloads/lookup-md0.apfs`，本次镜像 SHA-256 为 `cc10f4fe9fecda38567d6feb31ec1857bc002bfae703b333c9e4234caba7293f`。
+
+### 镜像制作与复核
+
+在隔离的 x86_64 QEMU 客户机中使用 Debian Linux 6.12.117 和 linux-apfs-rw 0.3.13。仅将 beta.1 空镜像的新副本作为 virtio 临时盘连接给客户机，不接入宿主机磁盘。将副本以 APFS 的 `readwrite,rw` 选项挂载到客户机的 `/mnt` 后，以 root 执行以下操作。
+
+```sh
+mkdir /mnt/sbin /mnt/dev
+printf '%s\n' 'Q8B APFS lookup probe v0.9.0-beta.2 - plain text, no executable code' > /marker
+cp /marker /mnt/sbin/launchd
+chmod 0755 /mnt/sbin/launchd
+sync
+umount /mnt
+```
+
+将同一镜像只读重挂到 `/mnt`，用 `cmp /marker /mnt/sbin/launchd` 核对 69 字节内容。卸载、关闭客户机后，打包脚本用 apfsck 检查临时副本。完整命令见 [README](../README.md#v090-beta2-apfs-文件读取测试)。纯文本标记没有脚本解释器声明或可执行代码。
+
+### ARM64 QEMU 验证
+
+在 virt 上直接交接 XNU，三种镜像使用同一集合。空白盘挂载返回 19 后重试，空 APFS 卷挂载返回 0，执行 `/sbin/launchd` 返回 2。带标记的卷通过了下列检查。
+
+1. `vfs_mountroot` 返回 0，进入 `IOSecureBSDRoot` 和 `bsd_utaskbootstrap`。
+2. `load_init_program_at_path` 收到 `/sbin/launchd`。只检查这个路径之后的读取和执行返回值，前一个候选路径返回的 2 不计入结果。
+3. `exec_activate_image` 调用的 `vn_rdwr` 返回 0，随后 `load_init_program_at_path` 返回 ENOEXEC（8），触发预期的 Process 1 exec panic。对应本次构建的 `bsd/kern/kern_exec.c` 第 3114、3191、10889 行。
+
+模拟跟踪能验证文件读取调用成功，未逐字节检查 XNU 读取缓冲区。
+
+### beta.2 实机验证
+
+2026-12-28 21:04:35 的照片 `WIN_20261228_21_04_35_Pro.jpg` 显示绿色首行 Q8B v0.8，启动参数与 beta.1 相同。关键输出如下。
+
+```text
+BSD root: md0
+vfs_mountroot mounted; authentication pending
+vfs_mountroot enter
+PANIC
+Process 1 exec of /sbin/launchd failed, errno 8 @kern_exec.c:10889
+```
+
+实机从空卷的 ENOENT（2）变为文本标记的 ENOEXEC（8），与 QEMU 对照一致，符合[测试说明](../ci/APFS-lookup.txt)。照片能确认执行格式错误，未直接记录读取函数的返回值。尚未验证系统卷认证或用户态程序运行。

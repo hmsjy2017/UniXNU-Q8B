@@ -1,10 +1,12 @@
-# 瑞莎 Dragon Q8B · UniXNU v0.8
+# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.2
 
-**[U 盘操作说明](ci/USB.txt)** · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
+**[beta.2 测试说明](ci/APFS-lookup.txt)** · [普通包操作说明](ci/USB.txt) · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[v0.8 设备树修复](evidence/Q8B-v08.md) 让 QEMU 进入根设备查找。实机复测照片未见旧断言，最后可见阶段是 `PE_lockdown_iokit`，实机 BSD 进度仍待确认。测试包没有根卷、安装器或桌面。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器中断测试。v0.4 实机截图中的三个青色方块确认执行到了 XNU 的 start_first_cpu。v0.5 实机已显示全部六个方块，确认执行到调用 arm_vm_init 前。[v0.6 实机](evidence/Q8B-v06.md) 已进入信任缓存初始化，确认 Image4 和 AMFI 均未注册。[v0.7 实机](evidence/Q8B-v07.md) 确认两个接口已注册，信任缓存初始化返回，随后触发内核文本保护状态未初始化的断言。[完整 v0.8 实机](evidence/Q8B-v08.md) 已越过旧断言，显示 `IOFindBSDRoot waitForService`，确认到达 BSD 根设备等待调用点。[v0.8.0-md0 实机](evidence/Q8B-md0.md) 已选中空白内存盘，挂载返回 ENODEV 后重试。v0.9.0-beta.1 在实机上挂载了空 APFS 卷，执行 `/sbin/launchd` 返回 ENOENT（2）。beta.2 在实机和 QEMU 上执行同一路径的纯文本文件均返回 ENOEXEC（8）。尚无可运行的用户空间。
 
-## 先运行 GitHub Actions
+## 首次构建内核输入
+
+已有 v0.8 预链接 md0 对照包时，可直接做下方 APFS 测试，无需重新运行 Actions。
 
 打开 **Actions → Q8B XNU → Run workflow**，选择 **main** 分支和默认的 **prelink** 模式。工作流只读仓库，按需下载指定版本的上游源码，使用 macos-26 和 Xcode 26 系列。无需自行配置密钥。私有仓库使用 macOS 构建机可能产生费用，任务设置了 180 分钟超时。
 
@@ -44,6 +46,28 @@ python3 tests/qemu_md0.py out/md0-usb
 ```
 
 菜单带 `md0 probe` 的包会额外预链接 APFS 及其依赖，启用上游加载探针，使用 4 MiB 全零内存盘。QEMU 直接交接给内核，仅在临时副本中设置 virt 中断控制器和内存地址。通过标准包括读取 md0、`vfs_mountroot` 返回 `ENODEV`（19）和再次查找根设备。[测试记录](evidence/Q8B-md0.md) 列出了对照结果和限制。该测试没有可挂载的卷，未验证实机存储控制器。
+
+### v0.9.0-beta.1 空 APFS 卷测试
+
+这是独立的内存盘测试包。菜单显示包版本和内核源提交号，绿色首行仍显示原内核的 v0.8。保留上一节生成的 md0 对照目录，使用 Debian 的 apfsprogs 提供 mkapfs 和 apfsck。Windows 下脚本通过 WSL Debian 直接调用这两个工具，也可以用 `--tools` 指定解包后的工具目录。脚本只格式化新建的临时镜像文件。
+
+```sh
+python3 scripts/apfs_probe.py out/md0-usb --output out/apfs-usb
+python3 tests/qemu_md0.py out/apfs-usb --apfs
+```
+
+本测试要求挂载返回 0。空卷不包含 `/sbin/launchd`，预期看到 PID 1 执行失败并报告 ENOENT（2）。详见[操作说明](ci/APFS.txt)和[验证记录](evidence/Q8B-md0.md)。普通包和空白盘的说明仍见 [ci/USB.txt](ci/USB.txt)。
+
+### v0.9.0-beta.2 APFS 文件读取测试
+
+使用[测试记录](evidence/Q8B-md0.md)中的方法制作带文本标记的独立镜像。脚本将可信镜像复制到临时目录，运行 apfsck，核对容器大小和标记。原始字节检查只能发现误用空盘等问题，路径和执行结果需通过 QEMU 验证。
+
+```sh
+python3 scripts/apfs_probe.py out/md0-usb --output out/lookup-usb --lookup-image out/lookup.apfs
+python3 tests/qemu_md0.py out/lookup-usb --file-probe
+```
+
+菜单显示 `v0.9.0-beta.2 | APFS lookup`。挂载返回 0 后，模拟脚本检查 `/sbin/launchd` 的文件读取返回 0、执行返回 ENOEXEC（8）和预期的 PID 1 panic。EFI 菜单中的 `Power key = confirm` 在 Q8B 上用键盘 Enter 确认。红色 PANIC 是本次测试终点。详见[测试说明](ci/APFS-lookup.txt)。
 
 ### 实机读屏
 
@@ -190,7 +214,7 @@ scripts/build-native.sh
 python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
 ```
 
-开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。当前没有可用的 XNU 根存储驱动、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步用带新读屏提示的预链接内核确认实机是否到达 `IOFindBSDRoot waitForService`。
+开发目录仍默认运行检测，实验内核条目需手动确认。v0.7 已用实际 Actions 输入完成本地打包。尚未验证实际存储控制器、用户空间或 Data 初始化方案。完整系统构建另需匹配的 Apple SDK、工具链、系统材料和 macOS 构建步骤。下一步核对匹配版本的用户态启动文件及其依赖。
 
 ## 来源与版本
 

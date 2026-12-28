@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import ci_usb
+import apfs_probe
 import qemu_md0
 from test_port import decode
 
@@ -65,12 +66,84 @@ class CI(unittest.TestCase):
                   ('_buf_flags returned', 0x101), ('_buf_biodone returned', 0),
                   ('_vfs_mountroot returned', 19), ('_IOFindBSDRoot', 0)]
         qemu_md0.verify(events)
+        mounted = events[:10] + [('_vfs_mountroot returned', 0), ('_IOSecureBSDRoot', 0),
+                                ('_bsd_utaskbootstrap', 0), ('/sbin/launchd', 0),
+                                ('_load_init_program_at_path returned', 2), ('PID 1 exec panic', 0)]
+        qemu_md0.verify(mounted, apfs_probe.EMPTY)
+        lookup = mounted[:-2] + [('_vn_rdwr returned', 0),
+                                 ('_load_init_program_at_path returned', 8), mounted[-1]]
+        qemu_md0.verify(lookup, apfs_probe.LOOKUP)
+        for bad in [mounted, lookup[:-1], lookup[:-3] + lookup[-2:],
+                    lookup[:-3] + [('_vn_rdwr returned', 5)] + lookup[-2:],
+                    lookup[:-2] + mounted[-2:], mounted[:-1] + lookup[-3:]]:
+            with self.assertRaises(ValueError):
+                qemu_md0.verify(bad, apfs_probe.LOOKUP)
+        for bad in [events, lookup, mounted[:-1], mounted[:-1] + [('_panic', 0)],
+                    mounted[:-2] + [('_load_init_program_at_path returned', 1), mounted[-1]],
+                    mounted[:10] + [('_vfs_mountroot returned', 19)] + mounted[11:]]:
+            with self.assertRaises(ValueError):
+                qemu_md0.verify(bad, apfs_probe.EMPTY)
         for bad in [events[:-1], events + [('_panic', 1)], events[:8] + events[9:],
                     [*events[:6], ('_mdevopen', 4), *events[7:]],
                     [*events[:8], ('_buf_flags returned', 0x100), *events[9:]],
                     [*events[:10], ('_vfs_mountroot returned', 0), events[-1]]]:
             with self.assertRaises(ValueError):
                 qemu_md0.verify(bad)
+
+    def test_apfs_probe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            native = path/'fixture'
+            native.write_bytes(fixture_kernel() + b'Q8B v0.8 ')
+            info = dict(mode='prelinked', members=sorted(qemu_md0.STORAGE), revision='a'*40,
+                        sha256=ci_usb.sha(native))
+            source, dest = path/'control', path/'apfs'
+            ci_usb.publish(source, native, info, md0_probe=True)
+            image = path/'test.img'
+            with image.open('wb') as f:
+                f.truncate(apfs_probe.APFS_SIZE)
+            with self.assertRaisesRegex(ValueError, 'geometry'):
+                apfs_probe.stage(source, dest, image)
+            self.assertFalse(dest.exists())
+            # This fixture tests packaging only. Integration runs use mkapfs and apfsck.
+            with image.open('r+b') as f:
+                f.seek(32)
+                f.write(struct.pack('<4sIQ', b'NXSB', 4096, apfs_probe.APFS_SIZE // 4096))
+            apfs_probe.stage(source, dest, image)
+            menu = tomllib.loads((dest/'EFI/UniXNU/unixnu.toml').read_text())
+            self.assertIn(apfs_probe.EMPTY.version, menu['ui']['title'])
+            entry = menu['entry'][1]
+            self.assertTrue(entry['confirm'])
+            self.assertEqual(entry['initrd'], apfs_probe.EMPTY.path)
+            self.assertFalse((dest/'EFI/UniXNU'/ci_usb.MD0_PATH).exists())
+            self.assertTrue((source/'EFI/UniXNU'/ci_usb.MD0_PATH).exists())
+            info = json.loads((dest/'build.json').read_text())
+            self.assertEqual(info['ramdisk_sha256'], ci_usb.sha(image))
+            self.assertEqual(info['sha256'], ci_usb.sha(native))
+            self.assertFalse(info['userspace'] or info['boot_verified'])
+            with self.assertRaises(ValueError):
+                apfs_probe.stage(source, dest, image)
+            lookup = path/'lookup'
+            with self.assertRaisesRegex(ValueError, 'marker'):
+                apfs_probe.stage(source, lookup, image, apfs_probe.LOOKUP)
+            with image.open('r+b') as f:
+                f.seek(4096)
+                f.write(apfs_probe.MARKER)
+            with self.assertRaisesRegex(ValueError, 'marker'):
+                apfs_probe.stage(source, lookup, image)
+            apfs_probe.stage(source, lookup, image, apfs_probe.LOOKUP)
+            base = lookup/'EFI/UniXNU'
+            menu = tomllib.loads((base/'unixnu.toml').read_text())
+            self.assertIn('v0.9.0-beta.2 | APFS lookup | aaaaaaa', menu['ui']['title'])
+            self.assertIn('errno 8', menu['entry'][1]['title'])
+            self.assertEqual(menu['entry'][1]['initrd'], apfs_probe.LOOKUP.path)
+            self.assertEqual(ci_usb.sha(base/apfs_probe.LOOKUP.path), ci_usb.sha(image))
+            self.assertIn(apfs_probe.LOOKUP.version, (lookup/'README.txt').read_text(encoding='utf-8'))
+            info = json.loads((lookup/'build.json').read_text())
+            self.assertEqual(info['package_version'], apfs_probe.LOOKUP.version)
+            self.assertEqual(info['ramdisk_sha256'], ci_usb.sha(image))
+            self.assertEqual(info['sha256'], ci_usb.sha(native))
+            self.assertFalse(info['userspace'] or info['boot_verified'])
 
     def test_loader_rejects_malformed_images(self):
         for offset,fmt,value in [(8,'I',0),(12,'I',12),(36,'I',0),(80,'Q',32768),

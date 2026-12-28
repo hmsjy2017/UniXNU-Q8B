@@ -1,0 +1,14 @@
+Q8B v0.9.0-beta.2 · APFS 文件读取测试
+
+仅用于已通过 beta.1 挂载测试的 Dragon Q8B。备份原 EFI 后，将本包 EFI
+完整替换到专用 FAT32 测试盘，勿与其他版本混用。保留原来的 1080p 连接。
+确认菜单显示 v0.9.0-beta.2 和 APFS lookup。按 2，等一秒再按 Enter。
+绿色首行仍显示 Q8B v0.8，这是沿用的内核版本。
+
+先看 BSD root: md0 和 vfs_mountroot mounted; authentication pending。
+预期随后出现红色 PANIC，最后一行为
+Process 1 exec of /sbin/launchd failed, errno 8
+
+镜像里的 /sbin/launchd 是纯文本标记。errno 8 表示格式无法执行。
+beta.1 的空卷则返回 errno 2（找不到文件）。本包没有可运行的用户空间。
+请拍清最后一屏，包括错误号。记录后断电，拔掉测试盘即可恢复原启动方式。

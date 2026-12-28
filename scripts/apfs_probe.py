@@ -1,0 +1,125 @@
+"""Stage an empty or file lookup APFS probe with the existing Q8B md0 collection."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+from typing import NamedTuple
+
+from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, ROOT, require, sha
+
+APFS_SIZE = 64 << 20
+MARKER = b'Q8B APFS lookup probe v0.9.0-beta.2 - plain text, no executable code\n'
+
+
+class Probe(NamedTuple):
+    version: str
+    path: str
+    title: str
+    entry: str
+    readme: str
+
+
+EMPTY = Probe('0.9.0-beta.1', 'Payloads/empty-md0.apfs', 'APFS md0',
+              'XNU CPU0 - empty APFS (no launchd)', 'APFS.txt')
+LOOKUP = Probe('0.9.0-beta.2', 'Payloads/lookup-md0.apfs', 'APFS lookup',
+               'XNU CPU0 - APFS text file (errno 8)', 'APFS-lookup.txt')
+
+
+def check_image(path, probe):
+    with path.open('rb') as f:
+        header = f.read(48)
+    require(path.stat().st_size == APFS_SIZE and len(header) == 48 and
+            struct.unpack_from('<4sIQ', header, 32) == (b'NXSB', 4096, APFS_SIZE // 4096),
+            'unexpected APFS container geometry')
+    # Catch swapped test images. Only a boot trace verifies the actual pathname.
+    require((MARKER in path.read_bytes()) == (probe == LOOKUP), 'APFS lookup marker mismatch')
+
+
+def menu_for_apfs(menu, revision, probe):
+    cfg = tomllib.loads(menu)
+    entry = cfg['entry'][1]
+    require(cfg['boot']['default'] == 'probe' and cfg['boot']['timeout'] == -1 and
+            entry['type'] == 'xnu' and entry['confirm'] and entry['path'] == 'Payloads/kernel.macho'
+            and entry['initrd'] == MD0_PATH and entry['args'].split() == MD0_ARGS + BOARD['payload']['kernel_args'],
+            'expected confirmed blank md0 entry')
+    for section, key, value in [(cfg['ui'], 'title', f'Q8B v{probe.version} | {probe.title} | {revision[:7]}'),
+                                (entry, 'title', probe.entry),
+                                (entry, 'initrd', probe.path)]:
+        menu = menu.replace(f'{key} = "{section[key]}"', f'{key} = "{value}"')
+        section[key] = value
+    require(tomllib.loads(menu) == cfg, 'unexpected menu template')
+    return menu
+
+
+def stage(source, dest, image, probe=EMPTY):
+    require(not dest.exists(), 'choose a new output directory')
+    require(not dest.resolve().is_relative_to(source.resolve()), 'output must be outside the source package')
+    check_image(image, probe)
+    info = json.loads((source/'build.json').read_text())
+    require(info['mode'] == 'prelinked' and info.get('md0_probe') and info['ramdisk_bytes'] == MD0_SIZE
+            and 'com.apple.filesystems.apfs' in info['members'], 'expected the blank md0 package')
+    base = source/'EFI/UniXNU'
+    require((base/MD0_PATH).read_bytes() == bytes(MD0_SIZE), 'expected a blank control')
+    menu = menu_for_apfs((base/'unixnu.toml').read_text(), info['revision'], probe)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+        tmp = Path(temp)/'usb'
+        shutil.copytree(source, tmp)
+        files = sorted(p for p in tmp.rglob('*') if p.is_file() and p != tmp/'SHA256SUMS')
+        sums = [f'{sha(p)}  {p.relative_to(tmp).as_posix()}' for p in files]
+        require(sorted(sums) == sorted((tmp/'SHA256SUMS').read_text().splitlines()), 'control checksum mismatch')
+        target = tmp/'EFI/UniXNU'
+        kernel = target/'Payloads/kernel.macho'
+        require(sha(kernel) == info['sha256'] and b'Q8B v0.8 ' in kernel.read_bytes(), 'expected v0.8 kernel')
+        (target/MD0_PATH).unlink()
+        shutil.copyfile(image, target/probe.path)
+        (target/'unixnu.toml').write_text(menu, newline='\n')
+        info.update(package_version=probe.version, kernel_version='0.8', ramdisk_bytes=APFS_SIZE,
+                    ramdisk_sha256=sha(target/probe.path), ramdisk_filesystem='apfs',
+                    boot_verified=False, root_volume=True, userspace=False)
+        (tmp/'build.json').write_text(json.dumps(info, indent=2)+'\n', newline='\n')
+        shutil.copyfile(ROOT/'ci'/probe.readme, tmp/'README.txt')
+        files = sorted(p for p in tmp.rglob('*') if p.is_file() and p != tmp/'SHA256SUMS')
+        (tmp/'SHA256SUMS').write_text(''.join(f'{sha(p)}  {p.relative_to(tmp).as_posix()}\n'
+                                              for p in files), newline='\n')
+        tmp.rename(dest)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path, help='trusted v0.8 --md0-probe directory')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--tools', type=Path, help='directory containing mkapfs and apfsck')
+    parser.add_argument('--lookup-image', type=Path, help='trusted 64 MiB APFS image with the beta.2 text marker')
+    opts = parser.parse_args()
+    dest = opts.output.resolve()
+    require(not dest.exists() and not dest.is_relative_to(opts.source.resolve()),
+            'choose a new output directory outside the source package')
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as work:
+        image = Path(work)/'probe.apfs'
+        probe = LOOKUP if opts.lookup_image else EMPTY
+        tools = [('apfsck', [])]
+        if opts.lookup_image:
+            require(opts.lookup_image.is_file() and opts.lookup_image.stat().st_size == APFS_SIZE,
+                    'expected a 64 MiB APFS image file')
+            shutil.copyfile(opts.lookup_image, image)
+        else:
+            with image.open('xb') as f:
+                f.truncate(APFS_SIZE)
+            tools.insert(0, ('mkapfs', ['-L', 'Q8BProbe']))
+        prefix = ['wsl.exe', '-d', 'Debian', '--exec'] if sys.platform == 'win32' else []
+        for tool, args in tools:
+            exe = tool
+            if opts.tools:
+                exe = str((opts.tools/tool).resolve())
+                if prefix:
+                    exe = subprocess.check_output(prefix + ['wslpath', '-a', '-u', exe], text=True).strip()
+            subprocess.run([*prefix, exe, *args, image.name], cwd=work, check=True)
+        stage(opts.source, dest, image, probe)
+    print('Staged', probe.version, probe.title, dest)

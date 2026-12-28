@@ -12,6 +12,7 @@ import time
 import tomllib
 
 from test_port import decode
+from apfs_probe import EMPTY, LOOKUP, APFS_SIZE, check_image
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, UP, require
 from collection import KERNEL, ROOTS, check_collection
 from prelink import STORAGE, select_kit
@@ -23,7 +24,7 @@ def align(n):
     return (n + PAGE - 1) & -PAGE
 
 
-def handoff(tree, disk_pa):
+def handoff(tree, disk_pa, disk_size=MD0_SIZE):
     """Patch only the in-memory copy. Validate the board addresses before replacing them."""
     chosen = decode(tree)['chosen']
     require(chosen['memory-map'] == {'RAMDisk': bytes(16)} and
@@ -32,7 +33,7 @@ def handoff(tree, disk_pa):
     for name, old, new in [
         ('dram-base', (4 << 30,), (PA,)),
         ('dram-size', (12 << 30,), (WINDOW,)),
-        ('RAMDisk', (0, 0), (disk_pa, MD0_SIZE)),
+        ('RAMDisk', (0, 0), (disk_pa, disk_size)),
         ('ranges', (0, 0x17000000, 0x1000000), (0, 0x08000000, 0x1000000)),
         ('reg', (0xa00000, 0x10000, 0xa60000, 0x100000), (0, 0x10000, 0xa0000, 0x100000)),
     ]:
@@ -43,16 +44,24 @@ def handoff(tree, disk_pa):
     return tree
 
 
-def prepare(usb, work):
+def prepare(usb, work, probe=None):
     from kc_image import Image
     meta = json.loads((usb/'build.json').read_text())
     base = usb/'EFI/UniXNU'
     entry = tomllib.loads((base/'unixnu.toml').read_text())['entry'][1]
-    require(meta.get('md0_probe') is True and entry['initrd'] == MD0_PATH and
+    disk_path = probe.path if probe else MD0_PATH
+    require(meta.get('md0_probe') is True and entry['initrd'] == disk_path and
             entry['args'].split() == MD0_ARGS + BOARD['payload']['kernel_args'] and
             entry['path'] == 'Payloads/kernel.macho', 'expected --md0-probe package')
-    disk = (base/MD0_PATH).read_bytes()
-    require(disk == bytes(MD0_SIZE), 'expected a blank md0')
+    if probe:
+        require(meta['package_version'] == probe.version, 'wrong APFS probe version')
+        check_image(base/disk_path, probe)
+    disk = (base/disk_path).read_bytes()
+    if probe:
+        require(meta['ramdisk_filesystem'] == 'apfs' and meta['ramdisk_bytes'] == APFS_SIZE and
+                hashlib.sha256(disk).hexdigest() == meta['ramdisk_sha256'], 'wrong APFS image')
+    else:
+        require(disk == bytes(MD0_SIZE), 'expected a blank md0')
     data = (base/entry['path']).read_bytes()
     require(hashlib.sha256(data).hexdigest() == meta['sha256'] and
             STORAGE.union(ROOTS) <= set(meta['members']), 'wrong md0 collection')
@@ -65,7 +74,7 @@ def prepare(usb, work):
     disk_pa = align(tree_pa + len(tree))
     top = disk_pa + len(disk)
     require(top <= PA + WINDOW, 'payload exceeds window')
-    tree = handoff(tree, disk_pa)
+    tree = handoff(tree, disk_pa, len(disk))
     args = struct.pack('<II4Q6QIIQI', 0x20002, 0, kc.base, PA, WINDOW, top,
                        0xc6200000, 1, 7680, 1920, 1080, 32, 0, 0,
                        kc.base + tree_pa - PA, len(tree)) + entry['args'].encode() + b'\0'
@@ -81,17 +90,22 @@ def prepare(usb, work):
     # Mask interrupts, load x0 = boot_args, branch to the physical entry via x1.
     (work/'start.bin').write_bytes(struct.pack('<4I2Q', 0xd5034fdf, 0x58000060, 0x58000081,
                                                0xd61f0020, args_pa, PA + int(info['entry'], 16) - kc.base))
-    return checkpoints(kernel.symbols(), kc)
+    return checkpoints(kernel.symbols(), kc, probe), kc
 
 
-def checkpoints(table, kc):
+def checkpoints(table, kc, probe=None):
     symbols = {name: addr for addr, names in table.items() for name in names}
     watch = {symbols[n]: n for n in ('_panic', '_native_apfs_probe_checkpoint', '_IOFindBSDRoot',
                                      '_mdevadd', '_mdevlookup', '_vfs_mountroot', '_mdevopen', '_mdevstrategy')}
     # Find return PCs of direct arm64 BL calls in this build, without hard-coded text offsets.
-    for caller, callee in [('_IOFindBSDRoot', '_mdevlookup'),
-                           ('_mdevstrategy', '_buf_flags'), ('_mdevstrategy', '_buf_biodone'),
-                           ('_bsd_init', '_vfs_mountroot')]:
+    calls = [('_IOFindBSDRoot', '_mdevlookup'), ('_mdevstrategy', '_buf_flags'),
+             ('_mdevstrategy', '_buf_biodone'), ('_bsd_init', '_vfs_mountroot')]
+    if probe:
+        for name in ('_IOSecureBSDRoot', '_bsd_utaskbootstrap', '_load_init_program_at_path'):
+            watch[symbols[name]] = name
+        calls.append(('_load_init_program', '_load_init_program_at_path'))
+        calls.append(('_exec_activate_image', '_vn_rdwr'))
+    for caller, callee in calls:
         start = symbols[caller]
         end = min(a for a in table if a > start)
         hits = []
@@ -104,13 +118,19 @@ def checkpoints(table, kc):
     return watch
 
 
-def verify(events):
-    require(all(name != '_panic' for name, _ in events), 'kernel panic')
+def verify(events, probe=None):
+    require(all(name != '_panic' for name, _ in events), 'unexpected kernel panic')
+    if probe:
+        tail = ('_IOSecureBSDRoot', '_bsd_utaskbootstrap', '/sbin/launchd')
+        require(sum(name == '_IOFindBSDRoot' for name, _ in events) == 1, 'unexpected root retry')
+    else:
+        tail = ('_IOFindBSDRoot',)
+        require(all(name != 'PID 1 exec panic' for name, _ in events), 'unexpected PID 1 panic')
     it = iter(events)
     for stage in ('_native_apfs_probe_checkpoint', '_IOFindBSDRoot', '_mdevadd', '_mdevlookup',
                   '_mdevlookup returned',
                   '_vfs_mountroot', '_mdevopen', '_mdevstrategy', '_buf_flags returned',
-                  '_buf_biodone returned', '_vfs_mountroot returned', '_IOFindBSDRoot'):
+                  '_buf_biodone returned', '_vfs_mountroot returned', *tail):
         x0 = next((value for name, value in it if name == stage), None)
         require(x0 is not None, 'missing ' + stage)
         if stage == '_mdevlookup':
@@ -123,10 +143,19 @@ def verify(events):
         if stage == '_buf_flags returned':
             require(x0 & 1, 'expected B_READ')
         if stage == '_vfs_mountroot returned':
-            require(x0 == 19, f'expected ENODEV (19), got {x0}')
+            require(x0 == (0 if probe else 19), f'unexpected mount result {x0}')
+    if probe:
+        # Ignore earlier init candidates. Bind the read and errno to this specific attempt.
+        relevant = [(name, value) for name, value in it if name in
+                    ('_vn_rdwr returned', '_load_init_program_at_path returned',
+                     '_load_init_program_at_path', '/sbin/launchd', 'PID 1 exec panic')]
+        expected = [('_vn_rdwr returned', 0)] if probe == LOOKUP else []
+        expected.append(('_load_init_program_at_path returned', 8 if probe == LOOKUP else 2))
+        require(relevant and relevant[-1][0] == 'PID 1 exec panic' and relevant[:-1] == expected,
+                f'unexpected launchd trace for {probe.version}: {relevant}')
 
 
-def run(work, watch):
+def run(work, watch, kc, probe=None):
     trace = work/'trace.log'
     cmd = ['qemu-system-aarch64', '-machine', 'virt,gic-version=3', '-cpu', 'max,cntfrq=19200000',
            '-icount', 'shift=0,align=off,sleep=off', '-accel', 'tcg', '-m', '4160', '-nodefaults',
@@ -137,8 +166,18 @@ def run(work, watch):
 
     def read():
         log = trace.read_text(errors='replace') if trace.exists() else ''
-        return [(watch[int(a, 16)], int(x, 16)) for a, x in
-                re.findall(r'PC=([\da-f]+) X00=([\da-f]{16})', log) if int(a, 16) in watch]
+        events = []
+        for pc, x0, x2 in re.findall(r'PC=([\da-f]+) X00=([\da-f]{16}) X01=[\da-f]+\s+X02=([\da-f]{16})', log):
+            name = watch.get(int(pc, 16))
+            if not name:
+                continue
+            value = int(x0, 16)
+            if probe and name == '_load_init_program_at_path' and kc.read(int(x2, 16), 14) == b'/sbin/launchd\0':
+                name = '/sbin/launchd'
+            if probe and name == '_panic' and kc.read(value, 64).startswith(b'Process 1 exec of %s failed, errno %d'):
+                name = 'PID 1 exec panic'
+            events.append((name, value))
+        return events
 
     with subprocess.Popen(cmd, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as vm:
         try:
@@ -147,7 +186,7 @@ def run(work, watch):
                 time.sleep(0.25)
                 require(vm.poll() is None, 'QEMU exited early')
                 names = [name for name, _ in read()]
-                if '_panic' in names or names.count('_IOFindBSDRoot') >= 2:
+                if '_panic' in names or 'PID 1 exec panic' in names or names.count('_IOFindBSDRoot') >= 2:
                     break
             # Keep stdin open until the Windows monitor has consumed the command.
             vm.stdin.write(b'stop\nquit\n')
@@ -160,16 +199,26 @@ def run(work, watch):
     events = read()
     for name, value in events:
         print(f'{name} x0={value:#x}')
-    verify(events)
-    print('PASS  md0 read, ENODEV and root lookup retry (no mounted volume)')
+    verify(events, probe)
+    if probe == LOOKUP:
+        print('PASS  md0 mounted, /sbin/launchd read succeeded, ENOEXEC (8), expected PID 1 panic')
+    elif probe == EMPTY:
+        print('PASS  md0 mounted, /sbin/launchd returned ENOENT, expected PID 1 panic')
+    else:
+        print('PASS  md0 read, ENODEV and root lookup retry (no mounted volume)')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('usb', type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--apfs', dest='probe', action='store_const', const=EMPTY,
+                       help='expect an empty APFS mount and missing launchd')
+    modes.add_argument('--file-probe', dest='probe', action='store_const', const=LOOKUP,
+                       help='expect an APFS text marker read and ENOEXEC')
     parser.add_argument('--kit', type=Path, default=UP/'kits/XnuPrelink')
     opts = parser.parse_args()
     select_kit(opts.kit)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)
-        run(path, prepare(opts.usb, path))
+        run(path, *prepare(opts.usb, path, opts.probe), probe=opts.probe)

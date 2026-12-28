@@ -1,0 +1,12 @@
+Q8B v0.9.0-beta.1 · APFS 内存盘实验
+
+仅用于已通过空白 md0 测试的 Dragon Q8B。空 APFS 卷没有 macOS 用户空间。
+保留旧 EFI 备份，将本包 EFI 整体复制到专用 FAT32 测试盘，勿混用其他包。
+保持原来的 1080p 连接。确认菜单显示 v0.9.0-beta.1 和 APFS md0。
+按 2，等待一秒后按 Enter。绿色首行仍是 Q8B v0.8，本包沿用该内核。
+
+先看 BSD root: md0，再看 vfs_mountroot mounted; authentication pending。
+后者表示挂载成功，不能证明系统卷认证或用户空间已启动。
+空卷没有 /sbin/launchd，预期随后出现 Process 1 exec 失败的红色 PANIC。
+如果出现 errno=19 或其他错误，也请拍清全部文字。建议全程录像。
+记录最后一屏后断电，拔掉测试盘恢复原启动方式。无需刷固件。
