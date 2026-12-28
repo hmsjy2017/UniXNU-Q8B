@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from ci_usb import ROOT, require, sha
 from prelink import CACHE_SHA, PROFILE
 from restore_probe import STATIC_SHA
+from report import decode, root_policy
 
 BUILD = '26C5035r'
 LOCAL = ROOT/'out/ipsw'/BUILD
@@ -141,10 +142,18 @@ def audit(candidate, fetch_from=None):
     # Compare at the decompressed collection level, never the IM4P vs Mach-O.
     payloads = ROOT/'out/v09/beta5/usb/EFI/UniXNU/Payloads'
     require(sha(payloads/'kernel.macho.trustcache') == STATIC_SHA, 'wrong beta.5 trust cache')
-    adt = sha(payloads/'kernel.macho.adt')
+    archived = (payloads/'kernel.macho.adt').read_bytes()
+    adt = hashlib.sha256(archived).hexdigest()
     require(adt == '2fc5bd986ddecb8147caae2c4331a0e10542b8eaa36afc578b9c21cd9101fe04',
             'wrong Q8B beta.5 ADT')
-    return dict(build=BUILD, identity='k114cap / macOS Customer', tickets=report,
+    flag = int.from_bytes(decode(archived)['chosen']['asmb']['lp-sip1'], 'little')
+    proxy = decode(archived)['chosen']['nvram-proxy-data']
+    pinned(proxy, '3c6e675b2f28d917c292a325131c6c868d6ddb82ed8a74fd90c607cdb7fb3525', 'empty CHRP bank')
+    strict = root_policy(archived, archived=True)
+    return dict(build=BUILD, archived_lp_sip1=flag,
+                strict_lp_sip1=int.from_bytes(decode(strict)['chosen']['asmb']['lp-sip1'], 'little'),
+                strict_adt_before_relocation_sha256=hashlib.sha256(strict).hexdigest(),
+                empty_nvram_proxy_bytes=len(proxy), identity='k114cap / macOS Customer', tickets=report,
                 reference_collection_sha256=CACHE_SHA, candidate_sha256=actual,
                 beta5_adt_sha256=adt, original_collection_match=False, image4_policy_evaluated=False,
                 boot_authenticated=False, handoff_written=False)

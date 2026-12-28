@@ -74,7 +74,7 @@ def analyze(text):
             facts['image4_gate_wait'] = True
         if line == 'Image4 ignition=readiness_poll sleeps=3':
             facts['image4_readiness_poll'] = True
-        if line.startswith(('Image4 IODTNVRAM=', 'Image4 krn.zine=', 'Image4 chosen=')):
+        if line.startswith(('Image4 IODTNVRAM=', 'Image4 krn.zine=', 'Image4 chosen=', 'Image4 csr_config=')):
             for key, value in re.findall(r'([\w.-]+)=(\w+)', line):
                 facts['image4_'+key] = int(value) if value.isdecimal() else value
         if line == 'Image4 magazine panic=7 before process_signature':

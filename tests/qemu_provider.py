@@ -127,6 +127,9 @@ def observe(cpu, sym, text, positive, magazine, poll):
     if magazine:
         trace_inputs(cpu, sym)
     regs = cpu.resume(sym['_process_signature'], sym['_panic'], sym['complete'], sym['_storageWrite'])
+    csr, = struct.unpack('<I', cpu.memory(sym['_csr_config'], 4))
+    print(f'Image4 csr_config={csr}', flush=True)
+    require(not (csr & (1 << 11)), 'CSR allows unauthenticated root')
     values = state(cpu, sym)
     count = live_family(cpu, sym)
     print(f'Image4 IOAESAccelerator instances={count}', flush=True)

@@ -11,7 +11,8 @@ import tempfile
 import time
 import tomllib
 
-from test_port import decode
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
+from report import decode, root_policy
 from apfs_probe import EMPTY, LOOKUP, MACHO, RESTORE, STATIC, check_image
 from restore_probe import MANIFEST_SHA, STATIC_SHA
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, UP, require
@@ -37,6 +38,7 @@ def align(n):
 
 def handoff(tree, disk_pa, disk_size=MD0_SIZE, cache_size=0):
     """Patch only the in-memory copy. Validate the board addresses before replacing them."""
+    tree = root_policy(tree, archived=True)
     chosen = decode(tree)['chosen']
     slots = {'RAMDisk': bytes(16)}
     if cache_size:

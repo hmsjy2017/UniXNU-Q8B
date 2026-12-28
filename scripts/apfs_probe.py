@@ -11,6 +11,7 @@ import tomllib
 from typing import NamedTuple
 
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, ROOT, require, sha
+from report import root_policy
 from restore_probe import MANIFEST_SHA, STATIC_SHA, check_apfs, static_bundle
 
 APFS_SIZE = 64 << 20
@@ -104,6 +105,8 @@ def stage(source, dest, image, probe=EMPTY, *, static_cache=None):
         target = tmp/'EFI/UniXNU'
         kernel = target/'Payloads/kernel.macho'
         require(sha(kernel) == info['sha256'] and b'Q8B v0.8 ' in kernel.read_bytes(), 'expected v0.8 kernel')
+        tree = target/'Payloads/kernel.macho.adt'
+        tree.write_bytes(root_policy(tree.read_bytes(), archived=True))
         (target/MD0_PATH).unlink()
         shutil.copyfile(image, target/probe.path)
         (target/'unixnu.toml').write_text(menu, newline='\n')
@@ -114,10 +117,10 @@ def stage(source, dest, image, probe=EMPTY, *, static_cache=None):
             info.update(restore_manifest_sha256=MANIFEST_SHA, restore_trust_cache_loaded=False)
             if probe == STATIC:
                 cache.write_bytes(static_bundle(static_cache))
-                tree = target/'Payloads/kernel.macho.adt'
                 tree.write_bytes(add_static_slot(tree.read_bytes()))
-                info.update(adt_sha256=sha(tree), static_trust_cache_sha256=STATIC_SHA)
-        info.update(package_version=probe.version, kernel_version='0.8', ramdisk_bytes=probe.size,
+                info.update(static_trust_cache_sha256=STATIC_SHA)
+        info.update(adt_sha256=sha(tree), lp_sip1=0,
+                    package_version=probe.version, kernel_version='0.8', ramdisk_bytes=probe.size,
                     ramdisk_sha256=sha(target/probe.path), ramdisk_filesystem='apfs',
                     boot_verified=False, root_volume=True, userspace=False)
         (tmp/'build.json').write_text(json.dumps(info, indent=2)+'\n', newline='\n')

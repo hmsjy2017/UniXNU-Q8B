@@ -7,36 +7,7 @@ from fixture import fixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import report
-
-
-def decode(blob):
-    pos = 0
-    def read(fmt):
-        nonlocal pos
-        result = struct.unpack_from(fmt, blob, pos)
-        pos += struct.calcsize(fmt)
-        return result
-
-    def node():
-        props, children = read('<II')
-        values = {}
-        for _ in range(props):
-            key, length = read('<32sI')
-            key = key.rstrip(b'\0').decode()
-            if key in values:
-                raise ValueError('duplicate property')
-            values[key] = read(f'<{length}s{(-length)%4}x')[0]
-        name = values.pop('name').rstrip(b'\0').decode()
-        for _ in range(children):
-            child, sub = node()
-            if child in values:
-                raise ValueError('duplicate node')
-            values[child] = sub
-        return name, values
-    name, tree = node()
-    if name != 'device-tree' or pos != len(blob):
-        raise ValueError('bad ADT')
-    return tree
+from report import decode
 
 
 class Port(unittest.TestCase):
@@ -44,7 +15,21 @@ class Port(unittest.TestCase):
         for smp in (False, True):
             with self.subTest(smp=smp), tempfile.TemporaryDirectory() as out:
                 report.generate(report.parse(fixture()), Path(out), smp, '1', trust=smp)
-                tree = decode((Path(out)/'kernel.macho.adt').read_bytes())
+                blob = (Path(out)/'kernel.macho.adt').read_bytes()
+                tree = decode(blob)
+                self.assertEqual(tree['chosen']['asmb']['lp-sip0'], bytes(8))
+                self.assertEqual(tree['chosen']['asmb']['lp-sip1'], bytes(4))
+                self.assertEqual(report.root_policy(blob, archived=True), blob)
+                field = struct.pack('<32sI', b'lp-sip1', 4)
+                for flag in (1, 2):
+                    other = blob.replace(field+bytes(4), field+struct.pack('<I', flag))
+                    with self.assertRaisesRegex(ValueError, 'lp-sip1'):
+                        report.root_policy(other)
+                    if flag == 1:
+                        self.assertEqual(report.root_policy(other, archived=True), blob)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'lp-sip1'):
+                            report.root_policy(other, archived=True)
                 self.assertIn(b'radxa,dragon-q8b\0', tree['compatible'])
                 self.assertEqual(tree['model'], b'Mac17,11\0')
                 self.assertEqual('TrustCache' in tree['chosen']['memory-map'], smp)

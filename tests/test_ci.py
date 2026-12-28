@@ -16,7 +16,7 @@ import ci_usb
 import apfs_probe
 import qemu_md0
 import restore_probe
-from test_port import decode
+from report import decode
 
 def fixture_kernel():
     base = 0xfffffff007004000
@@ -176,7 +176,10 @@ class CI(unittest.TestCase):
             self.assertEqual(meta['ramdisk_bytes'], len(disk))
             self.assertFalse(meta['root_volume'] or meta['boot_verified'])
             blob = (base/'Payloads/kernel.macho.adt').read_bytes()
+            self.assertEqual(meta['adt_sha256'], hashlib.sha256(blob).hexdigest())
+            self.assertEqual(meta['lp_sip1'], 0)
             board = decode(blob)
+            self.assertEqual(board['chosen']['asmb']['lp-sip1'], bytes(4))
             self.assertEqual(board['chosen']['memory-map'], {'RAMDisk': bytes(16)})
             self.assertEqual(struct.unpack('<3Q', board['arm-io']['ranges'])[1], 0x17000000)
             guest = decode(qemu_md0.handoff(blob, 0x109808000))

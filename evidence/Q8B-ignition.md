@@ -128,3 +128,14 @@ python scripts/dev.py image4 $dir --json
 ```
 
 从空缓存另取八个输入，与现有副本逐字节摘要相符。主机报告 `out/image4.json` 中 ok 表示完成原厂对照，original_collection_match、image4_policy_evaluated、boot_authenticated、handoff_written 均为 false。完整回归 `out/dev/20261228T181211.030603Z/summary.json` 通过 62 项单测，七组 QEMU 与本工作树前轮基线对比均为 unchanged。
+
+### 根卷策略复测
+
+2026-12-29 · 本地六份封存包（v0.8 md0 至 beta.5）的 `/chosen/asmb/lp-sip0` 为 0，`lp-sip1` 为 1。上游 26C5035r 配置说明依赖独立的所有者签名根卷策略，Q8B 当前没有接入该验证链。固定 XNU 的 [csr_bootstrap](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_csr.c#L222-L228) 将后一属性转成 CSR_ALLOW_UNAUTHENTICATED_ROOT。原始 beta.5 ADT 搭配 software-service 在 QEMU 的 Image4 存储初始化点实测 `_csr_config=0x800`。
+
+- Q8B 板级配置改为 `lp-sip1=0`，生成时检查两个属性的类型、长度与零值。用原版 md0 包派生新卷时，在核对源文件校验值后只收紧临时副本，结果记录 ADT 摘要。保留旧档案，不再推荐上板。
+- 直接交接 QEMU 在内存中收紧旧 ADT，未知值拒绝启动。beta.5 归档摘要为 `2fc5bd986ddecb8147caae2c4331a0e10542b8eaa36afc578b9c21cd9101fe04`。收紧后、虚拟地址及设备重定位前为 `a84f2e0951009fda2e4622eaeceed0d9137d2254f774b33351807749d9641f61`。
+- 原始 ADT 的 NVRAM 属性与固定 UniXNU 的 empty_nvram_proxy 输出逐项相符，包含一个 8192 字节的空易失 CHRP 区。该观察只覆盖初始输入。固定 [DarwinBoot gitlink](https://github.com/UniXNU/DarwinBoot/blob/e27fa7b0708023282b7bc9850e2b913efe96b51c/DarwinBootPkg/Driver/DarwinBoot.c) 的 Q8B 窗口补丁通过 apply 检查。未在该加载器发现能为当前集合认证并发布启动清单哈希的交接路径。QEMU 直接交接未执行 UEFI。
+- 四组提供者报告 `out/dev/20261228T182054.413430Z/provider.json` 均观测到 CSR 为 0，与 `20261228T181501.071074Z` 对比仅增加该字段。software-service 仍止于 magazine 7。完整回归 `out/dev/20261228T182121.217361Z/summary.json` 通过 62 项单测，七个 QEMU 终点均 unchanged。未证明系统卷已获认证。
+
+[首次主机 CI](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52355794227) 校验和通过，缺少 dtc 导致七项测试出错。补齐 dtc、固定 ADT 生成器和 QEMU 后，[87e083e 复测](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52356128377) 通过 62 项。主机 CI 不执行 Apple 启动集合。

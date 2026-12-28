@@ -18,6 +18,8 @@ v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器
 
 </details>
 
+**旧包提示**　当前六份历史对照的 ADT 均继承了允许未认证根卷的设置。请保留作离线对照，暂缓上板。新生成的 Q8B ADT 关闭这项例外，QEMU 只收紧内存副本。[CSR 实测与范围](evidence/Q8B-ignition.md#根卷策略复测)
+
 ## 一键开发与回归
 
 内核分支 `port/q8b-kernel` 的代码推送触发 [主机检查](.github/workflows/kernel-check.yml)，验证文件摘要和单测。该任务无需 Apple 文件，不编译 XNU。另用 `python scripts/dev.py image4 out/v09/beta6/52345175600/software-service --json` 做[本地离线票据核对](evidence/Q8B-ignition.md#同版原厂票据)。

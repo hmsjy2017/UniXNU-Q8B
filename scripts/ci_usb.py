@@ -11,7 +11,7 @@ import struct
 import subprocess
 import tempfile
 import tomllib
-from report import ROOT, BOARD, add_gic_phandle
+from report import ROOT, BOARD, add_gic_phandle, root_policy
 
 WORK = ROOT/'out/host/q8b'/BOARD['board']['os_profile']/'q8b_macos'
 CI = ROOT/'ci'
@@ -129,7 +129,7 @@ def prepare(dest, *, md0_probe=False):
                         '--board',ROOT/'board.toml','--unique-chip-id',seed,'--output',tree,
                         *(['--data-ramdisk'] if md0_probe else [])],check=True)
         add_gic_phandle(tree)
-        blob = tree.read_bytes()
+        blob = root_policy(tree.read_bytes())
         status = struct.pack('<32sI', b'kernel-ctrr-to-be-enabled', 4)
         require(blob.count(status) == 1 and status + bytes(4) in blob, 'unexpected Q8B CTRR status')
         ramdisk = struct.pack('<32sI', b'RAMDisk', 16)
@@ -168,7 +168,8 @@ def publish(dest, kernel, info, *, md0_probe=False):
         shutil.copytree(ROOT/'licenses',tmp/'licenses')
         shutil.copyfile(ROOT/'LICENSE',tmp/'LICENSE')
         require(sha(tmp/'EFI/UniXNU/Payloads/kernel.macho') == info['sha256'], 'staged kernel mismatch')
-        info.update(boot_verified=False,root_volume=False,profile=BOARD['board']['os_profile'])
+        info.update(boot_verified=False,root_volume=False,profile=BOARD['board']['os_profile'],
+                    adt_sha256=sha(tmp/'EFI/UniXNU/Payloads/kernel.macho.adt'),lp_sip1=0)
         (tmp/'build.json').write_text(json.dumps(info,indent=2)+'\n')
         files = sorted(p for p in tmp.rglob('*') if p.is_file())
         (tmp/'SHA256SUMS').write_text(''.join(f'{sha(p)}  {p.relative_to(tmp).as_posix()}\n' for p in files))

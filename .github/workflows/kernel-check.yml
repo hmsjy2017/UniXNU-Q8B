@@ -4,6 +4,8 @@ on:
     branches: [port/q8b-kernel]
     paths:
       - '.github/workflows/kernel-check.yml'
+      - 'board.toml'
+      - 'dts/**'
       - 'scripts/**'
       - 'tests/**'
       - 'ci/**'

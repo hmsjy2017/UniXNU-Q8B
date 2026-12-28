@@ -14,6 +14,54 @@ BLOCK = 32 << 20
 WINDOW = BOARD['payload']['adt']['owned_memory_size']
 
 
+def decode(blob):
+    pos = 0
+    def read(fmt):
+        nonlocal pos
+        result = struct.unpack_from(fmt, blob, pos)
+        pos += struct.calcsize(fmt)
+        return result
+
+    def node():
+        props, children = read('<II')
+        values = {}
+        for _ in range(props):
+            key, length = read('<32sI')
+            key = key.rstrip(b'\0').decode()
+            if key in values:
+                raise ValueError('duplicate property')
+            values[key] = read(f'<{length}s{(-length)%4}x')[0]
+        name = values.pop('name').rstrip(b'\0').decode()
+        for _ in range(children):
+            child, sub = node()
+            if child in values:
+                raise ValueError('duplicate node')
+            values[child] = sub
+        return name, values
+    name, tree = node()
+    if name != 'device-tree' or pos != len(blob):
+        raise ValueError('bad ADT')
+    return tree
+
+
+def root_policy(blob, *, archived=False):
+    """Only archived probes may be upgraded in memory. Never relax CSR."""
+    policy = decode(blob)['chosen']['asmb']
+    flag = policy['lp-sip1']
+    header = struct.pack('<32sI', b'lp-sip1', 4)
+    if (policy['lp-sip0'] != bytes(8) or len(flag) != 4 or blob.count(header) != 1 or
+            header+flag not in blob):
+        raise ValueError('invalid Q8B root policy')
+    if flag == bytes(4):
+        return blob
+    if not archived or flag != struct.pack('<I', 1):
+        raise ValueError('unexpected Q8B lp-sip1')
+    strict = blob.replace(header+flag, header+bytes(4))
+    if decode(strict)['chosen']['asmb']['lp-sip1'] != bytes(4):
+        raise ValueError('ambiguous Q8B root policy')
+    return strict
+
+
 def add_gic_phandle(tree):
     """Keep the FDT handle and publish its IOKit spelling on Q8B's sole GIC."""
     blob = bytearray(tree.read_bytes())
@@ -154,6 +202,7 @@ def generate(report, out, smp, seed, trust=False, assume_board=False):
                     '--os-profile', profile, '--board', ROOT/'board.toml', '--unique-chip-id', seed,
                     '--output', out/'kernel.macho.adt', *(['--trust-cache'] if trust else [])], check=True)
     add_gic_phandle(out/'kernel.macho.adt')
+    root_policy((out/'kernel.macho.adt').read_bytes())
     print('Offline ADT. Use the patched Q8B DarwinBoot to set the actual DRAM window.')
 
 

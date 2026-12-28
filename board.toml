@@ -38,6 +38,11 @@ owned_memory_size = 1073741824
 # explicit 32-bit status even when the platform does not provide CTRR.
 kernel-ctrr-to-be-enabled = 0
 
+# Q8B does not use the upstream owner-signed root configuration.
+# Do not request CSR_ALLOW_UNAUTHENTICATED_ROOT from csr_bootstrap.
+[adt.chosen.asmb.u32]
+lp-sip1 = 0
+
 [payload.runtime]
 target = "macos27"
 build = "26C5035r"
