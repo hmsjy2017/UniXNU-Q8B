@@ -10,7 +10,7 @@ id = "configuration"
 status = "implemented"
 paths = ["board.toml", "configs/**", "feeds.toml", "soc/sc8280xp/soc.toml", "scripts/checkout.sh", "scripts/check.sh", "patches/xnu/**"]
 components = []
-inputs = ["UniXNU 478f084e0d617b9439318f8d8a69ce8f3141407e"]
+inputs = ["UniXNU 32f40716dffe7b051b6412dc8330e80bb00a63ca"]
 configuration = ["Local SC8280XP feed, arm64e, 16 KiB CPU pages, arch/soc/os/device patch order"]
 procedure = ["scripts/check.sh"]
 findings = ["The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected."]
@@ -36,7 +36,7 @@ evidence = [{kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000
 [[area]]
 id = "cpu"
 status = "implemented"
-paths = ["soc/sc8280xp/dts/**", "dts/**"]
+paths = ["soc/sc8280xp/dts/**", "dts/**", "patches/armcpu/**", "scripts/q8b_armcpu.py"]
 components = ["ArmDTPlatform", "ArmCpu"]
 inputs = ["Linux SC8280XP DTSI, MP services when available."]
 configuration = ["GICD 0x17a00000, GICR 0x17a60000 stride 0x20000, virtual INTID 27, PSCI SMC."]
@@ -155,7 +155,7 @@ configuration = ["CONFIG_XNU_SHENG_PMGR=n"]
 procedure = ["Observe firmware defaults and sensor access."]
 findings = ["No SM8550 power sequence is run."]
 completion = ["Validate safe limits and reset."]
-limits = ["No sleep or DVFS driver."]
+limits = ["Single-core Q8B leaves platform sleep and PSCI idle unregistered. No DVFS driver."]
 next_action = ["Measure baseline temperatures."]
 evidence = []
 

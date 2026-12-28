@@ -15,7 +15,7 @@ checkout() {
     exit 1
   fi
 }
-checkout UniXNU/UniXNU 478f084e0d617b9439318f8d8a69ce8f3141407e UniXNU
+checkout UniXNU/UniXNU 32f40716dffe7b051b6412dc8330e80bb00a63ca UniXNU
 checkout microsoft/mu_basecore 6500085b307d2ff2b3631d58a53a48e6719a3a32 mu_basecore
 git -C UniXNU submodule update --init --depth 1 drivers/DarwinBoot drivers/ArmDTPlatform drivers/ArmCpu kits/XnuPrelink
 git -C mu_basecore submodule update --init --depth 1 MdePkg/Library/BaseFdtLib/libfdt \

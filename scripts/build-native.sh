@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export UNIXNU="${UNIXNU:-$PWD/../UniXNU}"
-if [[ "$(git -C "$UNIXNU" rev-parse HEAD)" != 478f084e0d617b9439318f8d8a69ce8f3141407e ]]; then
+if [[ "$(git -C "$UNIXNU" rev-parse HEAD)" != 32f40716dffe7b051b6412dc8330e80bb00a63ca ]]; then
     echo 'Use the pinned UniXNU checkout from scripts/checkout.sh.' >&2
     exit 1
 fi
@@ -16,7 +16,8 @@ fi
 for tool in clang git make cmake ninja unifdef; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
-args=(-D "$PWD" --out "$PWD/out/host" --os macos-27)
+armcpu=$(python3 scripts/q8b_armcpu.py)
+args=(-D "$PWD" --out "$PWD/out/host" --os macos-27 --local-module "$armcpu")
 "$UNIXNU/unixnu" defconfig "${args[@]}" q8b_macos_defconfig
 "$UNIXNU/unixnu" build kernel --skip-prelink "${args[@]}"
 kernel="$PWD/out/host/q8b/macos-27.3-26C5035r/q8b_macos/kernel/kernel.macho"

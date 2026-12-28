@@ -34,20 +34,20 @@ jobs:
       PYTHONUNBUFFERED: '1'
     steps:
       - name: Check out Q8B project
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7
         with:
           path: device
           persist-credentials: false
       - name: Fetch pinned UniXNU and components
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@v7
         with:
           repository: UniXNU/UniXNU
-          ref: 478f084e0d617b9439318f8d8a69ce8f3141407e
+          ref: 32f40716dffe7b051b6412dc8330e80bb00a63ca
           path: UniXNU
           persist-credentials: false
           submodules: recursive
       - name: Select Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Select Xcode and host tools
@@ -70,7 +70,7 @@ jobs:
           python3 scripts/ci_usb.py 2>&1 | tee out/ci/package.log
       - name: Save Q8B USB directory
         if: success() && inputs.mode == 'kernel'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@v7
         with:
           name: Q8B-v0.4-USB
           path: device/out/native-usb/
@@ -83,7 +83,7 @@ jobs:
         run: python3 ci/logs.py
       - name: Save logs even after a failed build
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@v7
         with:
           name: Q8B-logs
           path: device/out/filtered-logs/

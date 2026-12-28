@@ -1,6 +1,6 @@
 # 瑞莎 Dragon Q8B · UniXNU v0.4
 
-**[Windows 与 GitHub Actions 操作说明](QUICKSTART.txt)** · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
+**[U 盘操作说明](ci/USB.txt)** · [实机中断结果](evidence/Q8B-v03.md) · [构建工作流](.github/workflows/q8b.yml)
 
 目标为 SC8280XP 上的 macOS 27.3（26C5035r）。v0.1 到 v0.3 在 Q8B 上已依次完成固件探测、EL1 交接和启动核定时器中断测试。**尚未在 Q8B 上启动 XNU 或 macOS。** v0.4 的目标是生成一个可测试 XNU 冷启动入口的 U 盘目录。没有根卷、可安装系统或桌面。
 
@@ -15,12 +15,18 @@
 
 常规失败也会尝试收集日志。先看首个失败步骤与 native.log 或 check.log，再看对应的详细编译日志。上游为生成编译记录会先执行一次引导编译，该阶段单独出现的链接错误可能被上游接受。以最终失败步骤为准。
 
+### 首次链接失败的修复
+
+第 1 次 Actions 构建最终链接缺少 11 个符号。Q8B 单核版使用独立 ArmCpu 副本，不注册平台休眠或 PSCI 深度空闲钩子，保留 GIC 和定时器初始化。附加 XNU 补丁去掉可选退出跟踪，未选择 GPU 或根卷组件时继续使用标准 MAC 和文件认证检查。未给链接器加忽略未定义符号的选项。
+
+v0.3 已验证的是固件帧缓冲。内核原生显示、GPU 加速、系统休眠和唤醒仍需要对应驱动。这些驱动接入时应重新检查板级补丁与编译开关。通用 GitHub Actions 跟随 v7，UniXNU 使用经过补丁检查的固定提交。更新后需在 Actions 中从 main 新建运行，旧运行的 Re-run jobs 会复用旧代码。
+
 ### 测试包内容和边界
 
 - 使用 v0.3 在实机验证过的三个 EFI 文件，保存于 ci/loader，校验值见同目录 SHA256SUMS。重建步骤见下文。v0.4 菜单只在手动确认第 2 项后交接给内核。
 - 设备树基于本机公开化的单核参数 evidence/q8b-cpu0.dtsi，每次构建生成临时平台标识。离线候选区为从 4 GiB 开始的 12 GiB 连续区。DarwinBoot 启动时重新申请 1 GiB，并将实际地址和大小写入设备树。不要把这个实验标识用于正式系统。
 - 源码构建使用 macOS 27.3 兼容配置、arm64e、16 KiB 页和 --skip-prelink。board.toml 选择上游构建完成完整性处理的 .unstripped 文件。打包检查 kernel.json 和对应的 .crypto-hmac.json 与产物是否一致。检查通过也不代表系统能启动。
-- 本地已用 actionlint 和 8 个单元测试检查工程，180 个补丁已应用到临时源码树。tests/boot_v04_menu.py 在 QEMU 使用 v0.3 接收程序代替 XNU，验证新版菜单、确认、参数、设备树和交接。此项仅用于开发环境，需要先生成 out/v03。完整 Xcode 编译、启动标记和内核运行仍待验证。
+- 本地已用 actionlint 和 8 个单元测试检查工程，181 个 XNU 补丁已应用到临时源码树。tests/boot_v04_menu.py 在 QEMU 使用 v0.3 接收程序代替 XNU，验证新版菜单、确认、参数、设备树和交接。此项仅用于开发环境，需要先生成 out/v03。完整 Xcode 编译、启动标记和内核运行仍待验证。
 - 生成的 USB 包只用于该 Q8B 的启动实验。停止后请断电退出，详细步骤见 [ci/USB.txt](ci/USB.txt)。本工程不含原始报告、照片、Apple 系统二进制或可刷写固件。
 
 ## v0.3 单核定时器中断
@@ -114,7 +120,7 @@ git -C out/xnu-src checkout --detach FETCH_HEAD
 python3 scripts/check-xnu.py out/xnu-src
 ```
 
-已在临时副本中逐个应用 180 个补丁并单独汇编 Q8B 冷启动标记，结果见 [检查记录](evidence/xnu-v03.txt)。上游 macOS 配置通过补丁将 Darwin 26 接口移至 XNU 12377。SoC 补丁为上游进度补丁提供所需的条件块，板级补丁随后移除整个块，脚本核对 bsd_init.c 中没有残留的 sheng_pmgr_run 调用。
+已在临时副本中逐个应用 181 个 XNU 补丁并单独汇编 Q8B 冷启动标记，结果见 [检查记录](evidence/xnu-v04-link.txt)。上游 macOS 配置通过补丁将 Darwin 26 接口移至 XNU 12377。SoC 补丁为上游进度补丁提供所需的条件块，板级补丁随后移除整个块，脚本核对 bsd_init.c 中没有残留的 sheng_pmgr_run 调用。
 
 原生内核开发用以下命令。需要具备完整 Xcode、iPhoneOS SDK、CMake、Ninja、unifdef 的 macOS 主机，或已部署上游 UniXNU Linux 交叉工具链的开发机。会联网获取依赖。当前环境未安装所需工具链，仅完成构建前检查，未编译链接完整内核。此处选择源代码提供的启动组件与 --skip-prelink，未加入原系统内核扩展。
 
@@ -136,7 +142,7 @@ python3 scripts/stage.py /path/to/Q8B000.TXT /path/to/kernel.macho
 
 - [瑞莎 Q8B 规格](https://docs.radxa.com/dragon/q8b) 和 [UEFI 入口](https://docs.radxa.com/dragon/q8b/other-system/debian)
 - [Q8B 板型兼容字符串](https://lore-kernel.gnuweeb.org/linux-pci/20261009-q8b-dts-v2-4-eda11e5dea8b%40radxa.com/) 和 [SC8280XP DTSI](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/arm64/boot/dts/qcom/sc8280xp.dtsi)
-- [UniXNU](https://github.com/UniXNU/UniXNU/tree/478f084e0d617b9439318f8d8a69ce8f3141407e) 与 [macOS profile](https://unixnu.com/porting/macos)、[arm64e 要求](https://unixnu.com/porting/arm64e)
+- [UniXNU](https://github.com/UniXNU/UniXNU/tree/32f40716dffe7b051b6412dc8330e80bb00a63ca) 与 [macOS profile](https://unixnu.com/porting/macos)、[arm64e 要求](https://unixnu.com/porting/arm64e)
 - [DarwinBoot](https://github.com/UniXNU/DarwinBoot/tree/e27fa7b0708023282b7bc9850e2b913efe96b51c) 和 [Mu Basecore](https://github.com/microsoft/mu_basecore/tree/6500085b307d2ff2b3631d58a53a48e6719a3a32)
 
 原始代码与第三方组件的许可见 LICENSE 和 licenses 目录。

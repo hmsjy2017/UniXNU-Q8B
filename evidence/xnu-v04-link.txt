@@ -1,0 +1,9 @@
+Q8B native-only link regression, GitHub Actions run 52236861367
+UniXNU 32f40716dffe7b051b6412dc8330e80bb00a63ca
+ArmCpu 3c8744fc103254033712706f8c45d31d4e386a72
+Linux checks only. No Xcode relink or kernel boot result yet.
+== kernel preflight: 4 selected components - archive inputs present
+16K True bootstrap source
+PASS  Q8B native-only guards and ArmCpu override (11 optional symbols)
+PASS  isolated cold-entry marker assembly, no SHENG PMGR call
+PASS  181 patches applied to XNU ac9718fb1af618d5ce8678d0dc6e8a58f252216f

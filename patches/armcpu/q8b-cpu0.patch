@@ -1,0 +1,94 @@
+diff --git a/ArmCpu.cpp b/ArmCpu.cpp
+--- a/ArmCpu.cpp
++++ b/ArmCpu.cpp
+@@ -68,15 +68,6 @@
+ volatile int32_t armcpu_sleep_last_cpu_off_rc = 0;
+ volatile uint32_t armcpu_sleep_deep[ARMCPU_SLEEP_DEEP_SLOTS];
+ }
+-// The board XNU patch's hook in ml_arm_sleep (osfmk/arm64/cpu.c): called on each core on its way to sleep, the boot core last.
+-extern "C" void (*arm64_platform_sleep_hook) (boolean_t boot_cpu) __attribute__((weak_import));
+-extern "C" boolean_t (*arm64_platform_idle_enter_hook) (cpu_id_t cpu_id, boolean_t no_local_timer,
+-                                                        boolean_t (*migrate_local_timers) (void)) __attribute__((weak_import));
+-extern "C" void (*arm64_platform_idle_resume_hook) (cpu_id_t cpu_id) __attribute__((weak_import));
+-extern "C" volatile uint32_t native_legacy_panel_off __attribute__((weak_import));
+-extern "C" volatile uint32_t native_external_display_active __attribute__((weak_import));
+-extern "C" volatile uint32_t sheng_system_sleeping __attribute__((weak_import));
+-extern "C" bool sheng_sched_has_active_gpu_render (void) __attribute__((weak_import));
+ extern "C" void ml_arm_sleep (void) __attribute__ ((noreturn));
+ extern "C" boolean_t ml_is_quiescing (void);
+ // osfmk/arm/model_dep.c: nonzero while a debugger rendezvous (DebuggerXCallEnter, every stackshot and panic) is open; set before
+@@ -151,7 +142,7 @@
+ static struct armcpu_psci_core *gPsciCore = nullptr;
+ static const uint32_t kVirtualTimerPpi = 27;
+ static bool psciConduit (bool *hvc);
+-static void armcpuPlatformSleep (boolean_t bootCpu);
++static void armcpuPlatformSleep (boolean_t bootCpu) __attribute__((unused));
+ 
+ class ArmCpu : public IOCPU {
+   OSDeclareDefaultStructors (ArmCpu)
+@@ -722,45 +713,8 @@
+     __asm__ volatile ("mrs %0, mpidr_el1" : "=r" (bootMpidr));
+     armcpu_boot_mpidr = static_cast<uint32_t> (bootMpidr);
+     if ((!skipGic && !prepareGic ()) || !IOCPU::start (provider)) { return false; }
+-    // Platform sleep: the hook goes in only with the switch on and a PSCI conduit to turn cores off; otherwise ml_arm_sleep keeps its
+-    // own path and the system keeps its sleep-disabled default.
+-    unsigned sleep = 0;
+-    PE_parse_boot_argn ("platform-sleep", &sleep, sizeof (sleep));
+-    unsigned wakeAfter = 0;
+-    PE_parse_boot_argn ("platform-sleep-wake-after", &wakeAfter, sizeof (wakeAfter));
+-    gSleepWakeAfterS = wakeAfter;
+-    if (sleep == 1 && &arm64_platform_sleep_hook && !skipGic && psciConduit (&gSleepHvc)) {
+-      gSleepEnabled = true;
+-      arm64_platform_sleep_hook = &armcpuPlatformSleep;
+-      unsigned sleepPsci = 0;
+-      PE_parse_boot_argn ("platform-sleep-psci", &sleepPsci, sizeof (sleepPsci));
+-      if (sleepPsci != 0) {
+-        gSleepDeep = static_cast<struct ArmcpuSleepDeepContext *> (IOMallocZero (sizeof (struct ArmcpuSleepDeepContext)));
+-        if (gSleepDeep != nullptr) {
+-          gSleepResetEntry = static_cast<uint64_t> (ml_static_vtop (reinterpret_cast<vm_offset_t> (LowResetVectorBase)));
+-          gSleepPsciState = sleepPsci;
+-          armcpu_sleep_deep[ArmcpuDeepState] = sleepPsci;
+-        }
+-      }
+-    }
+-    unsigned psciIdle = 0;
+-    PE_parse_boot_argn ("armcpu-psci-idle", &psciIdle, sizeof (psciIdle));
+-    if (psciIdle > ARMCPU_PSCI_MODE_MAX) { psciIdle = ARMCPU_PSCI_MODE_MAX; }
+-    if (psciIdle != 0 && &arm64_platform_idle_enter_hook && &arm64_platform_idle_resume_hook &&
+-        !skipGic && psciConduit (&gPsciIdleHvc)) {
+-      const uint64_t resetEntry = static_cast<uint64_t> (ml_static_vtop (reinterpret_cast<vm_offset_t> (LowResetVectorBase)));
+-      const size_t psciBytes = sizeof (struct armcpu_psci_core) * ARMCPU_SMP_SLOTS;
+-      struct armcpu_psci_core *slots = resetEntry != 0 ? static_cast<struct armcpu_psci_core *> (IOMallocData (psciBytes)) : nullptr;
+-      if (slots != nullptr) {
+-        bzero (slots, psciBytes);
+-        gPsciCore = slots;
+-        gPsciResetEntry = resetEntry;
+-        __atomic_store_n (&gPsciIdleMode, psciIdle, __ATOMIC_RELEASE);
+-        gPsciIdleInstalled = true;
+-        arm64_platform_idle_enter_hook = &ArmCpu::psciIdleEnter;
+-        arm64_platform_idle_resume_hook = &ArmCpu::psciIdleResume;
+-      }
+-    }
++    // Single-core Q8B has no platform sleep or PSCI idle hook providers.
++    // Keep the default idle path and leave the GIC and timer setup unchanged.
+   }
+   cpuName = OSSymbol::withCStringNoCopy ("ARM architectural boot CPU");
+   if (cpuName == nullptr) { return false; }
+@@ -1189,13 +1143,10 @@
+   armcpu_psci_core &pc = gPsciCore[id];
+   const uint32_t mode = __atomic_load_n (&gPsciIdleMode, __ATOMIC_ACQUIRE);
+   const bool ready = __atomic_load_n (&gPsciIdleReady, __ATOMIC_ACQUIRE) != 0;
+-  const bool sleeping = (&sheng_system_sleeping != nullptr && __atomic_load_n (&sheng_system_sleeping, __ATOMIC_ACQUIRE) != 0) ||
+-                        ml_is_quiescing ();
+-  const bool extDisplayOn = (&native_external_display_active != nullptr &&
+-                             __atomic_load_n (&native_external_display_active, __ATOMIC_ACQUIRE) != 0);
+-  const bool panelOff = (&native_legacy_panel_off != nullptr &&
+-                         __atomic_load_n (&native_legacy_panel_off, __ATOMIC_ACQUIRE) != 0) && !extDisplayOn;
+-  const bool activeGpu = (&sheng_sched_has_active_gpu_render != nullptr && sheng_sched_has_active_gpu_render ());
++  const bool sleeping = ml_is_quiescing ();
++  // The Q8B board has no panel or GPU power-state provider. Never infer idle.
++  const bool panelOff = false;
++  const bool activeGpu = true;
+   const uint32_t parkedMask = __atomic_load_n (&gPsciParkedMask, __ATOMIC_ACQUIRE);
+   const bool debugSync = debuggerRendezvous ();
+ 
