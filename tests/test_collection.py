@@ -46,6 +46,43 @@ def fixture(fileset=True):
 
 
 class Collection(unittest.TestCase):
+    def test_native_digest_padding(self):
+        def section(owner, name, off, start, size, prot):
+            return (struct.pack('<II16s4Q4I', 0x19, 152, owner, kc.BASE+off, 0x8000,
+                                off, 0x8000, prot, prot, 1, 0) +
+                    struct.pack('<16s16sQQI', name, owner, kc.BASE+start, size, start) + bytes(28))
+
+        raw = bytearray(fixture(False))
+        text = section(b'__TEXT', b'__const', 0, 0x1000, 0x6000, 5)
+        link = section(b'__LINKINFO', b'__symbolsets', 0x8000, 0x8000, 31, 1)
+        tail = raw[104:104+288+32]
+        head = header(2, [text, link, tail[:288], tail[288:304], tail[304:]])
+        raw[:len(head)] = head
+        result = kc.reserve_native_digest(bytes(raw))
+        self.assertEqual(len(result), len(raw))
+        self.assertEqual(result[len(head)+80:], raw[len(head)+80:])
+        self.assertEqual(result[32:184], text)
+        self.assertEqual(result[184+72:336], link[72:])
+        self.assertEqual(result[416:len(head)+80], tail)
+        self.assertEqual(struct.unpack_from('<16s16sQQII', result, 336),
+                         (b'__fips_hmacs'.ljust(16,b'\0'), b'__LINKINFO'.ljust(16,b'\0'),
+                          kc.BASE+0x8020, 32, 0x8020, 5))
+        with self.assertRaises(ValueError):
+            kc.reserve_native_digest(result)
+        for pos, value in [(len(head), 1), (0x8020, 1), (184+60, 3), (184+72+40, 0x8000),
+                           (32+72+32, kc.BASE+len(head)), (184+72, b'__fips_hmacs'.ljust(16,b'\0'))]:
+            bad = bytearray(raw)
+            if isinstance(value, bytes):
+                bad[pos:pos+len(value)] = value
+            else:
+                struct.pack_into('<Q' if value > 0xffffffff else '<I', bad, pos, value)
+            with self.subTest(offset=pos), self.assertRaises(ValueError):
+                kc.reserve_native_digest(bad)
+        signed = header(2, [text, link, tail[:288], tail[288:304], tail[304:], struct.pack('<4I', 0x1d, 16, 0, 0)])
+        raw[:len(signed)] = signed
+        with self.assertRaisesRegex(ValueError, 'signed'):
+            kc.reserve_native_digest(raw)
+
     def test_loader(self):
         image = fixture()
         self.assertEqual(kc.check_collection(image, {kc.AMFI})['entry'], hex(kc.BASE+0x4800))

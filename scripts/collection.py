@@ -1,5 +1,6 @@
 """Validate the two MH_FILESET build stages against Q8B's DarwinBoot loader."""
 import hashlib
+import hmac
 import struct
 from ci_usb import require
 
@@ -68,6 +69,71 @@ def check_input(data):
     _, _, _, blobs, _ = header(data, 0, 2)
     require(SPLIT in blobs and data[blobs[SPLIT][0]] == 0x7f, 'missing split-segment v2 data')
     require(b'_unixnu_kernel_stack_shift\0' in data, 'missing stack alignment symbol')
+
+
+def reserve_native_digest(data):
+    """Append a section descriptor in unused header space of the unsigned CI input.
+
+    Prelinked builds get corecrypto from a kext. XnuPrelink also needs a
+    separate kernel digest slot. Keep all existing section ordinals intact.
+    """
+    check_input(data)
+    end = 32 + struct.unpack_from('<I', data, 20)[0]
+    pos, link, first = 32, None, None
+    while pos < end:
+        cmd, length = struct.unpack_from('<II', data, pos)
+        require(cmd != 0x1d, 'refusing to modify a signed input')
+        if cmd == 0x19:
+            name, va, _, off, used, maximum, prot, count = struct.unpack_from('<16s4Q3I', data, pos+8)
+            require(length == 72 + 80*count and not (link and count), 'unexpected section order')
+            if name.rstrip(b'\0') == b'__LINKINFO':
+                require(link is None and (maximum, prot, count) == (1, 1, 1),
+                        'unexpected read-only link information')
+            for index in range(count):
+                sect, owner, addr, size, fileoff = struct.unpack_from('<16s16sQQI', data, pos+72+80*index)
+                require(owner == name and sect.rstrip(b'\0') != b'__fips_hmacs', 'unexpected native section')
+                if name.rstrip(b'\0') == b'__TEXT':
+                    require(off == 0 and addr == va + fileoff and fileoff+size <= used, 'unexpected text mapping')
+                    first = fileoff if first is None else min(first, fileoff)
+                elif name.rstrip(b'\0') == b'__LINKINFO':
+                    require(sect.rstrip(b'\0') == b'__symbolsets' and addr == va and fileoff == off,
+                            'unexpected symbol sets')
+                    start = (addr + size + 31) & ~31
+                    slot = off + start - va
+                    require(off >= end+80 and slot+32 <= off+used and data[slot:slot+32] == bytes(32),
+                            'no free kernel digest slot')
+                    link = pos, start, slot
+        pos += length
+    require(link and first and end+80 <= first and data[end:end+80] == bytes(80),
+            'missing link information or header padding')
+    link, start, slot = link
+    where = link + 152
+    out = bytearray(data)
+    out[where+80:end+80] = data[where:end]
+    struct.pack_into('<I', out, 20, end-32+80)
+    struct.pack_into('<I', out, link+4, 232)
+    struct.pack_into('<I', out, link+64, 2)
+    struct.pack_into('<16s16sQQ8I', out, where, b'__fips_hmacs', b'__LINKINFO',
+                     start, 32, slot, 5, 0, 0, 0, 0, 0, 0)
+    check_input(out)
+    return bytes(out)
+
+
+def check_digests(data, statistics):
+    """Check both final __text regions against the emitted fields and report."""
+    from kc_image import Image
+    root = Image(data)
+    crypto = 'com.apple.kec.corecrypto'
+    for name, expected in ((KERNEL, statistics['corecrypto_hmac_sha256']),
+                           (crypto, statistics['component_hmacs'][crypto])):
+        sections = Image(data, root.entries[name][1]).sections
+        code = [s for s in sections if s['segment'] == '__TEXT_EXEC' and s['name'] == '__text']
+        fields = [s for s in sections if s['name'] == '__fips_hmacs']
+        require(len(code) == len(fields) == 1 and code[0]['size'] and fields[0]['size'] == 32,
+                f'{name}: invalid integrity layout')
+        digest = hmac.digest(b'\0', root.read(code[0]['va'], code[0]['size']), 'sha256')
+        require(digest.hex() == expected and root.read(fields[0]['va'], 32) == digest,
+                f'{name}: integrity mismatch')
 
 
 def check_collection(data, expected):

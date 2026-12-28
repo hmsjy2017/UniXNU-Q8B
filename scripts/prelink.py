@@ -11,7 +11,8 @@ import tomllib
 import zipfile
 
 from ci_usb import BOARD, ROOT, UP, publish, require, sha
-from collection import AMFI, ROOTS, check_collection, check_input, check_record
+from collection import (AMFI, ROOTS, check_collection, check_digests, check_input,
+                        check_record, reserve_native_digest)
 
 PROFILE = BOARD['board']['os_profile']
 WORK = ROOT/'out/prelink-host/q8b'/PROFILE/'q8b_prelink'
@@ -102,7 +103,7 @@ def assemble(args):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as directory:
         native = Path(directory)/'native.noctf'
-        native.write_bytes(data)
+        native.write_bytes(reserve_native_digest(data))
         candidate = Path(directory)/'kernel.macho'
         cmd = [sys.executable, '-B', args.kit/'emit_prelink.py', '--kernel', native,
                '--prelinked', args.cache, '--slide=0', '--page-size', '16384',
@@ -119,7 +120,9 @@ def assemble(args):
         image = candidate.read_bytes()
         check_record(report, image, sha(native), CACHE_SHA, closure, INIT)
         info = check_collection(image, members)
+        check_digests(image, report['statistics'])
         info.update(mode='prelinked', revision=revision, sha256=report['candidate_sha256'],
+                    source_native_sha256=hashlib.sha256(data).hexdigest(),
                     inputs=report['inputs'], closure=sorted(closure), page_size=16384)
         publish(dest, candidate, info)
 
