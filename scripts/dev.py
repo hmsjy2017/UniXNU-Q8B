@@ -134,22 +134,32 @@ def context():
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
             continue
     system = None
+    service_runs = {}
     for path in sorted(RUNS.glob('*/system.json'), reverse=True):
         try:
             report = json.loads(path.read_text(encoding='utf-8'))
             if not isinstance(report, dict) or report.get('schema_version') != 1:
                 continue
-            system = {k: report[k] for k in ('goal', 'ok', 'report', 'error', 'sample_seconds', 'dyld_el0', 'launchd_main',
+            sample = {k: report[k] for k in ('goal', 'ok', 'report', 'error', 'sample_seconds', 'dyld_el0', 'launchd_main',
                       'service_processes', 'stop', 'image4_gate_entered', 'image4_gate_returned',
-                      'aes_instances', 'provider', 'collection') if k in report}
-            system['head'] = (report.get('git') or {}).get('head')
-            break
-        except (OSError, ValueError):
+                      'aes_instances', 'provider', 'collection', 'service_image_sha256', 'ignition_handler_entered',
+                      'ignition_handler_returned', 'ignition_sleep_ms', 'ignition_result', 'provider_status',
+                      'image4_events') if k in report}
+            sample['head'] = (report.get('git') or {}).get('head')
+            if system is None:
+                system = sample
+            if (sample.get('goal') == 'syslogd' and sample.get('provider') in ('software', 'bad-kat')
+                    and sample.get('service_image_sha256')):
+                service_runs.setdefault(sample['provider'], sample)
+                if len(service_runs) == 2:
+                    break
+        except (OSError, ValueError, AttributeError):
             continue
     return dict(board=board['board'], page_size=board['arch']['page_size'], git=git_state(),
                 goal=goal, documented=latest, todo=todo,
                 areas={area['id']: area['status'] for area in port['area']},
                 references=references.inventory(compact=True), last_system=system, last_provider=provider,
+                last_syslogd=service_runs,
                 last_local_runs=runs, sources=['STATUS.md', 'porting.toml', 'board.toml', 'references.toml', 'out/dev'])
 
 
@@ -322,10 +332,14 @@ def system_result(observation, goal):
         return 'launchd main not observed in the sample'
     if goal == 'services' and not observation['service_processes']:
         return 'no tracked service process observed'
+    if goal == 'syslogd' and not any(p['name'] == 'syslogd' for p in observation['service_processes']):
+        return 'syslogd not observed in the final process list'
     return None
 
 
 def system_run(args, env):
+    if args.goal == 'syslogd' and not args.service_image:
+        raise ValueError('syslogd requires --service-image')
     if not 1 <= args.seconds <= 300:
         raise ValueError('sample duration must be 1..300 seconds')
     kit = find_kit(env, args.kit)
@@ -338,15 +352,26 @@ def system_run(args, env):
            '--tree', str(args.tree.resolve()), '--seconds', str(args.seconds)]
     if args.candidate:
         cmd.extend(['--candidate', str(args.candidate.resolve())])
+    if args.service_image:
+        cmd.extend(['--service-image', str(args.service_image.resolve())])
     report = dict(schema_version=1, goal=args.goal, git=git_state(), usb=display(args.usb.resolve()),
                   log=display(log), report=display(folder/'system.json'))
+    if args.service_image:
+        report['service_image'] = display(args.service_image.resolve())
+    if args.candidate:
+        report['candidate'] = display(args.candidate.resolve())
     code = execute(cmd, log, env, timeout=args.seconds+150)
     output = log.read_text(encoding='utf-8', errors='replace').strip()
     if code:
         report['error'] = output[-500:] or f'system runner exit {code}'
     else:
-        report.update(json.loads(output))
-        report['error'] = system_result(report, args.goal)
+        # QEMU can issue a warning on stderr before the runner's final JSON line.
+        try:
+            observation = json.loads(output.splitlines()[-1])
+            report['error'] = system_result(observation, args.goal)
+            report.update(observation)
+        except (IndexError, KeyError, TypeError, ValueError):
+            report['error'] = 'invalid system runner output: ' + output[-500:]
     report['ok'] = report['error'] is None
     temp = folder/'system.tmp'
     temp.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
@@ -371,7 +396,8 @@ def cli():
     provider.add_argument('--kit', type=Path)
     provider.add_argument('--usb', type=Path, default=ROOT/CASES['static'][0])
     system = commands.add_parser('system', help='observe dyld, launchd LC_MAIN and service processes in QEMU')
-    system.add_argument('--goal', choices=('observe', 'main', 'services'), default='main')
+    system.add_argument('--goal', choices=('observe', 'main', 'services', 'syslogd'), default='main')
+    system.add_argument('--service-image', type=Path, help='verify and use the isolated 62-file syslogd volume')
     system.add_argument('--seconds', type=int, default=30)
     system.add_argument('--kit', type=Path)
     system.add_argument('--candidate', type=Path, help='verified software provider collection directory')

@@ -61,7 +61,7 @@ def handoff(tree, disk_pa, disk_size=MD0_SIZE, cache_size=0):
     return tree
 
 
-def prepare(usb, work, probe=None, *, candidate=None):
+def prepare(usb, work, probe=None, *, candidate=None, service_image=None):
     from kc_image import Image
     meta = json.loads((usb/'build.json').read_text())
     base = usb/'EFI/UniXNU'
@@ -90,6 +90,10 @@ def prepare(usb, work, probe=None, *, candidate=None):
                 hashlib.sha256(disk).hexdigest() == meta['ramdisk_sha256'], 'wrong APFS image')
     else:
         require(disk == bytes(MD0_SIZE), 'expected a blank md0')
+    if service_image is not None:
+        from syslogd_volume import BASE, verified_bytes
+        require(probe == STATIC and meta['ramdisk_sha256'] == BASE, 'expected beta.5 service baseline')
+        disk = verified_bytes(service_image)
     if candidate is not None:
         require(probe == STATIC and hashlib.sha256((base/'Payloads/kernel.macho.adt').read_bytes()).hexdigest()
                 == meta['adt_sha256'], 'expected paired beta.5 device tree')

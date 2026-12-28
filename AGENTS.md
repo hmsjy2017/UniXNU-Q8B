@@ -16,4 +16,6 @@
 - 通过 `python scripts/dev.py refs --collection out/v09/beta5/usb --json` 核对同版接口。通过 `python scripts/dev.py refs --restore out/v09/beta4/ipsw/26C5035r --json` 检查 syslogd 的原始任务、程序和直接依赖。离线检查通过后仍需验证运行行为。
 - 先跑 `python scripts/dev.py boot static` 确认 dyld，再用 `python scripts/dev.py system --goal services --seconds 120 --json` 检查主程序和服务进程。该命令独立于快速回归，未达目标时返回非零。进程名、服务进程出现和服务实际可用是三个不同结论。
 
+- 对照 SoftwareAES 和 syslogd 时按 [独立卷复测步骤](evidence/Q8B-syslogd.md) 使用同一 62 文件镜像。保留原 60 文件包。`context` 的 `last_syslogd` 按提供者列出各自最近的观测，比较前检查镜像摘要与采样时长。区分 IOAESAccelerator 服务等待返回、ignition_blob 读取返回和 launchd 主程序入口。
+
 更多用法和各用例的预期终点见 [README](README.md#一键开发与回归) 和 [参考项目验证记录](evidence/Q8B-references.md)。

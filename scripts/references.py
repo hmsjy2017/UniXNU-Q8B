@@ -89,8 +89,8 @@ def static_entries(bundle):
     return {(digest, kind) for digest, kind in struct.iter_unpack('20sB3x', bundle[32:])}
 
 
-def service_check(source):
-    """Audit a real restore job in memory. Never stage or run its executable."""
+def service_payload(source):
+    """Read the pair from verified restore media and check both slices offline."""
     from ci_usb import require
     from restore_probe import DISK, cache_entries, component, dependencies, files, static_bundle
     disk = source.resolve()/'141-22079-021.dmg'
@@ -115,11 +115,17 @@ def service_check(source):
     names, pages = dependencies(image, restore)
     require(dependencies(image, static) == (names, pages), 'inconsistent service audit')
     manifest = files()
-    return dict(label=spec['Label'], mach_service='com.apple.system.logger',
-                sha256={job: hashlib.sha256(config).hexdigest(), program: hashlib.sha256(image).hexdigest()},
-                missing_from_md0=sorted({job, program}-manifest.keys()), direct_dependencies=sorted(names),
-                missing_dependencies=sorted(names-manifest.keys()), code_slots=pages,
-                matched_caches=['RestoreTrustCache', 'StaticTrustCache'], offline_only=True)
+    payload = {job: config, program: image}
+    report = dict(label=spec['Label'], mach_service='com.apple.system.logger',
+                  sha256={name: hashlib.sha256(data).hexdigest() for name, data in payload.items()},
+                  missing_from_md0=sorted(payload.keys()-manifest.keys()), direct_dependencies=sorted(names),
+                  missing_dependencies=sorted(names-manifest.keys()), code_slots=pages,
+                  matched_caches=['RestoreTrustCache', 'StaticTrustCache'], offline_only=True)
+    return report, payload
+
+
+def service_check(source):
+    return service_payload(source)[0]
 
 
 def compare_slots(fixture, fixups):

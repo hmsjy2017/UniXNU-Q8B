@@ -9,8 +9,8 @@
 | 最新实机 · beta.3 | APFS 挂载后出现 `unexpected SIGKILL of init`，退出原因 `9/0x1`。[实机记录](evidence/Q8B-md0.md#beta3-实机验证) |
 | 最新测试包 · beta.5 | 实机可暂缓。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
 | 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
-| 系统观测 | [三次各 120 秒](evidence/Q8B-references.md)均未命中 launchd 主程序入口，结束时仅见 kernel_task 与 launchd。 |
-| 回归 | [一键回归](README.md#一键开发与回归)通过 53 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
+| 系统观测 | [独立 62 文件卷，两组各 120 秒](evidence/Q8B-syslogd.md)。自检失败组停在 gate，正常组进入 Ignition 轮询，结束时均仅见 kernel_task 与 launchd。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 58 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
 | 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
 
 ## 启动进度
@@ -66,6 +66,7 @@
 - [x] 在独立 QEMU 候选接入只接受软件密钥的同版服务，验证自检、注册及 AppleImage4 服务等待返回。
 - [ ] 核实可信启动清单与存储输入。保留 Image4 匹配的对照出现 magazine 初始化错误 7。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
+- [x] 生成并复核含原版 syslogd 和任务配置的独立 APFS 卷，实测两组均未到达 main。
 - [ ] 在独立测试卷验证 launchd 启动 syslogd，确认进程持续存活并能响应日志请求。
 - [x] 通过 `scripts/dev.py` 统一读取结构化上下文、运行 QEMU 矩阵、提取里程碑和比较历史日志。
 - [x] 核对并使用同版官方 v2 StaticTrustCache。v1 RestoreTrustCache 仅作离线核对，未修改或加载。
@@ -95,6 +96,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | 服务卷 | [62 文件 APFS 卷和 SoftwareAES 成功、失败对照](evidence/Q8B-syslogd.md) | ignition_blob 未返回，未观察到 main 或 syslogd |
 | 2026-12-29 | 驱动构建准备 | [固定纯软件密钥驱动输入，添加独立对象检查](evidence/Q8B-ignition.md#独立驱动对象)。50 项单测和七组 QEMU 通过。 | 目标编译、内核链接与运行期自检待验 |
 | 2026-12-29 | 参考库与系统观测 | [三轮长时观测与 syslogd 离线核对](evidence/Q8B-references.md)已完成，未观察到 Image4 等待返回。 | 服务注册、主程序与基础服务待验证 |
 | 2026-12-29 | QEMU 实例检查 | [加速器基类已初始化，采样时实例数为零](evidence/Q8B-ignition.md#加速器实例)。 | 尚未验证服务注册 |

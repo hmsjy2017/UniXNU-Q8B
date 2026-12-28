@@ -34,12 +34,12 @@ reuse = "另设 UEFI→DarwinBoot 测试，核对真实交接、计时器与启�
 requires = "专用 virt ESP、AArch64 固件、与虚拟平台匹配的 ADT。"
 
 [topics.kernel]
-local = ["board.toml", "configs/q8b_macos_defconfig", "scripts/prelink.py"]
-baseline = "16 KiB，v0.8 预链接集合。板级组件未列 SoftwareAES。"
+local = ["board.toml", "configs/q8b_macos_defconfig", "scripts/prelink.py", "ci/Q8BSoftwareAES.cpp", "evidence/Q8B-syslogd.md"]
+baseline = "16 KiB。beta.5 无提供者，QEMU 独立候选通过自检后注册 SoftwareAES。保留 Image4 匹配的额外对照出现 magazine 初始化错误 7。"
 qemu = {paths=["board.toml", "configs/qemu_root_defconfig"], finding="构建 SoftwareAES，启用原生 AES、VirtIO 块和验证根组件。"}
 recovery = {paths=["scripts/build_macos26_xnu.py", "config/sheng_defconfig"], finding="区分实际构建脚本和参考配置，按 25F71 匹配内核及驱动。"}
 sheng = {paths=["board.toml", "configs/sheng_macos_defconfig", "scripts/build-gop-legacy-display-27.py", "scripts/software-aes-26C5035r.json", "package/SoftwareAesProbe.cpp"], finding="macOS 覆盖项由显示构建器嵌入 SoftwareAES。探针加载 IOCryptoAcceleratorFamily 并启动提供者，和仅预链接父类有别。"}
-reuse = "检查 IOAESAccelerator 服务是否注册，按固定上游 ABI 验证独立组件构建和链接，再做 ignition 返回对照。"
+reuse = "用相同服务卷对比 software 和 bad-kat。已验证 IOAESAccelerator 等待返回，继续核对启动清单、存储初始化和 ignition_blob 返回。"
 requires = "新的匹配原生内核输入和预链接验证。禁止空实现或关闭 Image4。"
 
 [topics.adt]
@@ -88,12 +88,12 @@ reuse = "system 使用配对启动文件定位 ASLR 后的入口。进程名或 
 requires = "原始 arm64e 切片、可信摘要、经核验的当前内核进程布局。"
 
 [topics.services]
-local = ["tests/qemu_system.py", "scripts/references.py", "evidence/restore-26C5035r.sha256"]
-baseline = "beta.5 缺少 syslogd 与任务配置。26C5035r 原始 RestoreRamDisk 中有两者，程序的三个直接依赖已列入恢复子集。"
+local = ["tests/qemu_system.py", "tests/syslogd_volume.py", "scripts/references.py", "evidence/restore-26C5035r.sha256", "evidence/Q8B-syslogd.md"]
+baseline = "beta.5 的 60 文件原盘保留。独立 62 文件卷加入同版 syslogd 与任务配置，实测尚未进入 launchd main。"
 qemu = {paths=["scripts/qemu-ps.py"], finding="通过 allproc 记录 PID、状态与名称。脚本固定的页表和字段偏移仅适用于其内核。"}
 recovery = {paths=["docs/status.md", "scripts/observe_macos26_kernel.py"], finding="在 main 之后持续观察 recoveryosd、coreservicesd 和 WindowServer。"}
 sheng = {paths=["package/BootProgressLifecycle.h", "scripts/check-boot-lifecycle.py"], finding="用进程事件、退出与丢失计数诊断服务生命周期。"}
-reuse = "用 refs --restore 核对 syslogd 和 com.apple.syslogd.plist。按 Q8B 内核布局采样进程，后续验证 com.apple.system.logger 的实际响应。"
+reuse = "用 refs --restore 核对原始材料，按 evidence/Q8B-syslogd.md 复测 system --goal syslogd。后续验证 com.apple.system.logger 的实际响应。"
 requires = "main 已执行，配套服务程序、配置、Data 和运行期依赖均可用。"
 
 [topics.services.candidate]
@@ -102,7 +102,7 @@ label = "com.apple.syslogd"
 program = "usr/sbin/syslogd"
 job = "System/Library/LaunchDaemons/com.apple.syslogd.plist"
 endpoint = "com.apple.system.logger"
-state = "offline_verified_only"
+state = "volume_verified_process_not_observed"
 
 [topics.graphics]
 local = ["tests/screen.py", "patches/xnu/q8b-screen.patch"]

@@ -85,6 +85,9 @@ python scripts/dev.py system --goal services --seconds 120 --json
 | `--goal observe` | 进入 dyld EL0，核对本次 PID 1 身份并完成进程采样 |
 | `--goal main`（默认） | 另外要求命中配对的 LC_MAIN、字节匹配并执行首条指令 |
 | `--goal services` | 另外要求结束采样中出现 syslogd、logd、notifyd、configd、coreservicesd、recoveryosd 或 WindowServer 的运行态进程。服务响应还需单独验证 |
+| `--goal syslogd` | 需要 `--service-image` 指定独立 62 文件卷，要求 main 通过且结束时存在运行态 syslogd |
+
+按[服务卷复测步骤](evidence/Q8B-syslogd.md)使用 `tests/syslogd_volume.py` 创建独立测试卷。用同一个卷对照 SoftwareAES 自检成功和失败两组。查看 `provider_status`、`image4_events` 和 `ignition_handler_returned`，分别判断提供者注册、服务等待返回和数据读取返回。
 
 ## 首次构建内核输入
 
