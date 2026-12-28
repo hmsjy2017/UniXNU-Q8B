@@ -13,11 +13,11 @@ components = []
 inputs = ["UniXNU 32f40716dffe7b051b6412dc8330e80bb00a63ca"]
 configuration = ["Local SC8280XP feed, arm64e, 16 KiB CPU pages, arch/soc/os/device patch order"]
 procedure = ["scripts/check.sh"]
-findings = ["Kernel branch host CI checks SHA256SUMS and unit tests separately from native builds. The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected. Actions #8 applied 184 patches to the pinned XNU sources. The extra late hook is guarded by Q8B_SOFTWARE_AES.", "The development CLI located the matching XnuPrelink by digest and validated the staging layout of the six staged packages used by seven controls. The optional aes_object check is off by default and reuses the prelink compile recipe.", "On Windows, PowerShell 7.7.0 (pwsh) successfully parsed the UTF-8 output of dev.py context --json.", "The 62-file syslogd image is isolated from the beta.5 release package and the seven default controls."]
+findings = ["Kernel branch CI checks SHA256SUMS and runs host tests using dtc, the pinned UniXNU ADT generator and ARM64 QEMU. It is separate from native builds. The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected. Actions #8 applied 184 patches to the pinned XNU sources. The extra late hook is guarded by Q8B_SOFTWARE_AES.", "The development CLI located the matching XnuPrelink by digest and validated the staging layout of the six staged packages used by seven controls. The optional aes_object check is off by default and reuses the prelink compile recipe.", "On Windows, PowerShell 7.7.0 (pwsh) successfully parsed the UTF-8 output of dev.py context --json.", "The 62-file syslogd image is isolated from the beta.5 release package and the seven default controls."]
 completion = ["Resolve board and compile selected archives."]
 limits = ["The latest board tests use the v0.8 prelinked md0 collection."]
 next_action = ["Recheck the pinned build inputs when changing the kernel or toolchain."]
-evidence = [{kind = "source", reference = "board.toml", result = "Kernel branch host CI checks SHA256SUMS and unit tests separately from native builds. The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected."}]
+evidence = [{kind = "source", reference = "board.toml", result = "Kernel branch CI checks SHA256SUMS and runs host tests using dtc, the pinned UniXNU ADT generator and ARM64 QEMU. It is separate from native builds. The macos-27 selector resolves to 26C5035r. SM8550 hardware drivers are deselected."}]
 
 [[area]]
 id = "firmware"
