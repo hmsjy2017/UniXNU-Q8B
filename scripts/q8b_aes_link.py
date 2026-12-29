@@ -49,6 +49,9 @@ def build():
     shutil.copyfile(ram/'NativeRamBlock.cpp', work/'NativeRamBlock.cpp')
     run(*compile_command(recipe, tree, work, 'NativeRamBlock'),
         '-I', str(tree/'build/storage-abi/include'), cwd=recipe['directory'])
+    for stem, src in (('Q8BRamBlockBindings', ROOT/'ci/Q8BRamBlockBindings.S'),
+                      ('Q8BRamBlockStubs', ROOT/'ci/Q8BRamBlockStubs.S')):
+        run('xcrun', 'clang', '-target', 'arm64e-apple-ios27.0', '-c', src, '-o', work/(stem+'.o'))
     for name, lines in adapters().items():
         source = work/(name+'.S')
         source.write_text('\n'.join(lines)+'\n')
@@ -58,7 +61,8 @@ def build():
     flags = re.search(r'^EXTRA_CFLAGS=\$\{XNU_EXTRA_CFLAGS:-(.+)\}$', baseline, re.M)
     require(flags and 'XNU_EXTRA_LD_ARCHIVES' in baseline, 'unexpected upstream build flags')
     armcpu = subprocess.check_output(['python3', ROOT/'scripts/q8b_armcpu.py'], text=True).strip()
-    inputs = [work/(name+'.o') for name in ('Q8BSoftwareAES', 'NativeRamBlock', 'methods', 'addresses')]
+    inputs = [work/(name+'.o') for name in ('Q8BSoftwareAES', 'NativeRamBlock', 'Q8BRamBlockBindings',
+                                             'Q8BRamBlockStubs', 'methods', 'addresses')]
     env = dict(os.environ, XNU_EXTRA_CFLAGS=flags[1]+' -DQ8B_SOFTWARE_AES=1 -DQ8B_NATIVE_RAM_BLOCK=1')
     bsd = native.parent/'bsd/DEVELOPMENT/bsd_init.o'
     tables = native.parent/'iokit/DEVELOPMENT/KernelConfigTables.o'
