@@ -37,6 +37,17 @@ def build():
     shutil.copyfile(ROOT/'ci/Q8BSoftwareAES.cpp', work/'Q8BSoftwareAES.cpp')
     run(*compile_command(recipe, tree, work, 'Q8BSoftwareAES'),
         '-I', variants['software'], cwd=recipe['directory'])
+    # QEMU-only IOKit RAM block transport: expose the memory disk through
+    # NativeRamBlock so APFS and the BaseSystem mount phase can see real
+    # IOMedia/AppleAPFSContainer objects instead of the offline md0 shortcut.
+    ram = UP/'drivers/RamBlock'
+    require((ram/'NativeRamBlock.cpp').is_file(), 'pinned UniXNU RamBlock source missing')
+    for name in ('DirectConcurrent.h', 'DirectDisk.h', 'DirectUnmap.h', 'PersistOverlay.h',
+                 'SeedDisk.h', 'SparseDisk.h', 'VolatileDisk.h', 'VolatilePool.h'):
+        if (ram/name).is_file():
+            shutil.copyfile(ram/name, work/name)
+    shutil.copyfile(ram/'NativeRamBlock.cpp', work/'NativeRamBlock.cpp')
+    run(*compile_command(recipe, tree, work, 'NativeRamBlock'), cwd=recipe['directory'])
     for name, lines in adapters().items():
         source = work/(name+'.S')
         source.write_text('\n'.join(lines)+'\n')
@@ -46,13 +57,17 @@ def build():
     flags = re.search(r'^EXTRA_CFLAGS=\$\{XNU_EXTRA_CFLAGS:-(.+)\}$', baseline, re.M)
     require(flags and 'XNU_EXTRA_LD_ARCHIVES' in baseline, 'unexpected upstream build flags')
     armcpu = subprocess.check_output(['python3', ROOT/'scripts/q8b_armcpu.py'], text=True).strip()
-    inputs = [work/(name+'.o') for name in ('Q8BSoftwareAES', 'methods', 'addresses')]
-    env = dict(os.environ, XNU_EXTRA_CFLAGS=flags[1]+' -DQ8B_SOFTWARE_AES=1')
+    inputs = [work/(name+'.o') for name in ('Q8BSoftwareAES', 'NativeRamBlock', 'methods', 'addresses')]
+    env = dict(os.environ, XNU_EXTRA_CFLAGS=flags[1]+' -DQ8B_SOFTWARE_AES=1 -DQ8B_NATIVE_RAM_BLOCK=1')
     bsd = native.parent/'bsd/DEVELOPMENT/bsd_init.o'
+    tables = native.parent/'iokit/DEVELOPMENT/KernelConfigTables.o'
+    tables_cpo = native.parent/'iokit/DEVELOPMENT/KernelConfigTables.cpo'
     require(bsd.is_file() and native.is_file(), 'missing prelink build')
     # The upstream stamp tracks its own archives only. Invalidate the two
     # affected targets on entry and exit, including after a failed experiment.
     bsd.unlink()
+    tables.unlink(missing_ok=True)
+    tables_cpo.unlink(missing_ok=True)
     try:
         for variant, folder in variants.items():
             source, obj, late = folder/'NativeAES.cpp', folder/'NativeAES.o', folder/'late.o'
@@ -77,6 +92,8 @@ def build():
                                                       object_sha256=sha(obj)))
     finally:
         bsd.unlink(missing_ok=True)
+        tables.unlink(missing_ok=True)
+        tables_cpo.unlink(missing_ok=True)
         native.unlink(missing_ok=True)
 
 
