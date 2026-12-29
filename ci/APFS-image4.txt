@@ -1,0 +1,17 @@
+Q8B v0.9.0-beta.6 · Image4 启动诊断
+
+仅供 Dragon Q8B 本机临时测试。包含 Apple 文件，请勿上传或分发。
+本包预计会停机或触发内核 panic，不会进入桌面。无需安装或写入内置存储。
+
+1. 备份专用 FAT32 测试盘的旧 EFI 到电脑。用本包的整个 EFI 目录替换，
+   不合并新旧文件。确认盘根目录下有 EFI/BOOT/BOOTAA64.EFI。
+2. 连接 1080p 显示器和 USB 键盘，从 U 盘启动，从菜单开始录像。
+   核对 Q8B v0.9.0-beta.6 | Image4 probe | 965cdd9。若不符请退出。
+3. 按 2 选 XNU CPU0 - Image4 (panic expected)，等一秒再按 Enter。
+   绿色 Q8B v0.8 是内核标识。即使提示 Power key，也用键盘 Enter 确认。
+4. 记录第一条 panic 和最后一整屏，尤其是 Image4: unable to initialize
+   magazine: 后的数字。若出现 SIGKILL，请拍清 namespace、code、description。
+   若屏幕无变化，约 30 秒后拍下最后一屏。若自动重启，请保留重启前的视频。
+5. 记录后关机并拔掉测试盘。仅需反馈菜单版本和照片或视频，不要发送系统文件。
+
+QEMU 预期在进程签名检查前出现 magazine: 7。是否在实机复现仍待验证。

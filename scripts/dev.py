@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 
@@ -295,6 +296,34 @@ def diff(logs, case):
     return dict(logs=list(map(display, logs)), **compare(*map(read_log, logs)))
 
 
+def board_probe(args, env):
+    from image4_probe import archive
+    kit = find_kit(env, args.kit)
+    if not kit:
+        raise ValueError('no matching XnuPrelink, check --kit')
+    folder = RUNS/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    folder.mkdir(parents=True)
+    log = folder/'software-service.log'
+    report = dict(ok=False, git=git_state(), directory=display(folder), log=display(log))
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        usb = Path(tmp)/'usb'
+        if execute(['scripts/image4_probe.py', str(args.candidate.resolve()), str(usb)],
+                   folder/'stage.log', env):
+            raise ValueError('staging failed, see '+display(folder/'stage.log'))
+        if execute(['tests/qemu_provider.py', '--board', '--usb', str(usb), '--kit', str(kit)], log, env):
+            raise ValueError('unexpected QEMU outcome, see '+display(log))
+        if 'Image4 csr_config=0' not in log.read_text().splitlines():
+            raise ValueError('expected CSR zero')
+        package = Path(tmp)/'Q8B-v0.9.0-beta.6-Image4-965cdd9-USB.zip'
+        digest = archive(usb, package)
+        usb.rename(folder/'usb')
+        package.rename(folder/package.name)
+        report.update(ok=True, archive=display(folder/package.name), sha256=digest,
+                      qemu='Image4 magazine panic 7', hardware_verified=False)
+    (folder/'board.json').write_text(json.dumps(report, indent=2)+'\n', encoding='utf-8')
+    return report
+
+
 def provider_run(args, env):
     """Compare both KAT variants with and without the original Image4 personality."""
     kit = find_kit(env, args.kit)
@@ -394,6 +423,9 @@ def cli():
     tickets = commands.add_parser('image4', help='audit original tickets against a distinct Q8B collection')
     tickets.add_argument('candidate', type=Path)
     tickets.add_argument('--fetch', action='store_true', help='fetch missing tickets and small components from the pinned IPSW')
+    board = commands.add_parser('board-probe', help='stage and QEMU-check a local beta.6 Image4 USB diagnostic')
+    board.add_argument('candidate', type=Path, help='pinned software-service directory')
+    board.add_argument('--kit', type=Path)
     provider = commands.add_parser('provider', help='run the four QEMU-only provider controls')
     provider.add_argument('directory', type=Path)
     provider.add_argument('--kit', type=Path)
@@ -430,6 +462,8 @@ def dispatch(args):
     if args.command == 'image4':
         import image4_inputs
         return image4_inputs.audit(args.candidate, Path(environment()['UNIXNU']) if args.fetch else None)
+    if args.command == 'board-probe':
+        return board_probe(args, environment())
     if args.command == 'provider':
         return provider_run(args, environment())
     if args.command == 'refs':

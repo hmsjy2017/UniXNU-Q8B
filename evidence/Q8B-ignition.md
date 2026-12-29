@@ -154,3 +154,26 @@ python scripts/dev.py regress --usb static=out/strict/usb --usb ignition=out/str
 比较 `out/dev/20261228T182442.464468Z/provider.json` 和 `out/dev/20261228T182456.439706Z/summary.json` 与收紧内存副本的前轮日志。四组提供者和七组启动对照逐组均 unchanged。对照基于第 8 次构建，未发布 beta.6。跨工作树复测时需核对 ADT 的实际策略与部署摘要，不能只用归档版本号判断。未对另一工作树的 62 文件盘做新结论。
 
 下一步需由实际启动链验证本次内核、设备树和根卷，再核实其是否有受支持的 Image4 交接机制。尚无这种验证结果。原厂票据、单个文件摘要和其他设备的启动身份均不能替代这一步。
+
+### beta.6 实机诊断包
+
+2026-12-29 · 本地生成，QEMU 复现，尚无实机结果。只在专用测试盘上按[操作说明](../ci/APFS-image4.txt)测试。不要分发生成的包。
+
+```powershell
+python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --json
+```
+
+复用 Actions #8 正常自检的内核集合及原始 Image4 匹配。包内菜单为 `Q8B v0.9.0-beta.6 | Image4 probe | 965cdd9`。内核中的绿色 v0.8 字样未变。未重编 XNU，未复用旧包的设备树，未更改启动认证、手动确认或默认菜单项。
+
+| 本次产物 | SHA-256 |
+| --- | --- |
+| 本地 ZIP | `cca649be767ec71b3f987881038e1efd5a347e532d215375752f833a0a16307c` |
+| software-service 集合 | `98cfb85f6d65a62c35f3d8caf015f9dad32f6e32fdee25511ddf02c25eba71d7` |
+| Q8B ADT | `762ce5f7b078c1d48a0b96c6a777c992cd42d583f3ad038f6e09371ef7d2dfd9` |
+| 60 文件 APFS | `18c7611b13f77c410dc9ffd42f1ced637fecadacfadd0b870c96d3ce4e886ab1` |
+| 静态信任缓存 | `e2bf2eefdb07257df40fea944201080a69503aa940f67713339555a3b605afe6` |
+
+- **静态检查**　`out/dev/20261229T043446.474125Z/board.json` 记录 ZIP 位置与摘要。核对 EFI、板级地址、根卷策略、载荷和镜像内容，回读 ZIP 逐项匹配 SHA256SUMS。每次重新生成 ADT 都使用新的临时测试标识，复测请以对应包内的摘要为准。
+- **ARM64 QEMU**　直接从新目录读取载荷。不替换内核或 APFS 镜像。仅在模拟器内调整内存、GIC 和载荷地址，不执行 UEFI。CSR 为 0，SoftwareAES 自检成功，注册一个实例，硬件密钥使用次数为 0。IODTNVRAM 存在，krn.zine 和启动清单哈希查询均返回空。进程签名检查前命中 magazine panic 7。dev.py diff 与 `20261228T182442.464468Z/software-service.log` 对照为 unchanged。这是诊断终点，尚未完成 Image4 初始化。
+- **回归**　`out/dev/20261229T043528.446126Z/provider.json` 的四组驱动日志与上一轮同名日志比较均为 unchanged。`out/dev/20261229T043622.498442Z/summary.json` 通过 65 项单测和 7 组 QEMU 对照，七组终点均为 unchanged。原 beta.5 对照仍在 dyld 写出 Ignition 日志后等待。
+- **实机待验**　记录菜单、首条 panic 和最后一屏。相同数字只能支持失败阶段一致，不能单独证明实机 NVRAM 输入、签名检查或系统卷认证结果。未观察到 panic 时记录最后的可见阶段和停留时长。

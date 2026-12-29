@@ -1,14 +1,15 @@
-# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.5
+# 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.6
 
-**[支持状态与 TODO](STATUS.md)** · [启动进度](STATUS.md#启动进度) · [beta.5 测试说明](ci/APFS-static.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
+**[支持状态与 TODO](STATUS.md)** · [启动进度](STATUS.md#启动进度) · [beta.6 实机诊断](ci/APFS-image4.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**ARM64 QEMU 已观察到 PID 1 写出 Ignition 日志，随后进入 Image4 等待。** 实机仍待验证，尚未确认 launchd 主程序或桌面启动。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**beta.6 是 Image4 诊断包，预计会触发内核 panic。** 实机最新记录仍为 beta.3。请拍摄菜单和首条 panic，不预期进入桌面。
 
 | 环境 | 最新进展 |
 | --- | --- |
 | Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
 | ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
+| ARM64 QEMU · beta.6 | [直接复测待上板包的载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)。保留原始 Image4 匹配，CSR 为 0，在进程签名检查前触发 magazine 7。 |
 | 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。实机可按里程碑集中测试。[查看待办](STATUS.md#todo) |
 
 <details>
@@ -19,6 +20,16 @@ v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器
 </details>
 
 **旧包提示**　当前六份历史对照的 ADT 均继承了允许未认证根卷的设置。请保留作离线对照，暂缓上板。新生成的 Q8B ADT 关闭这项例外，QEMU 只收紧内存副本。[CSR 实测与范围](evidence/Q8B-ignition.md#根卷策略复测)
+
+## beta.6 实机诊断
+
+使用已有的 software-service 集合，在本机构造独立测试包。需要现有 beta.5 的 60 文件 APFS 镜像、同版原始静态信任缓存、dtc、7z 和已固定的构建工具。无需重新编译内核。
+
+```powershell
+python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --json
+```
+
+成功后按返回的 `archive` 查找 ZIP，或使用同一目录的 `usb/EFI`。此命令只写本地输出，未写入物理测试盘。按[实机说明](ci/APFS-image4.txt)操作。QEMU 直接启动内核，不覆盖 UEFI 交接。该诊断与 beta.5 的 dyld 对照分开验收。
 
 ## 一键开发与回归
 

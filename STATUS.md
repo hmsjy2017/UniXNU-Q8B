@@ -2,15 +2,16 @@
 
 更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
 
-**QEMU 候选已通过 SoftwareAES 自检，AppleImage4 等待 IOAESAccelerator 的调用返回非空。** 读取 ignition_blob 仍未返回。保留 Image4 匹配时，IODTNVRAM 已找到，读取启动清单哈希失败并触发 panic 7。尚未观察到 launchd main 或 syslogd。
+**beta.6 实机诊断包已在本地生成，待 Q8B 回传。** QEMU 确认 SoftwareAES 自检和注册成功，保留原始 Image4 匹配时读取启动清单哈希失败，触发 magazine panic 7。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
 
 | 最近进展 | 结果 |
 | --- | --- |
 | 最新实机 · beta.3 | APFS 挂载后出现 `unexpected SIGKILL of init`，退出原因 `9/0x1`。[实机记录](evidence/Q8B-md0.md#beta3-实机验证) |
-| 最新测试包 · beta.5 | [旧包含根卷认证例外](evidence/Q8B-ignition.md#根卷策略复测)，暂缓上板。菜单显示 `v0.9.0-beta.5 \| dyld EL0 \| 1d6dea4`，绿色内核版本仍为 v0.8。[读屏说明](ci/APFS-static.txt) |
-| 最新模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
+| 最新测试包 · beta.6 | [Image4 实机诊断](ci/APFS-image4.txt)。菜单 `v0.9.0-beta.6 \| Image4 probe \| 965cdd9`，绿色内核标识仍为 v0.8。禁止混用旧包 EFI。 |
+| 最新模拟 · beta.6 | [直接加载包内四项载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)，CSR 为 0，进程签名检查前出现 magazine 7。尚未验证 UEFI 交接。 |
+| 历史模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [独立 62 文件卷，两组各 120 秒](evidence/Q8B-syslogd.md)。自检失败组停在 gate，正常组进入 Ignition 轮询，结束时均仅见 kernel_task 与 launchd。 |
-| 回归 | [一键回归](README.md#一键开发与回归)通过 62 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 65 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
 | 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
 
 ## 启动进度
@@ -26,7 +27,8 @@
 - [x] **诊断增强**　独立 QEMU 对照成功识别 EL1→EL0；新增逐页签名哈希核验及只读目录审计。此项不表示 beta.4 已进入 EL0。
 - [x] **beta.5 模拟**　同版官方静态信任缓存生效，PID 1 进入 dyld，观察到 shared_region_check_np、getpid、open 和 write 的入口。
 - [x] **beta.5 模拟诊断**　关联签名检查与 PID 1 的系统调用，核对打开路径、写入长度和 Image4 等待。
-- [ ] **实机里程碑**　保留 beta.5 作对照，可跳过 beta.4。新内核或可观察进度变化后集中测试。
+- [x] **beta.6 模拟**　原始 Image4 匹配及软件密钥服务共同启用，诊断包复现清单查询失败。
+- [ ] **实机里程碑**　只测 beta.6，记录菜单和首条 panic，比较实机与 QEMU 的失败阶段。
 - [ ] **launchd 主程序**　验证 dyld 完成加载并交接，确认 launchd 能持续运行并启动基础服务。
 - [ ] **系统卷**　验证真实介质读取、系统卷认证和 Data 卷挂载。
 - [ ] **交互桌面**　验证 WindowServer、登录界面和桌面会话，实测键鼠输入及画面持续刷新。
@@ -35,7 +37,7 @@
 
 | 功能 | 当前状态 | 已确认的范围与限制 |
 | --- | --- | --- |
-| 构建、预链接、打包 | 已验证 | [Actions 内核输入](evidence/Q8B-v08.md)与本地预链接可用。beta.5 复用 v0.8 内核。 |
+| 构建、预链接、打包 | 已验证 | [Actions 内核输入](evidence/Q8B-v08.md)与本地预链接可用。beta.6 复用第 8 次构建的正常软件密钥集合，实机待测。 |
 | 本地开发工具 | 已验证 | [项目上下文、回归、日志诊断和对比](evidence/Q8B-dev.md)。只记录本机运行，不自动认定实机通过。 |
 | 参考库与系统观测 | 已接入 | [三个参考项目、九项实现差异](references.toml)。支持入口验证和进程采样，完整系统环境仍待建立。 |
 | 原厂 UEFI、DarwinBoot | 实机通过 | [板型识别、报告保存、退出固件并交接 EL1](evidence/Q8B-v02.md)。 |
@@ -46,7 +48,7 @@
 | 屏幕诊断 | 实机通过 | 1080p 固件帧缓冲可显示启动阶段和 panic。原生显示驱动待适配。 |
 | md0、APFS | 实机通过挂载测试 | [临时根卷可挂载并读取文件](evidence/Q8B-md0.md)。未确认系统卷认证。 |
 | 实体存储、系统卷、Data | 未验证 | 尚未选定 XNU 存储驱动。固件能读取 U 盘只覆盖交接前阶段。 |
-| Image4、AMFI、代码签名 | 部分支持 | 实机确认接口注册。beta.5 模拟中 launchd 和 dyld 签名检查通过。尚未验证全部运行期依赖。 |
+| Image4、AMFI、代码签名 | 部分支持 | 实机确认接口注册。beta.5 模拟中 launchd 和 dyld 签名检查通过。beta.6 保留原始匹配，在到达上述检查前 panic。 |
 | launchd、dyld | **QEMU 已进入 Ignition** | 实机未确认 EL0，模拟未确认 launchd 主程序开始执行。 |
 | USB、键鼠 | 仅固件阶段 | 菜单可用键盘。XNU 下的 xHCI 和 HID 事件未验证。 |
 | Adreno 690、Metal | 未启用 | 当前配置关闭原生 GPU，尚无 Metal 支持。 |
@@ -67,6 +69,8 @@
 - [x] [区分 IODTNVRAM 查询与启动清单读取](evidence/Q8B-ignition.md#逐次核对输入)。保留匹配的 QEMU 对照在清单查询后返回错误 7。
 - [x] [离线复核原厂票据](evidence/Q8B-ignition.md#同版原厂票据)。两份票据的签名关系和八项摘要匹配，Q8B 重链接集合与原厂集合不同。
 - [x] 关闭 Q8B 继承的根卷认证例外。四组驱动对照实测 CSR 均为 0，尚未验证系统卷认证。
+- [x] 核验 beta.6 的上板载荷，复现软件密钥服务注册、CSR 为 0 和 magazine 7。
+- [ ] 在 Q8B 上记录 beta.6 的首条 panic 或停屏位置，核对是否复现 magazine 7。
 - [ ] 确定能认证 Q8B 实际内核、ADT 和启动卷的受信启动路径，验证交接。缺少该证据时不发布 boot-manifest-hash。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
 - [x] 生成并复核含原版 syslogd 和任务配置的独立 APFS 卷，实测两组均未到达 main。
@@ -99,6 +103,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | beta.6 | [本地诊断包及 QEMU 复测](evidence/Q8B-ignition.md#beta6-实机诊断包)，四组驱动与七组启动对照均无变化。 | 等待实机记录，启动清单认证仍未解决 |
 | 2026-12-29 | 服务卷 | [62 文件 APFS 卷和 SoftwareAES 成功、失败对照](evidence/Q8B-syslogd.md) | ignition_blob 未返回，未观察到 main 或 syslogd |
 | 2026-12-29 | 驱动构建准备 | [固定纯软件密钥驱动输入，添加独立对象检查](evidence/Q8B-ignition.md#独立驱动对象)。50 项单测和七组 QEMU 通过。 | 目标编译、内核链接与运行期自检待验 |
 | 2026-12-29 | 参考库与系统观测 | [三轮长时观测与 syslogd 离线核对](evidence/Q8B-references.md)已完成，未观察到 Image4 等待返回。 | 服务注册、主程序与基础服务待验证 |

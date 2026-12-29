@@ -13,7 +13,7 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 from report import decode, root_policy
-from apfs_probe import EMPTY, LOOKUP, MACHO, RESTORE, STATIC, check_image
+from apfs_probe import EMPTY, LOOKUP, MACHO, RESTORE, STATIC, IMAGE4, check_board_input, check_image
 from restore_probe import MANIFEST_SHA, STATIC_SHA
 from ci_usb import BOARD, MD0_ARGS, MD0_PATH, MD0_SIZE, UP, require
 from collection import AMFI, KERNEL, ROOTS, check_collection
@@ -71,7 +71,12 @@ def prepare(usb, work, probe=None, *, candidate=None, service_image=None):
     disk_path = probe.path if probe else MD0_PATH
     cache = b''
     cache_path = base/'Payloads/kernel.macho.trustcache'
-    if probe == STATIC:
+    if probe == IMAGE4:
+        require(candidate is None and service_image is None, 'board probe cannot substitute payloads')
+        tree = (base/'Payloads/kernel.macho.adt').read_bytes()
+        require(hashlib.sha256(root_policy(tree)).hexdigest() == meta['adt_sha256']
+                and meta['lp_sip1'] == 0, 'board ADT mismatch')
+    if probe in (STATIC, IMAGE4):
         cache = cache_path.read_bytes()
         require(hashlib.sha256(cache).hexdigest() == meta.get('static_trust_cache_sha256') == STATIC_SHA,
                 'wrong 26C5035r static trust cache')
@@ -82,7 +87,7 @@ def prepare(usb, work, probe=None, *, candidate=None, service_image=None):
             entry['path'] == 'Payloads/kernel.macho', 'expected --md0-probe package')
     if probe:
         require(meta['package_version'] == probe.version, 'wrong APFS probe version')
-        if probe in (RESTORE, STATIC):
+        if probe in (RESTORE, STATIC, IMAGE4):
             require(meta.get('restore_manifest_sha256') == MANIFEST_SHA and
                     meta.get('restore_trust_cache_loaded') is False, 'wrong restore control')
         check_image(base/disk_path, probe)
@@ -110,6 +115,8 @@ def prepare(usb, work, probe=None, *, candidate=None, service_image=None):
         data = (base/entry['path']).read_bytes()
     require(hashlib.sha256(data).hexdigest() == meta['sha256'] and
             STORAGE.union(ROOTS) <= set(meta['members']), 'wrong md0 collection')
+    if probe == IMAGE4:
+        check_board_input(meta, meta['sha256'], meta['ramdisk_sha256'])
     info = check_collection(data, meta['members'])
     kc = Image(data)
     kernel = Image(data, kc.entries[KERNEL][1])

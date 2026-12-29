@@ -9,7 +9,7 @@ import tempfile
 import threading
 
 from qemu_ignition import (AES, CRYPTO, FAMILY, WAIT, Monitor, check_layout, live_family, trace)
-from qemu_md0 import KERNEL, STATIC, prepare, require, select_kit, vm_command
+from qemu_md0 import IMAGE4, KERNEL, STATIC, prepare, require, select_kit, vm_command
 
 
 def state(cpu, sym):
@@ -153,9 +153,9 @@ def observe(cpu, sym, text, positive, magazine, poll):
 def run(usb, candidate, work):
     from kc_image import Image
     from fileset_emit import prelink_info
-    meta = json.loads((candidate/'build.json').read_text())
+    meta = json.loads(((candidate or usb)/'build.json').read_text())
     variant = meta['provider']
-    _, kc = prepare(usb, work, STATIC, candidate=candidate)
+    _, kc = prepare(usb, work, STATIC if candidate else IMAGE4, candidate=candidate)
     entries = prelink_info(kc)[1]['_PrelinkInfoDictionary']
     service_metadata = next(e for e in entries if e['CFBundleIdentifier'] == 'com.apple.security.Image4')
     matching = 'Image4' in service_metadata.get('IOKitPersonalities', {})
@@ -207,7 +207,9 @@ def run(usb, candidate, work):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('candidate', type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('candidate', nargs='?', type=Path)
+    mode.add_argument('--board', action='store_true', help='boot the staged beta.6 payloads as supplied')
     parser.add_argument('--usb', type=Path, default=Path('out/v09/beta5/usb'))
     parser.add_argument('--kit', type=Path, required=True)
     args = parser.parse_args()

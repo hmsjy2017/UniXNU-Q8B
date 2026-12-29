@@ -40,6 +40,21 @@ STATIC = Probe('0.9.0-beta.5', RESTORE.path, 'dyld EL0', 'XNU CPU0 - static cach
                'APFS-static.txt', RESTORE.size)
 
 
+IMAGE4 = Probe('0.9.0-beta.6', RESTORE.path, 'Image4 probe',
+               'XNU CPU0 - Image4 (panic expected)', 'APFS-image4.txt', RESTORE.size)
+IMAGE4_KERNEL = '98cfb85f6d65a62c35f3d8caf015f9dad32f6e32fdee25511ddf02c25eba71d7'
+IMAGE4_DISK = '18c7611b13f77c410dc9ffd42f1ced637fecadacfadd0b870c96d3ce4e886ab1'
+
+
+def check_board_input(info, kernel_digest, disk_digest):
+    from prelink import PROVIDER_BUILD, PROVIDER_ARCHIVES
+    require(info.get('provider') == 'software' and info.get('image4_service') is True
+            and info.get('revision') == PROVIDER_BUILD and info.get('page_size') == 16384
+            and info.get('input_zip_sha256') == PROVIDER_ARCHIVES['software']
+            and kernel_digest == info.get('sha256') == IMAGE4_KERNEL and disk_digest == IMAGE4_DISK,
+            'expected pinned software-service collection and original 60-file disk')
+
+
 def add_static_slot(tree):
     """Preserve the existing seed and board data. Extend only the known md0 memory-map node."""
     node = struct.pack('<II32sI12s32sI16s', 2, 0, b'name', 11, b'memory-map', b'RAMDisk', 16, bytes(16))
@@ -54,7 +69,7 @@ def check_image(path, probe):
     require(path.stat().st_size == probe.size and len(header) == 48 and
             struct.unpack_from('<4sIQ', header, 32) == (b'NXSB', 4096, probe.size // 4096),
             'unexpected APFS container geometry')
-    if probe in (RESTORE, STATIC):
+    if probe in (RESTORE, STATIC, IMAGE4):
         check_apfs(path)
         return
     # Catch swapped test images. Only a boot trace verifies the actual pathname.
@@ -85,7 +100,7 @@ def menu_for_apfs(menu, revision, probe):
 
 
 def stage(source, dest, image, probe=EMPTY, *, static_cache=None):
-    require((probe == STATIC) == (static_cache is not None), 'static cache requires the beta.5 probe')
+    require((probe in (STATIC, IMAGE4)) == (static_cache is not None), 'static cache requires beta.5 or beta.6')
     require(not dest.exists(), 'choose a new output directory')
     require(not dest.resolve().is_relative_to(source.resolve()), 'output must be outside the source package')
     check_image(image, probe)
@@ -106,16 +121,18 @@ def stage(source, dest, image, probe=EMPTY, *, static_cache=None):
         kernel = target/'Payloads/kernel.macho'
         require(sha(kernel) == info['sha256'] and b'Q8B v0.8 ' in kernel.read_bytes(), 'expected v0.8 kernel')
         tree = target/'Payloads/kernel.macho.adt'
-        tree.write_bytes(root_policy(tree.read_bytes(), archived=True))
+        if probe == IMAGE4:
+            check_board_input(info, info['sha256'], sha(image))
+        tree.write_bytes(root_policy(tree.read_bytes(), archived=probe != IMAGE4))
         (target/MD0_PATH).unlink()
         shutil.copyfile(image, target/probe.path)
         (target/'unixnu.toml').write_text(menu, newline='\n')
-        if probe in (RESTORE, STATIC):
+        if probe in (RESTORE, STATIC, IMAGE4):
             require(info['profile'] == 'macos-27.3-26C5035r', 'wrong restore profile')
             cache = target/'Payloads/kernel.macho.trustcache'
             require(not cache.exists(), 'unexpected trust cache')
             info.update(restore_manifest_sha256=MANIFEST_SHA, restore_trust_cache_loaded=False)
-            if probe == STATIC:
+            if probe in (STATIC, IMAGE4):
                 cache.write_bytes(static_bundle(static_cache))
                 tree.write_bytes(add_static_slot(tree.read_bytes()))
                 info.update(static_trust_cache_sha256=STATIC_SHA)
