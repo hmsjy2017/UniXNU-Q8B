@@ -176,6 +176,7 @@ def assemble(args):
             cmd += ['--root', root]
         if args.md0_probe:
             cmd += ['--root', APFS]
+            cmd += ['--root', 'com.apple.iokit.IOStorageFamily']
         if args.image4_service:
             cmd += ['--root', IMAGE4]
         result = subprocess.run(cmd)
