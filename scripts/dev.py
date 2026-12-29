@@ -420,6 +420,11 @@ def cli():
     compare_inputs.add_argument('--restore', type=Path, metavar='DIR', help='audit the original syslogd job and caches offline')
     refs.add_argument('--kit', type=Path)
     refs.add_argument('--check', action='store_true', help='require matching revisions, clean tracked files and paths')
+    volumes = commands.add_parser('volumes', help='check sheng reference signatures and optional logical images')
+    volumes.add_argument('--userdata', type=Path, help='read-only SHNGROOT image with OS and SystemOS')
+    volumes.add_argument('--os', type=Path)
+    volumes.add_argument('--systemos', type=Path)
+    volumes.add_argument('--app', type=Path)
     tickets = commands.add_parser('image4', help='audit original tickets against a distinct Q8B collection')
     tickets.add_argument('candidate', type=Path, help='collection directory or staged beta.6 USB root')
     tickets.add_argument('--fetch', action='store_true', help='fetch missing tickets and small components from the pinned IPSW')
@@ -459,6 +464,10 @@ def cli():
 
 
 def dispatch(args):
+    if args.command == 'volumes':
+        import volume_policies
+        return volume_policies.compare(Path(environment()['UNIXNU']),
+                                       {r: getattr(args, r.lower()) for r in volume_policies.ROLES}, args.userdata)
     if args.command == 'image4':
         import image4_inputs
         return image4_inputs.audit(args.candidate, Path(environment()['UNIXNU']) if args.fetch else None)

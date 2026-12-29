@@ -228,3 +228,25 @@ python scripts/dev.py image4 out/dev/20261229T043446.474125Z/usb --json
 初次验收把两次路径尝试误作一次。原 static 日志确认首次返回 2，第二次为 /sbin/launchd。校正后复测四组，报告 `out/dev/20261229T045524.760767Z/provider.json`。逐组对比 `20261229T044329.020414Z` 只新增 image4_handoff_order。对 beta.6 原包独立复测 `out/dev/20261229T045609.919768Z/software-service.log` 与 software-service 比较为 unchanged。
 
 **结论**　按当前 Q8B 的实测模拟时序，在小米的 load_init_program 位置开始准备清单已晚。此为 Q8B 模拟结论，未在小米设备或 Q8B 实机跟踪内部调用。需要在第一次消费前完成受支持的验证与交接，同时保持验证失败时停止启动。仅调整调用先后无法产生缺失的授权。
+
+### 小米卷策略与实际介质
+
+2026-12-29 · 主机只读核验。对照 [sheng 策略头](https://github.com/UniXNU/UniXNU-sheng/tree/68e4e530477c6629341bcb4603cd3306bd337d9f/scripts/policies/macos-27.3-26C5035r)、[组合镜像布局](https://github.com/UniXNU/UniXNU/blob/45d3308c932cc32ee3b604900ed4e347a4ba59d1/scripts/unixnu/userdata.py) 和 [VerifiedRoot](https://github.com/UniXNU/VerifiedRoot/blob/974f043d0c71ba2e60331483a41c6c6d35274ee3/src/verified_root.c)。使用固定提交的本地参考库，按独立固定的公钥摘要、同版 profile、卷 UUID、镜像摘要、块数与代数核验 544 字节 VROOT01 签名头。三份头的代数均为 1。未验证设备上的防回滚状态。
+
+| 卷 | 签名头声明的字节数 | 4096 字节块数 | 签名 | 实际介质 |
+| --- | ---: | ---: | --- | --- |
+| OS | 14493417472 | 3538432 | 通过 | 未提供 |
+| SystemOS | 2917138432 | 712192 | 通过 | 未提供 |
+| App | 54525952 | 13312 | 通过 | 未提供 |
+
+本地使用含 cryptography 的 Python 环境，Actions 固定为 51.0.1。下列命令分别检查签名头、原始逻辑卷和组合文件。仅在已有对应输入时运行后两条。
+
+```powershell
+python scripts/dev.py volumes --json
+python scripts/dev.py volumes --os OS.raw --systemos SystemOS.raw --app App.raw --json
+python scripts/dev.py volumes --userdata userdata-root.img --json
+```
+
+- 不挂载、不刷写。单卷检查连续的逻辑字节，重算整卷 SHA-256 和逐块摘要表的 SHA-256。组合文件只接受参考工具生成的规范 SHNGROOT v1 卷布局或 v2 卷加 .vroot 表布局，拒绝未知对象和无所属卷的表。App 可选。
+- `os_systemos_verified` 表示两份卷内容均符合参考头。`os_systemos_tables_verified` 还要求在组合文件内读到两份匹配的独立表。只有头时两项均为 false。即使两项均通过，也无法证明运行中的设备、重链接内核、ADT 和 Image4 启动授权。工具始终不发布交接数据。
+- 实际记录见 `out/dev/20261229T050629.126599Z/volumes.json`。以 beta.6 的 restore-md0.apfs 作 OS 输入返回 wrong logical image size。v1/v2 的正向及损坏测试使用合成数据。同目录 summary.json 通过 75 项单测和七组 QEMU，逐组 diff 均为 unchanged。未新增实机结论。

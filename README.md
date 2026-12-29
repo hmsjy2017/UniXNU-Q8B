@@ -36,7 +36,9 @@ python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --j
 
 ## 一键开发与回归
 
-内核分支 `port/q8b-kernel` 的代码推送触发 [主机检查](.github/workflows/kernel-check.yml)，验证文件摘要和单测。该任务无需 Apple 文件，不编译 XNU。另用 `python scripts/dev.py image4 out/v09/beta6/52345175600/software-service --json` 做[本地离线票据核对](evidence/Q8B-ignition.md#同版原厂票据)。
+使用 `python scripts/dev.py volumes --json` [核验小米同版签名头](evidence/Q8B-ignition.md#小米卷策略与实际介质)。提供原始逻辑卷或组合镜像后可另查卷内容和块表。该命令只读，不会向 Q8B 发布启动清单。
+
+内核分支 `port/q8b-kernel` 的代码推送触发 [主机检查](.github/workflows/kernel-check.yml)，验证文件摘要、小米同版策略头签名和单测。该任务无需 Apple 文件，不编译 XNU。另用 `python scripts/dev.py image4 out/v09/beta6/52345175600/software-service --json` 做[本地离线票据核对](evidence/Q8B-ignition.md#同版原厂票据)。
 
 已有测试包时，在仓库根目录使用 Python 3.11+ 运行以下命令。新会话先读 `context`，日常调试用 `boot`，提交前用 `regress`。
 
