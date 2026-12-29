@@ -9,15 +9,50 @@ import subprocess
 import tempfile
 import threading
 
-from qemu_ignition import (AES, CRYPTO, FAMILY, WAIT, Monitor, check_layout, live_family, trace)
+from qemu_ignition import (AES, CRYPTO, FAMILY, WAIT, READ_LIMIT, Monitor, check_layout, live_family, trace)
 from qemu_md0 import (IMAGE4, KERNEL, PA, PAGE, STATIC, WINDOW, align, prepare, require,
                       select_kit, vm_command)
-from collection import BASE
+from collection import BASE, header
 from report import decode, root_policy
 from restore_probe import STATIC_SHA
+from apfs_probe import IMAGE4_DISK
+from ci_usb import BOARD, MD0_ARGS
 
 
-def check_entry(cpu, meta, image):
+def entry_blocks(cpu, address, length):
+    """Stream a validated physical range without writing guest data to disk."""
+    for offset in range(0, length, READ_LIMIT):
+        count = min(READ_LIMIT, length-offset)
+        block = cpu.memory(address+offset, count)
+        require(len(block) == count, 'short entry read')
+        yield block
+
+
+def entry_digest(cpu, address, length):
+    digest = hashlib.sha256()
+    for block in entry_blocks(cpu, address, length):
+        digest.update(block)
+    return digest.hexdigest()
+
+
+def mapped_kernel(data, meta):
+    # Independently reconstruct the direct loader's segment layout. Include
+    # virtual gaps and zero-fill up to boot_args, not unmapped file padding.
+    entry, segments, *_ = header(data, 0, 12)
+    span = segments[-1][0] + segments[-1][1] - BASE
+    require(span == meta['span'] and entry == int(meta['entry'], 16)
+            and hashlib.sha256(data).hexdigest() == meta['sha256'], 'kernel input mismatch')
+    digest = hashlib.sha256()
+    offset = 0
+    for va, _, start, used, _ in segments:
+        digest.update(bytes(va - BASE - offset))
+        digest.update(memoryview(data)[start:start+used])
+        offset = va - BASE + used
+    digest.update(bytes(align(span)-offset))
+    return digest.hexdigest()
+
+
+def check_entry(cpu, meta, image, expected_kernel):
     """Read the QEMU direct boot inputs at XNU entry, before the first instruction."""
     entry = PA + int(meta['entry'], 16) - BASE
     args_pa = align(PA + meta['span'])
@@ -25,17 +60,19 @@ def check_entry(cpu, meta, image):
     require(PA <= entry < args_pa and tree_pa + PAGE < PA + WINDOW, 'invalid kernel layout')
     regs = cpu.resume(entry)
     require(regs[0] == args_pa, 'unexpected boot_args pointer')
-    args = cpu.memory(args_pa, 108)
+    args = cpu.memory(args_pa, 1152)
+    require(len(args) == 1152, 'short boot_args')
+    command = ' '.join(MD0_ARGS + BOARD['payload']['kernel_args']).encode('ascii')
+    require(args[40:96] == struct.pack('<6QII', 0xc6200000, 1, 7680, 1920, 1080, 32, 0, 0)
+            and args[108:1136] == (command+b'\0').ljust(1028, b'\0')
+            and args[1136:] == struct.pack('<QQ', 0, WINDOW), 'unexpected boot_args contents')
     revision, pad, base, phys, window, top = struct.unpack_from('<II4Q', args)
     tree_va, size = struct.unpack_from('<QI', args, 96)
     require((revision, pad, base, phys, window) == (0x20002, 0, BASE, PA, WINDOW)
             and tree_va == BASE + tree_pa - PA and 0 < size <= PAGE,
             'unexpected boot_args ADT mapping')
 
-    def read(addr, size):
-        return b''.join(cpu.memory(addr+i, min(512, size-i)) for i in range(0, size, 512))
-
-    tree = read(tree_pa, size)
+    tree = b''.join(entry_blocks(cpu, tree_pa, size))
     image.seek(tree_pa - PA)
     require(len(tree) == size and tree == image.read(size), 'relocated ADT readback mismatch')
     chosen = decode(root_policy(tree))['chosen']
@@ -48,8 +85,15 @@ def check_entry(cpu, meta, image):
                 'RAMDisk': struct.pack('<QQ', disk_pa, STATIC.size),
                 'TrustCache': struct.pack('<QQ', cache_pa, cache_size)},
             'unexpected entry memory map')
-    digest = hashlib.sha256(read(cache_pa, cache_size)).hexdigest()
+    digest = entry_digest(cpu, cache_pa, cache_size)
     require(digest == STATIC_SHA, 'entry static trust cache mismatch')
+    disk = entry_digest(cpu, disk_pa, STATIC.size)
+    require(disk == IMAGE4_DISK, 'entry md0 mismatch')
+    kernel = entry_digest(cpu, PA, args_pa-PA)
+    require(kernel == expected_kernel, 'entry mapped kernel mismatch')
+    print('Image4 entry_kernel_sha256='+kernel, flush=True)
+    print('Image4 entry_args_sha256='+hashlib.sha256(args).hexdigest(), flush=True)
+    print('Image4 entry_md0_sha256='+disk, flush=True)
     print('Image4 entry_adt_sha256='+hashlib.sha256(tree).hexdigest(), flush=True)
     print('Image4 entry_cache_sha256='+digest, flush=True)
 
@@ -268,6 +312,7 @@ def run(usb, candidate, work, *, bind_md0=False):
     variant = meta['provider']
     checkpoints, kc = prepare(usb, work, STATIC if candidate else IMAGE4,
                               candidate=candidate, bind_md0=bind_md0)
+    expected_kernel = mapped_kernel(kc.data, meta)
     entries = prelink_info(kc)[1]['_PrelinkInfoDictionary']
     service_metadata = next(e for e in entries if e['CFBundleIdentifier'] == 'com.apple.security.Image4')
     matching = 'Image4' in service_metadata.get('IOKitPersonalities', {})
@@ -316,7 +361,7 @@ def run(usb, candidate, work, *, bind_md0=False):
         try:
             cpu = Monitor(vm)
             with (work/'img').open('rb') as image:
-                check_entry(cpu, meta, image)
+                check_entry(cpu, meta, image, expected_kernel)
             observe(cpu, sym, text, variant == 'software', magazine, poll)
         finally:
             timer.cancel()

@@ -26,7 +26,7 @@ v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器
 
 ## 独立固件检查
 
-Q8B 已完成本轮检查，无需重测。固件版本 `0x60260825`，SecureBoot 为 0，SetupMode 为 1。UEFI 变量和协议查询不能代替 Image4 验证。内核驱动对照在模拟入口另行核对 boot_args、重定位后的整棵 ADT 和静态信任缓存。
+Q8B 已完成本轮检查，无需重测。固件版本 `0x60260825`，SecureBoot 为 0，SetupMode 为 1。UEFI 变量和协议查询不能代替 Image4 验证。[QEMU 入口回读](evidence/Q8B-ignition.md#完整载荷回读)核对映射后的内核、完整 boot_args、重定位后的 ADT、128 MiB 内存盘和静态信任缓存。测量只在直启模拟中执行，未验证实机载荷或启动授权。
 
 执行 `python scripts/dev.py firmware-probe --json` 编译单独的 ARM64 EFI，检查 PE 头并用 QEMU 启动。只有收到完整串口报告并回读 ZIP 成功才返回 `archive`。使用 clang、lld-link、qemu-system-aarch64 和 EDK2 固件，可通过 QEMU_EFI 指定固件路径。若同时指定 QEMU_EFI_VARS，则使用 pflash 和模板的临时副本。CI 单独使用 AAVMF_CODE.secboot.fd 与 AAVMF_VARS.fd。Windows 下在 Debian WSL 编译，在 Windows 运行 QEMU。Mu 头文件使用与 scripts/checkout.sh 相同的固定提交，首次准备可执行下列命令。
 

@@ -12,10 +12,10 @@
 | 内核测试包 · beta.6 | [Image4 实机诊断](ci/APFS-image4.txt)。菜单 `v0.9.0-beta.6 \| Image4 probe \| 965cdd9`，绿色内核标识仍为 v0.8。禁止混用旧包 EFI。 |
 | 主机核验 · 同版策略 | [三卷及独立块表回读](evidence/Q8B-ignition.md#三卷回读与封印核对)通过。OS 恢复卷未封印，SystemOS、App 元数据树匹配票据中的根摘要。未验证 Q8B 启动授权。 |
 | 独立模拟 · 日志复核 | [两轮清单实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)中，带清单组进入 dyld EL0，驱动记录一次不支持的密钥请求。后续六次跟踪有四次观察到 Ignition 入口，均未见读取返回。该实验没有证明 Q8B 获得启动授权。 |
-| 最新模拟 · beta.6 诊断包 | [XNU 入口](evidence/Q8B-ignition.md#固件探针实机与内核交接)回读 ADT 和静态信任缓存通过，仍缺启动清单。 [新旧卷 UUID 对照](evidence/Q8B-ignition.md#恢复盘卷标识与挂载后的认证分支)均为 magazine 7。SecureRootName 返回不支持。md0 进入 RAM disk 分支，未执行 bsd_init 的系统卷封印检查。 |
+| 最新模拟 · beta.6 诊断包 | [XNU 入口](evidence/Q8B-ignition.md#完整载荷回读)回读内核、启动参数、ADT、md0 和静态信任缓存通过，仍缺启动清单。 [新旧卷 UUID 对照](evidence/Q8B-ignition.md#恢复盘卷标识与挂载后的认证分支)均为 magazine 7。SecureRootName 返回不支持。md0 进入 RAM disk 分支，未执行 bsd_init 的系统卷封印检查。 |
 | 历史模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [独立 62 文件卷，两组各 120 秒](evidence/Q8B-syslogd.md)。自检失败组停在 gate，正常组进入 Ignition 轮询，结束时均仅见 kernel_task 与 launchd。 |
-| 回归 | [一键回归](README.md#一键开发与回归)通过 94 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 96 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
 | 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
 
 ## 启动进度
@@ -83,7 +83,7 @@
 - [x] 独立复核清单实验，两轮共同观测一致。诊断包拒绝预置清单和非空 NVRAM 代理，四组驱动对照均核对密钥使用计数。
 - [x] 用主机模拟接口和 ARM64 QEMU 验证只读固件探针，检查异常值和报告完整性。
 - [x] 实机完整报告已核对。版本与早期报告一致，交接前查到 SCM 和 TCG2。
-- [x] QEMU 直接启动时从 XNU 入口回读 ADT 及静态缓存，复测四组驱动和 beta.6。
+- [x] QEMU 直接启动时从 XNU 入口回读映射后的内核、完整启动参数、ADT、md0 及静态缓存，复测四组驱动和 beta.6。
 - [ ] 核实目标平台是否提供受信任的启动 nonce 操作，验证其授权范围及失败行为。保持 SoftwareAES 对非软件密钥的拒绝。
 - [ ] 取得能在保留根认证的条件下验证的同版已安装系统卷，核对签名根、卷和快照的对应关系。
 - [ ] 确定能认证 Q8B 实际内核、ADT 和启动卷的受信启动路径，在 Image4 首次查询前验证交接。缺少该证据时不发布 boot-manifest-hash。

@@ -374,7 +374,7 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 
 - 本次 UEFI 报告安全启动未启用，处于设置模式。missing 保留为缺失。未操作 NVRAM 或密钥，未请求 TPM 命令。TCG2 注册不能证明 TPM 状态、测量结果或 Image4 授权。
 - 本地 DarwinBoot e27fa7b 的 DarwinBootPkg/Driver/DarwinBoot.c 在 ExitBootServices 成功后才进入 DarwinEnter。按 [UEFI 2.10 §7.4.6](https://uefi.org/specs/UEFI/2.10/07_Services_Boot_Services.html#efi-boot-services-exitbootservices)，交接后不能继续调用启动服务。当前没有已验证的运行时协议交接。ci/Q8BSoftwareAES.cpp 在 IOBSD 发布后初始化，不能直接依赖探针查到的 UEFI 接口指针。
-- [瑞莎提交的 Q8B 补丁讨论](https://lore-kernel.gnuweeb.org/linux-gpio/p3kffrgkkxa2gzszqa73rro6vcxtc3aho4srjvinq4cxfbierh@xm3esomojnns/T/)说明了 EFI 变量的用途。linux-radxa-qcom 的 linux-7.3.6 分支 [SCM 驱动](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2266)列出 radxa,dragon-q8b。[客户端列表](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_qseecom.c#L76-L84)包含 qcom.tz.tpm 和 qcom.tz.uefisecapp，能否注册还取决于固件加载和查询结果。UEFI 未查到 QSEECom 协议不排除内核通过 SCM 使用 QSEECOM。以上仅为静态对照，没有证明本机运行了这些客户端，也未找到选择器 2212 的受信任启动 nonce 操作。
+- [瑞莎提交的 Q8B 补丁讨论](https://lore-kernel.gnuweeb.org/linux-gpio/p3kffrgkkxa2gzszqa73rro6vcxtc3aho4srjvinq4cxfbierh@xm3esomojnns/T/)说明了 EFI 变量的用途。linux-radxa-qcom 的 linux-7.3.6 分支 [SCM 驱动](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2410)列出 radxa,dragon-q8b。[客户端列表](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_qseecom.c#L81-L89)包含 qcom.tz.tpm 和 qcom.tz.uefisecapp，能否注册还取决于固件加载和查询结果。UEFI 未查到 QSEECom 协议不排除内核通过 SCM 使用 QSEECOM。以上仅为静态对照，没有证明本机运行了这些客户端，也未找到选择器 2212 的受信任启动 nonce 操作。
 - 下一步需取得对应固件支持的运行期服务说明及授权范围，独立核对实际 Q8B 重链接内核、设备树和启动卷的授权。现有材料不足以用 TPM、EFI 变量或软件密钥替代该操作。保持原有拒绝行为，不发布参考清单，无需再次拍摄 v1。
 
 **QEMU 入口回验**
@@ -389,3 +389,25 @@ tests/qemu_provider.py 在直启 XNU 首条指令执行前核对 x0、boot_args�
 静态缓存均为 `e2bf2eefdb07257df40fea944201080a69503aa940f67713339555a3b605afe6`。两种树使用不同的卷选择信息。beta.6 与 software-service 都报告 CSR 0、首次清单查询 7 和 IOKit.cpp:45，尚未发起 nonce 请求。与主工作树的实验清单路径分开验收。
 
 out/dev/20261229T071913.557632Z/summary.json 通过 94 项单测和七组回归，全部同名启动对照 unchanged。四组驱动 071423.737611Z 与 063935.565264Z 比较仅多出两个入口摘要，072112.567204Z 复测四组均 unchanged。
+
+### 完整载荷回读
+
+在上轮入口检查的基础上，tests/qemu_provider.py 通过私有标准输入输出管道分块回读 QEMU 来宾内存。处理器停在 XNU 首条指令前。核对全部 1152 字节 boot_args，包含命令行、填充、标志和物理内存大小。对映射后的内核按 MH_FILESET 顶层段的虚拟地址、文件偏移和文件长度独立计算期望值，包含段间空隙和末尾补零。beta.6 覆盖 142606336 字节。这个摘要和原始 Mach-O 文件摘要的计算范围不同。128 MiB 内存盘按原始 60 文件卷的固定摘要核对。任一不一致都会中止本次对照。日志只新增三项摘要。
+
+| QEMU 直启 | 映射后的内核 SHA-256 |
+| --- | --- |
+| bad-kat | `2dc5303a522e601b4660753283a79dd102f88b9aa025b24e9d689d8e3e68e494` |
+| software | `165393321082cd529a4c27ff8e692ef1526c47829441df0240dca6b44116599f` |
+| bad-kat-service | `d619b4763820793ab1af04d5d68266069bea29f94d338496874366427c598f56` |
+| software-service | `a8bddc3676754db91b873dc73d9ad9c0c93f6d1ba1a7b09d1016649d42efeab1` |
+| beta.6 | `a8bddc3676754db91b873dc73d9ad9c0c93f6d1ba1a7b09d1016649d42efeab1` |
+
+五次启动的 boot_args 摘要同为 `13da1e42f6def5c9de5af100606e966a4ff576de983e10047484c89f5c9350f7`，md0 同为 `18c7611b13f77c410dc9ffd42f1ced637fecadacfadd0b870c96d3ce4e886ab1`。software-service 和 beta.6 的内核、参数、缓存和内存盘相同，卷选择信息不同，ADT 摘要见上表。两者的首次清单查询均返回 7，CSR 为零，未观察到 nonce 请求。该结果只覆盖直启模拟的输入一致性，未测量实机交接，也未执行 Image4 授权判定来认证这组输入。
+
+本地 out/dev/20261229T074149.139878Z/summary.json 通过 96 项单测与 7 组启动回归。四组驱动 out/dev/20261229T074142.584829Z/provider.json 与 072112.567204Z 逐组对照，另比较 out/trust-dev 下的 board-entry.log 与 board-full-entry.log。五组解析结果仅新增上述三个字段。单测覆盖分包、截断、校验和异常、零填充、参数偏差，以及内核或内存盘末字节改变。
+
+### 运行时服务范围
+
+对照 linux-radxa-qcom 固定提交 d0f5deb35f581653130cb379ce594798941cd289 的 [SCM 初始化](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L3166-L3178)。QSEECOM、QTEE 和 SCM 存储分开初始化。[QSEECOM](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2423-L2469)先查询版本再匹配板型。其客户端分别接入 [TPM 子系统](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/char/tpm/tpm_qcom_qsee.c#L370)和 [EFI 变量操作](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_qseecom_uefisecapp.c#L794)。[SCM 存储](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2724-L2779)另有板型列表，覆盖 SPI NOR。没有在板上发起这些调用。
+
+[QTEE 驱动说明](https://docs.kernel.org/tee/qtee.html)描述的是访问服务对象的通信机制。QSEECOM 静态客户端表无法枚举所有 QTEE 服务。上述资料没有给出固件 0x60260825 可供 XNU 使用的受信任启动 nonce 服务契约，也没有建立其与选择器 2212 的对应关系。仍需可核验的操作语义、调用方授权和失败约定，以及覆盖 Q8B 实际重链接载荷的签名与验证路径。维持原始拒绝行为。

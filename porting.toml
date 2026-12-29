@@ -31,7 +31,7 @@ findings = ["Q8B firmware 0x60260825 reported SecureBoot 0 and SetupMode 1. SCM 
 completion = ["Obtain a report on Q8B."]
 limits = ["The probe did not invoke a vendor service. Protocol presence cannot establish runtime availability, nonce support or Image4 authorization.", "The board mounted a temporary APFS RAM disk. No bootable system volume."]
 next_action = ["Verify a documented runtime service, its authorization scope and its support for the requested boot nonce operation."]
-evidence = [{kind = "source", reference = "evidence/Q8B-ignition.md", result = "The Q8B screen reached the end of the read-only inventory. QEMU separately verified the relocated ADT and static trust cache at XNU entry."}, {kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
+evidence = [{kind = "source", reference = "evidence/Q8B-ignition.md", result = "The Q8B screen reached the end of the read-only inventory. The four direct QEMU controls and beta.6 verified the mapped kernel, full boot arguments, relocated ADT, 128 MiB md0 and static trust cache at XNU entry. These are integrity measurements only."}, {kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
 
 [[area]]
 id = "cpu"

@@ -22,6 +22,9 @@ CRYPTO = '__ZN19IOCryptoAccelerator10gMetaClassE'
 AES = '__ZN16IOAESAccelerator10gMetaClassE'
 
 
+READ_LIMIT = 1536  # Hex replies fit the QEMU remote packet buffer.
+
+
 class Monitor:
     """Minimal QEMU remote protocol for CPU stops and reads. No guest writes or listening sockets."""
     def __init__(self, vm):
@@ -35,19 +38,29 @@ class Monitor:
         stream = self.vm.stdout
         require(stream.read(2) == b'+$', 'QEMU stopped responding or timed out')
         reply = bytearray()
-        while (c := stream.read(1)) != b'#':
-            require(c and len(reply) < 16384, 'invalid QEMU packet')
-            reply.extend(c)
+        # Consume buffered chunks up to the delimiter. A short error packet
+        # must still be readable when a large memory request fails.
+        while True:
+            chunk = stream.peek(1)
+            end = chunk.find(b'#')
+            count = len(chunk) if end < 0 else end
+            require(chunk and len(reply)+count <= 16384, 'invalid QEMU packet')
+            reply.extend(stream.read(count))
+            if end >= 0:
+                stream.read(1)
+                break
         require(int(stream.read(2), 16) == sum(reply) % 256, 'QEMU packet checksum mismatch')
         self.vm.stdin.write(b'+')
         self.vm.stdin.flush()
         return reply.decode('ascii')
 
     def memory(self, addr, size):
-        require(0 < size <= 512, 'unexpected read size')
+        require(0 < size <= READ_LIMIT, 'unexpected read size')
         reply = self.request(f'm{addr:x},{size:x}')
         require(len(reply) == size * 2, 'incomplete QEMU memory read')
-        return bytes.fromhex(reply)
+        data = bytes.fromhex(reply)
+        require(len(data) == size, 'invalid QEMU memory data')
+        return data
 
     def stop(self, pc, enable=True):
         cmd = 'Z1' if enable else 'z1'

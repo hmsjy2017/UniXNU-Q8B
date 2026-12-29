@@ -39,18 +39,53 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_buffered_monitor(self):
+        def packet(body):
+            return b'+$'+body+b'#%02x' % (sum(body) % 256)
+
+        def monitor(reply):
+            stream = io.BufferedReader(io.BytesIO(packet(b'S05')+reply), buffer_size=29)
+            vm = type('VM', (), dict(stdin=io.BytesIO(), stdout=stream))
+            return provider.Monitor(vm)
+
+        n = provider.READ_LIMIT
+        cpu = monitor(packet(b'ab'*n)+packet(b'cd'))
+        self.assertEqual(cpu.memory(0, n), b'\xab'*n)
+        self.assertEqual(cpu.memory(n, 1), b'\xcd')
+        for reply in (packet(b'E01'), b'+$ab#00', b'+$ab', packet(b'ab'*8193), packet(b'  ')):
+            with self.assertRaises(ValueError):
+                monitor(reply).memory(0, 1)
+        with self.assertRaisesRegex(ValueError, 'size'):
+            monitor(b'').memory(0, n+1)
+
+    def test_mapped_kernel(self):
+        data = b'abc-unused-xyz'
+        base = provider.BASE
+        segments = [(base, 6, 0, 3, 4), (base+8, 4, 11, 3, 1)]
+        meta = dict(entry=hex(base), span=12, sha256=hashlib.sha256(data).hexdigest())
+        expected = (b'abc'+bytes(5)+b'xyz').ljust(provider.PAGE, b'\0')
+        with patch.object(provider, 'header', return_value=(base, segments)):
+            self.assertEqual(provider.mapped_kernel(data, meta), hashlib.sha256(expected).hexdigest())
+            for key in meta:
+                with patch.dict(meta, {key: '0'}), self.assertRaisesRegex(ValueError, 'input mismatch'):
+                    provider.mapped_kernel(data, meta)
+
     def test_entry_readback(self):
         base, phys, page = provider.BASE, provider.PA, provider.PAGE
         meta = dict(entry=hex(base+4), span=page)
         args_pa, tree_pa, disk_pa = phys+page, phys+2*page, phys+3*page
-        cache_pa = disk_pa+provider.STATIC.size
+        disk = bytearray(page)
+        kernel = bytearray(page)
+        cache_pa = disk_pa+len(disk)
         cache = bytes(445664)
         tree = b'fixture'
-        args = bytearray(108)
+        args = bytearray(1152)
+        struct.pack_into('<6QII', args, 40, 0xc6200000, 1, 7680, 1920, 1080, 32, 0, 0)
+        struct.pack_into('<1028sQQ', args, 108, b'rd=md0 offline-apfs-load=1 -v serial=3', 0, provider.WINDOW)
         struct.pack_into('<II4Q', args, 0, 0x20002, 0, base, phys, provider.WINDOW,
                          provider.align(cache_pa+len(cache)))
         struct.pack_into('<QI', args, 96, base+2*page, len(tree))
-        slots = {'RAMDisk': struct.pack('<QQ', disk_pa, provider.STATIC.size),
+        slots = {'RAMDisk': struct.pack('<QQ', disk_pa, len(disk)),
                  'TrustCache': struct.pack('<QQ', cache_pa, len(cache))}
         image = io.BytesIO(bytes(2*page)+tree)
         reads = []
@@ -68,35 +103,48 @@ class Provider(unittest.TestCase):
                     return args
                 if addr == tree_pa:
                     return tree
-                if not (cache_pa <= addr < cache_pa+len(cache) and 0 < size <= 512):
-                    raise AssertionError('unexpected memory read')
-                return cache[addr-cache_pa:addr-cache_pa+size]
+                for start, data in ((phys, kernel), (disk_pa, disk), (cache_pa, cache)):
+                    if start <= addr < start+len(data) and 0 < size <= provider.READ_LIMIT:
+                        return data[addr-start:addr-start+size]
+                raise AssertionError('unexpected memory read')
 
         cpu = CPU()
         digest = hashlib.sha256(cache).hexdigest()
-        with patch.object(provider, 'root_policy', side_effect=lambda data: data), \
+        expected = hashlib.sha256(kernel).hexdigest()
+        with patch.object(provider, 'STATIC', size=len(disk)), \
+                patch.object(provider, 'IMAGE4', size=len(disk)), \
+                patch.object(provider, 'IMAGE4_DISK', hashlib.sha256(disk).hexdigest()), \
+                patch.object(provider, 'root_policy', side_effect=lambda data: data), \
                 patch.object(provider, 'decode', return_value={'chosen': {'memory-map': slots}}), \
                 patch.object(provider, 'STATIC_SHA', digest), redirect_stdout(io.StringIO()) as out:
-            provider.check_entry(cpu, meta, image)
+            provider.check_entry(cpu, meta, image, expected)
             seen = analyze(out.getvalue())['observations']
             self.assertEqual(seen['image4_entry_cache_sha256'], digest)
             self.assertEqual(seen['image4_entry_adt_sha256'], hashlib.sha256(tree).hexdigest())
+            self.assertEqual(seen['image4_entry_kernel_sha256'], expected)
+            self.assertEqual(seen['image4_entry_md0_sha256'], hashlib.sha256(disk).hexdigest())
+            self.assertEqual(seen['image4_entry_args_sha256'], hashlib.sha256(args).hexdigest())
+            for data, name in ((disk, 'md0'), (kernel, 'kernel')):
+                data[-1] ^= 1
+                with self.assertRaisesRegex(ValueError, name):
+                    provider.check_entry(cpu, meta, image, expected)
+                data[-1] ^= 1
             reads.clear()
             with patch.object(cpu, 'pointer', 0), self.assertRaisesRegex(ValueError, 'pointer'):
-                provider.check_entry(cpu, meta, image)
+                provider.check_entry(cpu, meta, image, expected)
             self.assertEqual(reads, [])
-            for offset in (0, 8, 16, 24, 32, 96, 104):
+            for offset in (0, 8, 16, 24, 32, 40, 92, 96, 104, 108, 155, 1135, 1136, 1144):
                 args[offset] ^= 1
                 with self.subTest(offset=offset), self.assertRaises(ValueError):
-                    provider.check_entry(cpu, meta, image)
+                    provider.check_entry(cpu, meta, image, expected)
                 args[offset] ^= 1
             with self.assertRaisesRegex(ValueError, 'readback'):
-                provider.check_entry(cpu, meta, io.BytesIO(bytes(3*page)))
+                provider.check_entry(cpu, meta, io.BytesIO(bytes(3*page)), expected)
             with patch.dict(slots, TrustCache=bytes(16)), self.assertRaisesRegex(ValueError, 'memory map'):
-                provider.check_entry(cpu, meta, image)
+                provider.check_entry(cpu, meta, image, expected)
             self.assertNotIn(cache_pa, reads)
             with patch.object(provider, 'STATIC_SHA', 'wrong'), self.assertRaisesRegex(ValueError, 'cache'):
-                provider.check_entry(cpu, meta, image)
+                provider.check_entry(cpu, meta, image, expected)
 
     def test_provider_rejects_unexpected_key_counters(self):
         names = ['q8b_aes_state', 'q8b_aes_family_result', 'native_aes_kat_status', 'native_aes_registered',
