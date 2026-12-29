@@ -133,6 +133,13 @@ path=/usr/libexec/rc.temporaryDataVolume
   - `usr/libexec/rc_script_wrapper`：52,368 字节 arm64e 可执行文件；
   - `usr/libexec/rc.temporaryDataVolume.sh`：4,238 字节 shell 脚本（检查 `/System/Library/Templates/Data`，调用 `bs-data-tasks`、`umount`、`mount_tmpfs`、`ditto`、`setlanguage`、`prebootensurer` 等 BaseSystem 用户态工具）。
   因此 helper 位于 **BaseSystem**（不是 Restore/OS/SystemOS/AppOS）；仅把三个 helper 文件加入 62 文件服务卷还不够，脚本需要完整 BaseSystem 用户态与目录模板。下一步需要构造 QEMU-only 的 BaseSystem 级服务卷（或包含其依赖闭包的较大 APFS 卷；现有 `qemu_md0.prepare` 的 128 MiB 服务卷限制也需要在 QEMU probe 中扩展）。
+- 已取得并解析 `Ap,BaseSystemTrustCache`（`Firmware/022-22253-021.dmg.aea.trustcache`，26,639 字节 IM4P；payload 为 v2 `trst`，1,108 条 24 字节记录）。核对确认此前不在 StaticTrustCache/RestoreTrustCache 的 BaseSystem 二进制已被它覆盖：
+  - `rc_script_wrapper` CDHash `2f94e5d8…`：在 BaseSystemTrustCache 中；
+  - `bs-data-tasks` `b6186e68…`、`prebootensurer` `4d6e808b…`、`setlanguage` `4c5b28f1…`、`ditto` `f8c7b46c…`、`bin/sh` `e91b2370…` 均在 BaseSystemTrustCache 中。
+  - 另外 `Cryptex1,SystemTrustCache`（3,503 字节，144 条 v2）与 `Cryptex1,AppTrustCache`（2,135 字节，87 条 v2）也可取得。
+  - 这些 BaseSystem 二进制约需额外依赖：CoreFoundation、IOKit、APFS、Foundation、Bom、libz/lzma/bz2 等，现有 62 文件卷只有其中一部分（60 文件清单中的库）；构造服务卷时需从 BaseSystem 按 Mach-O 依赖闭包提取，并把 BaseSystemTrustCache 条目合入 QEMU-only 信任缓存束（作为第二静态模块，保持原始 CDHash 条目不变）。
+- 已生成合并信任缓存束 `out/dev/aes-full/trustcache-probe/restore_basesystem_v2_bundle.bin`：模块 0 为原 StaticTrustCache（18568 条），模块 1 合并 RestoreTrustCache（1058 条，v1→v2）、BaseSystemTrustCache（1108 条）、SystemTrustCache（144 条）、AppTrustCache（87 条）原始条目，按 CDHash 排序去重后共 2194 条；bundle SHA-256 `881fe3953f744fbb8b87caae7d7a7d7ae2d5c236b72973a4f4aae60c26254cfe`。其中 `libSystem` 与 `rc_script_wrapper` 条目均在。
+- 依赖闭包核对：helper 二进制/脚本 + `System/Library/Templates/Data`（1117 文件）直接文件约 5.4 MiB；CoreFoundation/IOKit/APFS/Foundation/Bom 及 libz/lzma/bz2 的 Mach-O 二进制位于 BaseSystem 的 dyld shared cache。BaseSystem `System/Library/dyld` 合计 **1,528,387,439 字节（约 1.53 GB）**，超过当前 QEMU 探针 `WINDOW = 1 GiB` 的 RAMDisk 窗口；要跑完整 BaseSystem 用户态，QEMU-only 探针需增大窗口/内存（并验证内核 boot_args 窗口兼容）或裁剪出所需 shared cache 子集。
 - 在 QEMU-only 服务卷中额外加入原厂 `sbin/mount`（从 Restore DMG 提取，SHA-256 `0d6429c5…`）后，`/usr/libexec/rc.temporaryDataVolume` 仍缺失，PID 2 仍以 rv=1 退出一次，`service_processes=[]`；`sbin/mount` 本身还依赖 CoreFoundation/APFS/IOKit/Foundation，这些也不在 62 文件卷内。该对照排除“仅缺 mount”作为当前唯一原因，进一步支持 rc helper 缺失是当前直接阻塞。
 
 下一步需要从**原始 26C5035r 完整 macOS 系统卷/IPSW**取得 `/usr/libexec/rc.temporaryDataVolume` 及其运行期依赖（以及对应的原厂信任缓存条目），以 QEMU-only 附加文件的方式加入测试卷；不得用不同版本/伪造文件替代，不得修改 AMFI/代码签名检查。

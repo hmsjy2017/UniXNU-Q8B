@@ -95,6 +95,7 @@
   - 已远程解出并检查较小的 `Cryptex1,AppOS`（`141-22106-021.dmg`，54,525,952 字节）：`usr/libexec` 只有 Safari/浏览器组件，无 `rc.temporaryDataVolume`；该 helper 不在 AppOS cryptex。
   - 已取得跨平台 blacktop `ipsw`（经 `proxy.picx.top`），可纯 Go 解密 AEA；解出 `Cryptex1,SystemOS`（2.48 GB AEA → 2.92 GB DMG），其仅含 `System/Library/...` 框架，无 `usr/libexec/rc.temporaryDataVolume`；当前正在后台下载 `OS`（11.4 GB AEA）以在基础系统卷中查找 helper。
   - 已下载/解密 `OS`（14.49 GB DMG）与 `BaseSystem`（1.81 GB DMG）；helper 在 BaseSystem：`rc.temporaryDataVolume` 是指向 `/usr/libexec/rc_script_wrapper` 的 symlink，配套 `rc.temporaryDataVolume.sh` 需要 BaseSystem 用户态。`Ap,BaseSystemTrustCache`（v2，1,108 条）已覆盖 `rc_script_wrapper`、`bs-data-tasks`、`prebootensurer`、`setlanguage`、`ditto`、`bin/sh` 等 BaseSystem 二进制；其额外依赖（CoreFoundation、IOKit、APFS、Foundation、Bom 等）需从 BaseSystem 提取。下一步构造 QEMU-only 增强服务卷并合入该信任缓存模块。
+  - 已生成合并信任缓存束（2194 条，SHA-256 `881fe395…`）；helper + Templates/Data 直接文件约 5.4 MiB，但 BaseSystem `System/Library/dyld` shared cache 合计约 1.53 GB，超过当前 QEMU probe `WINDOW=1 GiB`；后续需在 QEMU-only probe 中调整窗口/内存或裁剪 shared cache 子集。
   - 不得用不同版本/伪造 helper 替代；不得关闭 AMFI/代码签名。取得后以 QEMU-only 附加文件方式加入服务卷并重新跟踪 launchd 的下一步 spawn。
 - [~] **P0-6 构造 QEMU-only BaseSystem 级服务卷并推进 `launchd` 后启动（下一项）**
   - 以原始 BaseSystem 用户态与目录模板为基础构建可启动的测试卷（或在 QEMU probe 中扩展 128 MiB 服务卷限制并使用较大 APFS 卷），保持原厂文件、AMFI/代码签名/信任缓存检查不变。
