@@ -115,6 +115,7 @@ Q8B 目前只有：
 
 ## 5. 当前状态与风险
 
-- 本轮仅完成参考仓库克隆、方案核对与移植清单，尚未修改 Q8B kernel/board/volume；因此明天实机若直接使用旧 beta.6 包，仍会在 Image4 magazine 7 失败。
+- 2026-12-30 用户已确认：Q8B 没有 bootloader 锁；接受 Pad 2 Pro 式 owner/开发启动模型（非 Apple 安全启动）；明天实板可刷写、可采集日志。实板与策略前置条件已具备。
+- 本轮仅完成参考仓库克隆、方案核对与移植清单，尚未修改 Q8B kernel/board/volume；因此明天实机若直接使用旧 beta.6 包，仍会在 Image4 magazine 7 失败，需先完成 owner 内核补丁、board/ADT 策略、owner 卷组和新实机包。
 - Pad 2 Pro 方案的 Q8B 移植是新一层工作，不是仅配置 `boot-manifest-hash`；需要内核补丁构建与完整卷组准备。
 - 参考路径：`out/references/onepluspad-2pro-macos`；状态/TODO 更新见 `evidence/Q8B-support-status-todo.md`。

@@ -95,7 +95,10 @@
   - 已远程解出并检查较小的 `Cryptex1,AppOS`（`141-22106-021.dmg`，54,525,952 字节）：`usr/libexec` 只有 Safari/浏览器组件，无 `rc.temporaryDataVolume`；该 helper 不在 AppOS cryptex。
   - 已取得跨平台 blacktop `ipsw`（经 `proxy.picx.top`），可纯 Go 解密 AEA；解出 `Cryptex1,SystemOS`（2.48 GB AEA → 2.92 GB DMG），其仅含 `System/Library/...` 框架，无 `usr/libexec/rc.temporaryDataVolume`；当前正在后台下载 `OS`（11.4 GB AEA）以在基础系统卷中查找 helper。
   - 已下载/解密 `OS`（14.49 GB DMG）与 `BaseSystem`（1.81 GB DMG）；helper 在 BaseSystem：`rc.temporaryDataVolume` 是指向 `/usr/libexec/rc_script_wrapper` 的 symlink，配套 `rc.temporaryDataVolume.sh` 需要 BaseSystem 用户态。`Ap,BaseSystemTrustCache`（v2，1,108 条）已覆盖 `rc_script_wrapper`、`bs-data-tasks`、`prebootensurer`、`setlanguage`、`ditto`、`bin/sh` 等 BaseSystem 二进制；其额外依赖（CoreFoundation、IOKit、APFS、Foundation、Bom 等）需从 BaseSystem 提取。下一步构造 QEMU-only 增强服务卷并合入该信任缓存模块。
-  - 已生成合并信任缓存束（2194 条，SHA-256 `881fe395…`）；helper + Templates/Data 直接文件约 5.4 MiB，BaseSystem shared cache 约 1.53 GB。已构造带完整 shared cache 的 1.99 GB QEMU-only 卷（`005c4623…`）和裁剪版 700 MiB 卷（`d11f02e3…`），二者在 QEMU probe 中于 Image4 storage 前触发 `_panic`；对照 base-only 700 MiB 卷（无空目录时 `abort /dev/null:2`，补目录后 `base700b.apfs`，SHA-256 `ea3357ae…`）可正常到 `launchd_main=true`、nonce `0x0`、`stop=sample_end`。说明 700 MiB 容器本身可行；早期 panic 与追加内容（helper/shared cache/模板）或其目录结构相关，下一步在带空目录的 700 MiB 卷上逐步加入 helper/shared cache 定位。
+  - 已生成合并信任缓存束（2194 条，SHA-256 `881fe395…`）；helper + Templates/Data 直接文件约 5.4 MiB，BaseSystem shared cache 约 1.53 GB。
+  - helper 卷（无 marker）`helper700.apfs`：`launchd_main=true`，launchd spawn `/usr/libexec/rc.temporaryDataVolume`，PID 2 `rc.temporaryData` 以 `rv=19712` 退出；加入 BaseSystem marker + SystemVersion 的 `helper700b.apfs`（SHA-256 `c9ff1c5d…`）越过 helper，launchd spawn `/sbin/mount`，随后因缺 `CoreFoundation.framework` abort（`no such file, no dyld cache`）。
+  - 已尝试在服务卷加入 BaseSystem shared cache：`full700.apfs`（700 MiB，裁剪子缓存）、`med.apfs`（1400 MiB，除 4 个大子缓存外全部）、`full1700.apfs`（1700 MiB，完整 20 个子缓存，SHA-256 `204ae93f…`）以及把 dyld 换成 BaseSystem 版的 `dyldb.apfs`（SHA-256 `55f53d7c…`）；四者均仍停在同一 `CoreFoundation ... (no dyld cache)` abort。`full1700` 已确认 APFS 内全部 cache 文件 hash 正确、`ipsw dsc info` 为 macOS arm64e、20 个 cache code-directory cdhash 均在信任缓存束中。`extra.apfs`/`fullbig.apfs` 的 1900 MiB 卷在 Image4 前早期 panic，缩到 1700 MiB 避免，说明是 RAMDisk 窗口/内存余量问题而非 cache 内容。
+  - 下一步：用 `ipsw dsc extract` 把 `/sbin/mount` 依赖的 CoreFoundation/Foundation/IOKit/APFS/FSKit/LiveFS（及其闭包）提取为 standalone dylib 放回 QEMU-only 服务卷，绕过 dyld cache 未被加载的问题继续推进 launchd；或定位 dyld 未采用 cache 的原因。
   - 不得用不同版本/伪造 helper 替代；不得关闭 AMFI/代码签名。取得后以 QEMU-only 附加文件方式加入服务卷并重新跟踪 launchd 的下一步 spawn。
 - [~] **P0-6 构造 QEMU-only BaseSystem 级服务卷并推进 `launchd` 后启动（下一项）**
   - 以原始 BaseSystem 用户态与目录模板为基础构建可启动的测试卷（或在 QEMU probe 中扩展 128 MiB 服务卷限制并使用较大 APFS 卷），保持原厂文件、AMFI/代码签名/信任缓存检查不变。
@@ -152,6 +155,7 @@
 1. **QEMU 端暂不需要你提供文件**：已从原始 26C5035r IPSW 下载并解密 `BaseSystem`，取得 `/usr/libexec/rc.temporaryDataVolume`、`rc_script_wrapper` 和 `.sh` 脚本；下一步由我构造 QEMU-only 的 BaseSystem 级服务卷。
 2. **确认实机条件**：是否已有可联机/可刷写的 Q8B 实板、USB 启动介质与日志采集方式；以及何时可以进行实机试验。
 3. **确认可信启动路径**：实机不能使用伪造的 `boot-manifest-hash`。请确认你是否能提供合法可信的原厂/owner 启动清单路径；若没有，实机将仍更早卡在 Image4 magazine 7，无法进入 SoftwareAES 实测。
+   - **2026-12-30 用户已确认**：Q8B 没有 bootloader 锁；接受 OnePlus Pad 2 Pro 式 owner/开发启动模型（非 Apple 安全启动）；实板可刷写、可采集日志。此确认解决实板/启动策略前置条件，但 Q8B owner 内核补丁、board/ADT 策略和 owner 卷组仍需我完成编译与验证。
 4. **保留现有证据**：不要覆盖 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0`；新的构建/QEMU 产物统一放到 `out/v09/beta7/52534619450/` 或新的时间戳目录。
 5. **等待进度更新**：当前由我继续 P0-6；阶段结果会更新到本文件，并在本会话汇报。
 

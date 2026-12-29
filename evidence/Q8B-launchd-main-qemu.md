@@ -147,3 +147,19 @@ path=/usr/libexec/rc.temporaryDataVolume
 - 在 QEMU-only 服务卷中额外加入原厂 `sbin/mount`（从 Restore DMG 提取，SHA-256 `0d6429c5…`）后，`/usr/libexec/rc.temporaryDataVolume` 仍缺失，PID 2 仍以 rv=1 退出一次，`service_processes=[]`；`sbin/mount` 本身还依赖 CoreFoundation/APFS/IOKit/Foundation，这些也不在 62 文件卷内。该对照排除“仅缺 mount”作为当前唯一原因，进一步支持 rc helper 缺失是当前直接阻塞。
 
 下一步需要从**原始 26C5035r 完整 macOS 系统卷/IPSW**取得 `/usr/libexec/rc.temporaryDataVolume` 及其运行期依赖（以及对应的原厂信任缓存条目），以 QEMU-only 附加文件的方式加入测试卷；不得用不同版本/伪造文件替代，不得修改 AMFI/代码签名检查。
+
+## 追加实验（2026-12-30，helper / marker / shared cache）
+
+- `base700b`（700 MiB，62 文件 + 空目录）在加入 helper 文件、`Templates/Data`（不加入 shared cache，且不加 `SystemVersion.plist`/BaseSystem marker）后得到 `out/dev/aes-full/basevol/helper700.apfs`（SHA-256 `074db6634c455b99b4b5964d0edca43445814f169ed9cf2df3c3087471b0e02b`）：
+  - `launchd_main=true`、nonce `0x0`、`stop=sample_end`；
+  - 捕获到 launchd spawn `/usr/libexec/rc.temporaryDataVolume`，PID 2 名为 `rc.temporaryData`，退出 `rv=19712`（约 `77<<8`），之后没有其它服务。
+- 在 helper 卷基础上加入 `System/Library/CoreServices/SystemVersion.plist` 与 `System/Library/BaseSystem/com.apple.xpc.extensions.cache`（BaseSystem marker），得到 `out/dev/aes-full/basevol/helper700b.apfs`（SHA-256 `c9ff1c5dbab5bedeff396ed0acdcf7cdb9f3f4012e763321c777d1cd73085cb5`）：
+  - launchd 不再 spawn `rc.temporaryDataVolume`，而是 spawn `/sbin/mount`；PID 2 名为 `mount`；
+  - 随后 abort，原因：`Library not loaded: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation. Referenced from: <146C7F7D-5560-3BCF-99EF-B901E6AB274A> /sbin/mount. Reason: tried: '...' (no such file, no dyld cache)`。
+  - 说明 BaseSystem marker + SystemVersion 已让 helper 阶段越过，直接阻塞变为 `/sbin/mount` 所需的 CoreFoundation/Foundation/IOKit/APFS/FSKit/LiveFS（这些二进制在 BaseSystem dyld shared cache 中）。
+- 尝试把 BaseSystem shared cache 加入服务卷：
+  - `full700.apfs`（700 MiB，仅 shared cache 主文件 + `.01/.09/.13/.15`，含空目录/marker/helper，SHA-256 `15d0f550c317d9878125dfde05e1bdac4b02384a521534cdfe4e494cfbcd60f0`）与 `med.apfs`（1400 MiB，含除 `.03/.05/.07/.11` 外全部子缓存，SHA-256 `80c47f32bdaf56f159873efe59ff772763f70f63fdcc914dc439b39a625d6678`）结果相同：仍 abort 于 `CoreFoundation ... (no such file, no dyld cache)`。
+  - `extra.apfs`（1900 MiB，无空目录/无 marker）与 `fullbig.apfs`（1900 MiB，完整 shared cache + 空目录/marker/helper，SHA-256 `b7b2a2f6fbc497010a14c70225d70df46b482ae225db6e1124671bf358447214`）在 Image4 storage 前早期 panic；将完整 shared cache 卷缩小为 `full1700.apfs`（1700 MiB，SHA-256 `204ae93ffbede412977861a17a1629be620e77852fda137e2d71670359ef0006`）后不再早期 panic，说明与 QEMU RAMDisk 窗口/内存余量相关（`WINDOW=2 GiB`、`-m 6200`）。
+  - `full1700.apfs` 用 7z 复核确认包含全部 20 个 `dyld_shared_cache_arm64e` 子缓存文件及 `dyld` 主文件，Hash 与 `basesystem-tree` 原文件一致；`ipsw dsc info` 显示为 macOS arm64e 缓存、831 个 dylib，20 个 code_directory cdhash 均在合并信任缓存束中。
+  - 把 `usr/lib/dyld` 从 base-tree 的 universal 版替换为 BaseSystem 的 arm64e thin 版后生成 `dyldb.apfs`（1700 MiB，SHA-256 `55f53d7ce6ada2590608023c8d729b8c1205601a117a30dc95674f3bdf38f8fd`），结果仍为同样的 `CoreFoundation ... (no such file, no dyld cache)` abort。
+  - 当前判断：服务卷中 dyld cache 文件、权限、hash 与信任缓存条目均存在，但运行时 dyld 仍未采用该缓存（错误串是 `, no dyld cache` 而非 `, not in dyld cache`）。下一步：要么启用 dyld debug/定位缓存未映射原因，要么从 BaseSystem shared cache 用 `ipsw dsc extract` 提取 CoreFoundation/Foundation/IOKit/APFS/FSKit/LiveFS 等依赖闭包作为 standalone dylib 放回服务卷，绕过 cache 加载失败继续推进 launchd 服务。
