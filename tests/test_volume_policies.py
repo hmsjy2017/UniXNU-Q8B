@@ -1,5 +1,7 @@
 """Synthetic signed inputs for the read-only VerifiedRoot comparison."""
-from hashlib import sha256
+from contextlib import redirect_stderr
+from hashlib import sha256, sha384
+from io import StringIO
 from pathlib import Path
 import struct
 import sys
@@ -8,7 +10,7 @@ import unittest
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
-from volume_policies import BLOCK, HEADER, check_media, check_userdata, verify_header
+from volume_policies import BLOCK, HEADER, check_media, check_userdata, verify_header, roundtrip
 
 
 class Media(unittest.TestCase):
@@ -21,6 +23,9 @@ class Media(unittest.TestCase):
             path = Path(tmp)/'test.img'
             path.write_bytes(data)
             check_media(path, policy)
+            check_media(path, policy, manifest_digest=sha384(data).digest())
+            with self.assertRaisesRegex(ValueError, 'BuildManifest'):
+                check_media(path, policy, manifest_digest=bytes(48))
             with self.assertRaisesRegex(ValueError, 'table'):
                 check_media(path, dict(policy, table_sha256='00'*32))
             for damaged in (data[:-1], data+b'x', data[:-1]+b'X', b'X'+data[1:]):
@@ -81,6 +86,33 @@ class Media(unittest.TestCase):
                 stage(path, entries, overlap)
                 with self.assertRaises(ValueError):
                     check_userdata(path, policies)
+
+    def test_temporary_layout_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            media, policies = {}, {}
+            for i, role in enumerate(('OS', 'SystemOS', 'App')):
+                data = bytes([i])*BLOCK + b'tail'
+                table = sha256(data[:BLOCK]).digest()+sha256(data[BLOCK:]).digest()
+                media[role] = directory/role
+                media[role].write_bytes(data)
+                policies[role] = dict(image_bytes=len(data), blocks=2, image_sha256=sha256(data).hexdigest(),
+                                      table_sha256=sha256(table).hexdigest())
+            before = set(directory.iterdir())
+            log = StringIO()
+            with redirect_stderr(log):
+                report = roundtrip(directory, media, policies, progress=True)
+            self.assertIn('assemble OS 100.0%', log.getvalue())
+            self.assertIn('read App.vroot 100.0%', log.getvalue())
+            self.assertEqual(report['image_bytes'], 7 << 20)
+            self.assertEqual(report['offsets']['OS.vroot'], 4 << 20)
+            self.assertEqual(report['stored_tables_verified'], list(media))
+            with self.assertRaisesRegex(ValueError, 'both OS'):
+                roundtrip(directory, {'OS': media['OS']}, policies)
+            media['OS'].write_bytes(data)
+            with self.assertRaisesRegex(ValueError, 'digest'):
+                roundtrip(directory, media, policies)
+            self.assertEqual(set(directory.iterdir()), before)
 
     def test_unsigned_or_wrong_size(self):
         for size in [0, HEADER.size, 544, 545]:

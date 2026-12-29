@@ -105,7 +105,7 @@ python scripts/dev.py provider $dir --json
 
 ### 同版原厂票据
 
-2026-12-29 · 仅主机检查。通过固定 UniXNU 配置读取 Apple 26C5035r UniversalMac IPSW 的目录和指定成员。未下载完整系统卷。核对的是 k114cap 的 macOS Customer 身份。恢复盘提取所用的 Customer Erase Install 是另一个条目。
+2026-12-29 · 仅主机检查。通过固定 UniXNU 配置读取 Apple 26C5035r UniversalMac IPSW 的目录和指定成员。最初只取票据及小组件，之后另取[完整逻辑卷](#三卷回读与封印核对)。核对的是 k114cap 的 macOS Customer 身份。恢复盘提取所用的 Customer Erase Install 是另一个条目。
 
 | 记录 | SHA-256 | 原始文件核对 |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ python scripts/dev.py provider $dir --json
 
 原始解压集合 SHA-256 为 `d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9`，software-service 集合为 `98cfb85f6d65a62c35f3d8caf015f9dad32f6e32fdee25511ddf02c25eba71d7`。QEMU 还使用 Q8B 自建 ADT 和 60 文件恢复子集。原始票据没有证明这组启动输入获授权。未向 ADT、内核或 NVRAM 写入任何票据或摘要。
 
-复测需保留 v07 的 mac17j 原始内核及解压文件、beta.4 的两份原始 v2 缓存、beta.5 USB 和 Actions #8 候选。使用 Python 3.13 和 cryptography 51.0.1。首次加 `--fetch` 获取所需的小文件到本工作树的 `out/ipsw/26C5035r/`，后续离线运行。
+复测需保留 v07 的 mac17j 原始内核及解压文件、beta.4 的两份原始 v2 缓存、beta.5 USB 和 Actions #8 候选。使用 Python 3.13 和 cryptography 51.0.1。首次加 `--fetch` 获取票据、组件及约 79 MB 的规范元数据到本工作树的 `out/ipsw/26C5035r/`，后续离线运行。
 
 ```powershell
 python -m pip install --target out/tools --only-binary=:all: cryptography==51.0.1
@@ -235,9 +235,9 @@ python scripts/dev.py image4 out/dev/20261229T043446.474125Z/usb --json
 
 | 卷 | 签名头声明的字节数 | 4096 字节块数 | 签名 | 实际介质 |
 | --- | ---: | ---: | --- | --- |
-| OS | 14493417472 | 3538432 | 通过 | 未提供 |
-| SystemOS | 2917138432 | 712192 | 通过 | 未提供 |
-| App | 54525952 | 13312 | 通过 | 未提供 |
+| OS | 14493417472 | 3538432 | 通过 | 整卷及块表通过 |
+| SystemOS | 2917138432 | 712192 | 通过 | 整卷及块表通过 |
+| App | 54525952 | 13312 | 通过 | 整卷及块表通过 |
 
 本地使用含 cryptography 的 Python 环境，Actions 固定为 51.0.1。下列命令分别检查签名头、原始逻辑卷和组合文件。仅在已有对应输入时运行后两条。
 
@@ -276,4 +276,30 @@ python scripts/dev.py diff original.log bound.log
 - 四组驱动对照 `out/dev/20261229T051306.203581Z/provider.json` 与 045524 轮逐组 diff 只增加 image4_root_path。完成缓冲区类型修复后，`out/dev/20261229T051508.599473Z/summary.json` 通过 78 项单测及 7 组 QEMU，组内比较均为 unchanged。
 - 最终本地包及离线报告在 `out/dev/20261229T051511.683869Z/`，ZIP SHA-256 为 `3a0c3c738254879dd853a3705cb46f2c4f71e45bb153987aa0552f39aad420cb`。已回读 ZIP 和复核载荷。与 bound 对比 unchanged，boot_authenticated、handoff_written、hardware_verified 均为 false。无需再测同一终点。
 
-**剩余阻塞**　实际启动集合需要受支持的验证方，在首次查询前对本机内核、ADT 及启动介质给出可验证的授权结果。完整的同版 OS 和 SystemOS 可独立推进卷核对，不能单独满足此前提。保留原始认证路径和失败行为。
+**剩余阻塞**　实际启动集合需要受支持的验证方，在首次查询前对本机内核、ADT 及启动介质给出可验证的授权结果。后续三卷核对已完成，仍缺少上述授权。保留原始认证路径和失败行为。
+
+### 三卷回读与封印核对
+
+2026-12-29 · **主机离线检查。** 按 [26C5035r profile](https://github.com/UniXNU/UniXNU/blob/32f40716dffe7b051b6412dc8330e80bb00a63ca/profiles/os/macos-27.3-26C5035r/profile.toml) 从 Apple CDN 分段获取所需成员。用 [ipsw 3.1.764](https://github.com/blacktop/ipsw/releases/tag/v3.1.764) 提取 OS 和 SystemOS，App 直接使用原始逻辑镜像。没有下载整个归档。镜像、票据和工具均留在本机。
+
+| 卷 | 文件 | APSB 事务 | 封印元数据检查 |
+| --- | --- | ---: | --- |
+| OS | 141-22233-021.dmg | 690 | 未设置 sealed，完整性对象号和文件区段树对象号都为 0。存在普通根树，无法与 isys 核对封印。 |
+| SystemOS | 141-22145-021.dmg | 23 | cssy 匹配，7,765 个节点、500,175 条叶记录 |
+| App | 141-22106-021.dmg | 18 | casy 匹配，321 个节点、15,274 条叶记录 |
+
+- 三卷的 SHA-384 均匹配固定 BuildManifest，整卷及逐块摘要表的 SHA-256 均匹配小米签名头。OS 的 UUID 为 `84581E99-85BE-4957-AC53-2947E887B3E4`。对 OS 启用封印检查时，另核验 AP 票据的 msys 与 Ap,SystemVolumeCanonicalMetadata 原件，连同常规的八项共九项。规范元数据不构成已安装卷的封印。
+- 按 [Apple File System Reference](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf) 的对象映射及哈希树结构，从块零 NXSB 经容器 OMAP 定位 APSB，再经卷 OMAP 读取完整性对象和元数据节点。只处理本次固定的单卷布局。未选择其他快照、逐文件验证数据区段或执行系统 Image4 策略。封印检查报告保留三卷结果并对 OS 返回退出码 1。该结论限于恢复介质，不能解释为已确认本次 md0 panic 的原因。
+- 临时 SHNGROOT v2 文件共 17,603,493,888 字节，首块 SHA-256 为 `d93a00b589d64b7e0757aa40288aaa927a5364382ec5a0dd08faa3629d9a7d8b`。写入后重新打开，复核三份逻辑卷及三份独立 .vroot 表，成功后确认临时目录已清理。未挂载、刷写或将组合文件交给 QEMU。
+- 原厂 dtre IM4P 的 SHA-256 为 `7810505c5da4894725aed79b21ba673d651fc9fddaf04aafce58ab6f8cd65797`。本次本地解码其 LZFSE 数据区间 [55, 106593)，输出 897,420 字节，与末尾声明相符，SHA-256 为 `b9a50b3f7699d8d8718b844cda246b3e3232aeee812f2216367502f48b6e644d`。日常 image4 命令在核对原件后复用该解压摘要。修正 UUID 的 beta.6 重定位前 ADT 为 13,604 字节，SHA-256 为 `bc141dfffe22a56b64c358d1b6502e75ef3eb0091a768eb267902275a35accfc`。原厂票据中的内核及设备树均与当前启动输入不一致。
+- 主机记录位于 `out/dev/20261229T054017.322114Z/`，包括 apfs-seals.json、roundtrip.json、image4-adt.json。保留所有原有认证检查，未向设备树或 NVRAM 发布摘要。
+
+复测时将下列文件名替换为已提取逻辑镜像的路径。封印检查需要上文的原厂票据及组件。组合回读需要已存在的普通临时目录及约 19 GB 可用空间。进度按数据流分别计数，100% 表示该流已读完，最终判定见 JSON。
+
+```powershell
+$media = @('--os','141-22233-021.dmg','--systemos','141-22145-021.dmg','--app','141-22106-021.dmg')
+python scripts/dev.py volumes @media --seals --progress --json
+python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
+```
+
+**模拟复测。** 同目录 board-final.log 与 051511 轮的 software-service.log 对比 unchanged，仍在首次清单查询后触发 magazine 7。完整回归 `out/dev/20261229T055811.103061Z/summary.json` 通过 84 项单测及七组 ARM64 QEMU，逐组对比 unchanged。没有新增实机结果。下一步需要可核验的已安装系统卷和覆盖实际启动集合的受支持交接机制。

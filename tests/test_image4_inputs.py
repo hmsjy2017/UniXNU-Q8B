@@ -34,6 +34,10 @@ class Image4Inputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'original krnl'):
                 audit.check_digest(body, 'krnl', 25, digest, path)
 
+    def test_reject_unpinned_reference_tree(self):
+        with self.assertRaisesRegex(ValueError, 'dtre IM4P'):
+            audit.adt_comparison(bytes(106603), bytes(13604))
+
     def test_require_paired_candidate(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

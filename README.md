@@ -34,11 +34,11 @@ python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --j
 
 成功后按返回的 `archive` 查找 ZIP，或使用同一目录的 `usb/EFI`。此命令只写本地输出，未写入物理测试盘。按[实机说明](ci/APFS-image4.txt)操作。QEMU 直接启动内核，不覆盖 UEFI 交接。该诊断与 beta.5 的 dyld 对照分开验收。
 
-[离线票据核对](evidence/Q8B-ignition.md#beta6-实机验证)也可直接接收该包的 `usb` 根目录。使用 `python scripts/dev.py image4 <USB目录> --json` 检查部署前载荷，结果中的 `staged_usb.md0_uuid_matches` 比对实际 APFS 卷与设备树，原包为 false，修正包为 true。核对通过仅表示输入符合诊断预期，授权状态另见 `boot_authenticated`。
+[离线票据核对](evidence/Q8B-ignition.md#beta6-实机验证)也可直接接收该包的 `usb` 根目录。使用 `python scripts/dev.py image4 <USB目录> --json` 检查部署前载荷，结果中的 `staged_usb.md0_uuid_matches` 比对实际 APFS 卷与设备树，原包为 false，修正包为 true。另查 `adt_before_relocation.original_adt_match` 是否与原厂设备树一致。核对通过仅表示输入符合诊断预期，授权状态另见 `boot_authenticated`。
 
 ## 一键开发与回归
 
-使用 `python scripts/dev.py volumes --json` [核验小米同版签名头](evidence/Q8B-ignition.md#小米卷策略与实际介质)。提供原始逻辑卷或组合镜像后可另查卷内容和块表。该命令只读，不会向 Q8B 发布启动清单。
+使用 `python scripts/dev.py volumes --json` [核验小米同版签名头](evidence/Q8B-ignition.md#小米卷策略与实际介质)。提供原始逻辑卷后，使用 `--seals` 复核票据和 APFS 封印元数据，或用 `--roundtrip <临时目录>` 在普通文件中组合并回读三卷和独立块表。加 `--progress` 可在标准错误流查看每个数据流的进度、平均速度与剩余时间，JSON 可单独重定向。[26C5035r 实测](evidence/Q8B-ignition.md#三卷回读与封印核对)中三卷回读通过，OS 恢复卷缺少封印，封印核对返回非零。工具不写入设备，不发布启动清单。
 
 内核分支 `port/q8b-kernel` 的代码推送触发 [主机检查](.github/workflows/kernel-check.yml)，验证文件摘要、小米同版策略头签名和单测。该任务无需 Apple 文件，不编译 XNU。另用 `python scripts/dev.py image4 out/v09/beta6/52345175600/software-service --json` 做[本地离线票据核对](evidence/Q8B-ignition.md#同版原厂票据)。
 

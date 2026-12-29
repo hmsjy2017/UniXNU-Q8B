@@ -421,13 +421,16 @@ def cli():
     refs.add_argument('--kit', type=Path)
     refs.add_argument('--check', action='store_true', help='require matching revisions, clean tracked files and paths')
     volumes = commands.add_parser('volumes', help='check sheng reference signatures and optional logical images')
+    volumes.add_argument('--progress', action='store_true', help='report per-stream bytes, speed and ETA on stderr')
+    volumes.add_argument('--roundtrip', type=Path, metavar='DIR', help='assemble and read back a temporary SHNGROOT v2 file')
     volumes.add_argument('--userdata', type=Path, help='read-only SHNGROOT image with OS and SystemOS')
+    volumes.add_argument('--seals', action='store_true', help='also compare individual APFS trees with original signed root components')
     volumes.add_argument('--os', type=Path)
     volumes.add_argument('--systemos', type=Path)
     volumes.add_argument('--app', type=Path)
     tickets = commands.add_parser('image4', help='audit original tickets against a distinct Q8B collection')
     tickets.add_argument('candidate', type=Path, help='collection directory or staged beta.6 USB root')
-    tickets.add_argument('--fetch', action='store_true', help='fetch missing tickets and small components from the pinned IPSW')
+    tickets.add_argument('--fetch', action='store_true', help='fetch tickets, original components and the 79 MB canonical metadata from the pinned IPSW')
     board = commands.add_parser('board-probe', help='stage and QEMU-check a local beta.6 Image4 USB diagnostic')
     board.add_argument('candidate', type=Path, help='pinned software-service directory')
     board.add_argument('--kit', type=Path)
@@ -467,7 +470,8 @@ def dispatch(args):
     if args.command == 'volumes':
         import volume_policies
         return volume_policies.compare(Path(environment()['UNIXNU']),
-                                       {r: getattr(args, r.lower()) for r in volume_policies.ROLES}, args.userdata)
+                                       {r: getattr(args, r.lower()) for r in volume_policies.ROLES},
+                                       args.userdata, seals=args.seals, scratch=args.roundtrip, progress=args.progress)
     if args.command == 'image4':
         import image4_inputs
         return image4_inputs.audit(args.candidate, Path(environment()['UNIXNU']) if args.fetch else None)

@@ -63,6 +63,8 @@ def fetch_inputs(up):
     LOCAL.mkdir(parents=True, exist_ok=True)
     with ipsw.zip as archive:
         items = [('BuildManifest.plist', 'BuildManifest.plist', MANIFEST)]
+        items.append(('141-22233-021.dmg.aea.mtree', 'Firmware/141-22233-021.dmg.aea.mtree',
+                      '1b6698c1482d4f02b58623a422b71075db8ed99ff7894bb6b50d78ed5a7d9196'))
         for name, prefix in [('apticket', ''), ('cryptex1', 'cryptex1/')]:
             member = f'Firmware/Manifests/restore/{prefix}macOS Customer/apticket.k114cap.im4m'
             items.append((name+'.im4m', member, TICKETS[name][0]))
@@ -176,6 +178,42 @@ def candidate_digest(candidate, meta=None):
     return actual
 
 
+def original_tickets(*, canonical=False):
+    manifest = plistlib.loads(pinned((LOCAL/'BuildManifest.plist').read_bytes(), MANIFEST, 'BuildManifest'))
+    matches = [item for item in manifest['BuildIdentities']
+               if item['Info']['DeviceClass'] == 'k114cap' and item['Info']['Variant'] == 'macOS Customer']
+    require(len(matches) == 1 and manifest['ProductBuildVersion'] == BUILD, 'wrong customer identity')
+    components = matches[0]['Manifest']
+    kernel = pinned((KERNEL/'kernelcache.decompressed').read_bytes(), CACHE_SHA, 'reference kernel')
+    report = {}
+    for name, records in COMPONENTS.items():
+        if canonical and name == 'apticket':
+            records = [*records, ('Ap,SystemVolumeCanonicalMetadata', 'msys', 3735, LOCAL)]
+        body = verify_ticket(name, (LOCAL/(name+'.im4m')).read_bytes(), kernel)
+        tags = []
+        for component, tag, offset, folder in records:
+            entry = components[component]
+            path = folder/Path(entry['Info']['Path']).name
+            check_digest(body, tag, offset, entry['Digest'], path)
+            tags.append(tag)
+        report[name] = dict(issuer_signature=True, set_signature=True, original_digests=tags)
+    return components, report
+
+
+def adt_comparison(original, candidate):
+    """Compare uncompressed bytes by SHA-256, before any EFI relocation.
+
+    The reference digest is pinned from the decoded k114cap LZFSE stream.
+    Only use it for that exact, independently ticket-checked IM4P.
+    """
+    pinned(original, '7810505c5da4894725aed79b21ba673d651fc9fddaf04aafce58ab6f8cd65797', 'dtre IM4P')
+    size = int.from_bytes(original[-3:], 'big')
+    reference = 'b9a50b3f7699d8d8718b844cda246b3e3232aeee812f2216367502f48b6e644d'
+    return dict(reference_bytes=size, reference_sha256=reference, candidate_bytes=len(candidate),
+                candidate_sha256=hashlib.sha256(candidate).hexdigest(),
+                original_adt_match=len(candidate) == size and hashlib.sha256(candidate).hexdigest() == reference)
+
+
 def audit(candidate, fetch_from=None):
     meta = json.loads((candidate/'build.json').read_bytes())
     actual = candidate_digest(candidate, meta)
@@ -185,30 +223,18 @@ def audit(candidate, fetch_from=None):
                 fetch_inputs(fetch_from)
             except ImportError as exc:
                 raise ValueError('missing UniXNU IPSW reader, check UNIXNU') from exc
-    manifest = plistlib.loads(pinned((LOCAL/'BuildManifest.plist').read_bytes(), MANIFEST, 'BuildManifest'))
-    matches = [item for item in manifest['BuildIdentities']
-               if item['Info']['DeviceClass'] == 'k114cap' and item['Info']['Variant'] == 'macOS Customer']
-    require(len(matches) == 1 and manifest['ProductBuildVersion'] == BUILD, 'wrong customer identity')
-    components = matches[0]['Manifest']
-    kernel = pinned((KERNEL/'kernelcache.decompressed').read_bytes(), CACHE_SHA, 'reference kernel')
-    report = {}
-    for name, records in COMPONENTS.items():
-        body = verify_ticket(name, (LOCAL/(name+'.im4m')).read_bytes(), kernel)
-        tags = []
-        for component, tag, offset, folder in records:
-            entry = components[component]
-            path = folder/Path(entry['Info']['Path']).name
-            check_digest(body, tag, offset, entry['Digest'], path)
-            tags.append(tag)
-        report[name] = dict(issuer_signature=True, set_signature=True, original_digests=tags)
+    components, report = original_tickets()
     # Compare at the decompressed collection level, never the IM4P vs Mach-O.
     result = dict(build=BUILD, identity='k114cap / macOS Customer', tickets=report,
                   reference_collection_sha256=CACHE_SHA, candidate_sha256=actual,
                   original_collection_match=False, image4_policy_evaluated=False,
                   boot_authenticated=False, handoff_written=False)
+    dtre = (LOCAL/Path(components['DeviceTree']['Info']['Path']).name).read_bytes()
     if 'package_version' in meta:
         original = RESTORE/Path(components['StaticTrustCache']['Info']['Path']).name
-        result['staged_usb'] = board_inputs(candidate, meta, actual, original)
+        staged = result['staged_usb'] = board_inputs(candidate, meta, actual, original)
+        tree = (candidate/'EFI/UniXNU/Payloads/kernel.macho.adt').read_bytes()
+        result['adt_before_relocation'] = adt_comparison(dtre, pinned(tree, staged['adt_before_relocation_sha256'], 'ADT'))
         return result
     payloads = ROOT/'out/v09/beta5/usb/EFI/UniXNU/Payloads'
     require(sha(payloads/'kernel.macho.trustcache') == STATIC_SHA, 'wrong beta.5 trust cache')
@@ -220,7 +246,7 @@ def audit(candidate, fetch_from=None):
     proxy = decode(archived)['chosen']['nvram-proxy-data']
     pinned(proxy, EMPTY_CHRP, 'empty CHRP bank')
     strict = root_policy(archived, archived=True)
-    return dict(result, archived_lp_sip1=flag,
+    return dict(result, adt_before_relocation=adt_comparison(dtre, strict), archived_lp_sip1=flag,
                 strict_lp_sip1=int.from_bytes(decode(strict)['chosen']['asmb']['lp-sip1'], 'little'),
                 strict_adt_before_relocation_sha256=hashlib.sha256(strict).hexdigest(),
                 empty_nvram_proxy_bytes=len(proxy), beta5_adt_sha256=adt)
