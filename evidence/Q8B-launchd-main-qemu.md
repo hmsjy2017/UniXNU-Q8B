@@ -103,3 +103,27 @@ python -B out/dev/aes-full/run_abort_probe.py `
 - 将 guest serial 输出改写到文件（`-serial file:...`）后日志为 0 字节，该配置下无法用串口捕获 launchd 控制台消息。
 
 因此当前卡点已从“未到达 launchd main”变为：**launchd PID 1 已执行主程序并保持存活，PID 2 `launchd` 子进程以状态 1 退出一次，服务进程未出现**。下一步应定位 PID 2 的创建者/退出来源与启动配置（服务卷内容、`/dev/console`、bootstrap/Mach 服务或 launchd 子进程职责），继续在保持认证检查不变的前提下推进 services/syslogd。
+
+## 6. PID 2 launchd 退出原因：launchd 尝试启动 `/usr/libexec/rc.temporaryDataVolume`
+
+在 QEMU probe 中增加对 `_posix_spawn` / `_execve` 的只读跟踪（`Q8B_TRACE_SPAWN=1`，结果 `manifest/trustcache-probe/spawn-trace.json`）后，捕获到 launchd PID 1 的 spawn 调用：
+
+```text
+kind=posix_spawn
+proc=0xfffffff535580f90 (PID 1)
+path=/usr/libexec/rc.temporaryDataVolume
+```
+
+同时确认该子进程：
+
+- `pid=2`、`ppid=1`、`name=launchd`（fork 后 exec 未完成，comm 仍为 launchd）
+- 退出 `rv=1`（一次）
+
+因此 PID 2 不是第二个常驻 launchd，而是 PID 1 launchd 为执行 `/usr/libexec/rc.temporaryDataVolume` 创建的子进程；该路径在 62 文件服务卷中不存在，`posix_spawn` 失败后子进程退出 1，launchd PID 1 保持存活但未继续拉起服务。
+
+补充对照：
+
+- 已检查原厂 Restore DMG（`141-22079-021.dmg`）目录；其中没有 `usr/libexec/rc.temporaryDataVolume`（该 helper 属于完整 macOS 系统卷，而不是 Restore 60 文件集）。
+- 在 QEMU-only 服务卷中额外加入原厂 `sbin/mount`（从 Restore DMG 提取，SHA-256 `0d6429c5…`）后，`/usr/libexec/rc.temporaryDataVolume` 仍缺失，PID 2 仍以 rv=1 退出一次，`service_processes=[]`；`sbin/mount` 本身还依赖 CoreFoundation/APFS/IOKit/Foundation，这些也不在 62 文件卷内。该对照排除“仅缺 mount”作为当前唯一原因，进一步支持 rc helper 缺失是当前直接阻塞。
+
+下一步需要从**原始 26C5035r 完整 macOS 系统卷/IPSW**取得 `/usr/libexec/rc.temporaryDataVolume` 及其运行期依赖（以及对应的原厂信任缓存条目），以 QEMU-only 附加文件的方式加入测试卷；不得用不同版本/伪造文件替代，不得修改 AMFI/代码签名检查。

@@ -15,7 +15,7 @@
 | QEMU 四组 provider 对照 | **已通过**（无清单；software-service 按预期停在 magazine 7） |
 | QEMU 原厂 IM4M 独立清单实验 | **核心路径已通过到 ignition**：nonce 返回 `0x0`、nonce_key_uses=10、Image4 完成、ignition_blob 返回 0、ignition sysctl 132 字节 |
 | QEMU `launchd` 主程序 | **已到达**：QEMU-only 原厂 RestoreTrustCache v2 bundle 后 `launchd_main=true`，主程序首条指令执行到 `main+4`；随后 `stop=exit` |
-| QEMU 服务进程 | **未到达**：`service_processes=[]`；PID 1 launchd 保持存活，其子进程 PID 2 launchd（ppid=1）以 exit status 1 退出一次（经修正断点步进后确认，非循环），原因待定位 |
+| QEMU 服务进程 | **未到达**：`service_processes=[]`；根因已定位：PID 1 launchd 执行 `posix_spawn("/usr/libexec/rc.temporaryDataVolume")`，该 helper 不在 62/63 文件服务卷中，子进程（PID 2，comm 仍 launchd）exec 失败后 exit 1；launchd 保持存活但未拉起服务 |
 | 实机新构建验证 | **未进行**；目前全部为 QEMU/主机结论 |
 | 实机早期启动认证 | **仍阻塞**：现有 beta.6 证据缺 `/chosen/boot-manifest-hash`、NVRAM `krn.zine`，Image4 首次 magazine 读返回 7；不得伪造清单/摘要绕过 |
 
@@ -34,7 +34,7 @@
 | L3 QEMU | 原厂 IM4M 独立清单实验（QEMU-only） | 已到 ignition | `out/v09/beta7/52534619450/manifest/with-im4m.json` | 见下方关键观测；不是实机，也不是认证结论 |
 | L3 QEMU | 无清单对照 | 符合预期 | `manifest/without-im4m.json` | panic `Image4: unable to initialize magazine: 7`；dyld/Image4 完成/nonce 均未进入 |
 | L4 用户态 | `launchd_main` | **已通过（QEMU）** | `manifest/trustcache-probe/result.json`；`evidence/Q8B-launchd-main-qemu.md` | 原厂 RestoreTrustCache 条目转换为 QEMU-only v2 bundle（条目未改）后：`launchd_main=true`，base `0x10242c000`、`main_pc=0x102442a90`、执行到 `main+4=0x102442a94` EL0；`stop=exit` |
-| L4 服务 | syslogd 等服务进程 | **未到达/下一项** | `manifest/trustcache-probe/result.json`：`service_processes=[]` | 忽略非 init 退出并正确越过 `_exit1` 断点后 `stop=sample_end`，`launchd_main=true`；PID 1 launchd（observed_init=true）存活，PID 2 launchd（observed_init=false，ppid=1）以 exit status 1 退出一次，随后进程表仅剩 PID 1 launchd 与 kernel_task；串口日志 0 字节；尚未观察到 services |
+| L4 服务 | syslogd 等服务进程 | **未到达/外部输入阻塞** | `manifest/trustcache-probe/result.json`、`spawn-trace.json` | `_posix_spawn` 路径为 `/usr/libexec/rc.temporaryDataVolume`，该文件不在 Restore DMG/62 文件卷/63 文件卷；子进程 PID 2 launchd（ppid=1）exit 1 一次，PID 1 存活，进程表仅剩 launchd(PID 1) 与 kernel_task；串口日志 0 字节；未观察到 services |
 | L5 实机 | 新完整上游实板运行 | **未进行** | 无实板新日志 | 需先解决可信启动前提并制作实机包 |
 | L5 实机认证 | Image4/AMFI/代码签名/StaticTrustCache/CSR/APFS | 保留未改 | 本轮未改认证层 | QEMU 原厂 IM4M 不为重建集合/测试卷签名；不能宣称认证通过 |
 
@@ -85,14 +85,18 @@
   - 在 QEMU-only 路径中研究如何合法提供原厂 v1 `rtsc` 缓存（加载原厂 v1，或在条目不变的前提下提供其 v2 表示）；不得修改代码签名、AMFI 检查或伪造 trust cache 条目。
   - 验收：`abort_with_payload` 不再因 libSystem 代码签名触发，观测到 `launchd_main=true` 或明确记录新的真实阻塞。
   - 结果：构造 QEMU-only bundle：模块 0 为原始 StaticTrustCache（原样 445,656 字节），模块 1 为原厂 RestoreTrustCache v1 条目转 v2 容器（1,058 条 CDHash/类型不变，仅版本字段 1→2 与每条追加 2 字节零；bundle SHA-256 `14a6ba09…`），由 `out/dev/aes-full/qemu_md0_probe.py` 使用，不改仓库认证检查/实机包。结果 `stop=exit`、**`launchd_main=true`**、`launchd_base=0x10242c000`、`main_offset=0x16a90`、`main_pc=0x102442a90`；单步触发 demand-page fault 后继续，在 `main+4=0x102442a94` EL0 命中。nonce 返回 `0x0`、`nonce_key_uses=10`、`local_hw=0`、KAT=1/registered=1、Image4 完成、ignition_blob 返回 0、ignition sysctl 成功（132 字节）。详见 `evidence/Q8B-launchd-main-qemu.md`。
-- [~] **P0-4 诊断 launchd `stop=exit` / 推进服务进程（下一项）**
-  - 当前 QEMU 结果：首个 `_exit1` 为 PID 2 `launchd`（ppid=1，rv=1）；正确越过该非 init 退出断点后 `stop=sample_end`，`service_processes=[]`，PID 2 launchd 仅退出一次（早先 12,875 次为 probe 未越过断点导致的重复命中），PID 1 launchd 存活，进程表只剩 launchd(PID 1) 与 kernel_task。串口日志为 0 字节。
-  - 目标：确定 PID 2 launchd 的来源/退出原因以及服务进程未出现的原因（服务配置/卷不完整、`/dev/console`/bootstrap/Mach 服务、子进程职责或新的策略/认证拒绝）；在保持认证检查不变的前提下推进到 `services/syslogd`。
+- [x] **P0-4 诊断 launchd `stop=exit`**
+  - 结果：首个 `_exit1` 为 PID 2 `launchd`（ppid=1，rv=1）；正确越过该非 init 退出断点后 `stop=sample_end`，`service_processes=[]`，PID 2 launchd 仅退出一次（早先 12,875 次为 probe 未越过断点导致的重复命中），PID 1 launchd 存活，进程表只剩 launchd(PID 1) 与 kernel_task。串口日志 0 字节。
+  - 通过 `_posix_spawn`/`_execve` 跟踪确认：launchd PID 1 调用 `posix_spawn(path="/usr/libexec/rc.temporaryDataVolume")`；该 helper 不在 62 文件卷、63 文件 xpcproxy 卷或 Restore DMG 中，属于完整 macOS 系统卷；子进程 exec 失败后 exit 1，comm 仍为 launchd。额外加入原厂 `sbin/mount` 不能解决。
+- [!] **P0-5 获取原始 26C5035r 系统卷中的 `rc.temporaryDataVolume` 及依赖（外部输入阻塞）**
+  - 需要用户/资产提供原始 macOS 27.3 26C5035r 完整系统卷或 IPSW（含 `/usr/libexec/rc.temporaryDataVolume` 及其直接/间接依赖和对应原厂信任缓存条目）。
+  - 不得用不同版本/伪造 helper 替代；不得关闭 AMFI/代码签名。取得后以 QEMU-only 附加文件方式加入服务卷并重新跟踪 launchd 的下一步 spawn。
+- [~] **P0-6 在取得 helper 后推进到 `services/syslogd`（下一项）**
   - 验收：新的 QEMU 结果解释退出原因；若推进成功，记录服务进程、持续运行与日志可用性。
-- [ ] **P0-5 最小变量 QEMU 对照**
+- [ ] **P0-7 最小变量 QEMU 对照**
   - 在 QEMU-only 清单路径下比较：62 文件 syslogd 卷 vs 63 文件 xpcproxy 卷；必要时加服务/动态库；保持 Image4/AMFI/卷认证不变。
   - 验收：日志与 `system.json` 保存到新的 `out/dev/<ts>/`，不覆盖旧基线。
-- [ ] **P0-6 观测服务进程并验证持续运行**
+- [ ] **P0-8 观测服务进程并验证持续运行**
   - 验收：`goal=services/syslogd` 下 `service_processes` 出现目标进程；区分进程出现、服务可用与稳定运行。
 
 ### P1 — 工具与可复核性
@@ -129,10 +133,11 @@
 
 ## 4. 用户现在需要做什么
 
-1. **确认实机条件**：是否已有可联机/可刷写的 Q8B 实板、USB 启动介质与日志采集方式；以及何时可以进行实机试验。当前我不需要你为 QEMU 诊断做额外操作。
-2. **确认可信启动路径**：实机不能使用伪造的 `boot-manifest-hash`。请确认你是否能提供合法可信的原厂/owner 启动清单路径；若没有，实机将仍更早卡在 Image4 magazine 7，无法进入 SoftwareAES 实测。
-3. **保留现有证据**：不要覆盖 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0`；新的构建/QEMU 产物统一放到 `out/v09/beta7/52534619450/` 或新的时间戳目录。
-4. **等待进度更新**：当前由我继续 P0-1/P0-2；阶段结果会更新到本文件，并在本会话汇报。
+1. **提供原始 26C5035r 完整系统卷/IPSW（当前最需要）**：QEMU 推进到 services 需要原始 `/usr/libexec/rc.temporaryDataVolume` 及其直接/间接依赖；本地现有 Restore DMG 和 62/63 文件服务卷不含该 helper。请提供原始 macOS 27.3 26C5035r 完整系统卷、IPSW 或该原始提取目录（含可核对摘要/信任缓存）。
+2. **确认实机条件**：是否已有可联机/可刷写的 Q8B 实板、USB 启动介质与日志采集方式；以及何时可以进行实机试验。
+3. **确认可信启动路径**：实机不能使用伪造的 `boot-manifest-hash`。请确认你是否能提供合法可信的原厂/owner 启动清单路径；若没有，实机将仍更早卡在 Image4 magazine 7，无法进入 SoftwareAES 实测。
+4. **保留现有证据**：不要覆盖 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0`；新的构建/QEMU 产物统一放到 `out/v09/beta7/52534619450/` 或新的时间戳目录。
+5. **等待进度更新**：当前由我继续 P0-5/P0-6；阶段结果会更新到本文件，并在本会话汇报。
 
 ## 5. 相关产物
 
