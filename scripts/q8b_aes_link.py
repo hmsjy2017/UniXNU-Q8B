@@ -63,7 +63,7 @@ def build():
     armcpu = subprocess.check_output(['python3', ROOT/'scripts/q8b_armcpu.py'], text=True).strip()
     inputs = [work/(name+'.o') for name in ('Q8BSoftwareAES', 'NativeRamBlock', 'Q8BRamBlockBindings',
                                              'Q8BRamBlockStubs', 'methods', 'addresses')]
-    env = dict(os.environ, XNU_EXTRA_CFLAGS=flags[1]+' -DQ8B_SOFTWARE_AES=1 -DQ8B_NATIVE_RAM_BLOCK=1')
+    env = dict(os.environ, XNU_EXTRA_CFLAGS=flags[1]+' -DQ8B_SOFTWARE_AES=1 -DXNU_NATIVE_RAM_BLOCK=1')
     bsd = native.parent/'bsd/DEVELOPMENT/bsd_init.o'
     tables = native.parent/'iokit/DEVELOPMENT/KernelConfigTables.o'
     tables_cpo = native.parent/'iokit/DEVELOPMENT/KernelConfigTables.cpo'
