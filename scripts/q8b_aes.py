@@ -14,12 +14,17 @@ from collection import BASE
 REV = 'f0a748968973a1eb865d431e358cf1be902dbb11'
 SOURCE = '7bf55cb0d8913a83941b05ea776defe5eb194cb1c29be805fbc7e3d2c8755479'
 HEADER = '2b3f65a6244a20b23429725d16cdff87e36331602b893e863ebc44578a74dcf7'
-PREPARED = 'bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e'
+# Current rule: the prepared normal variant is the complete, unmodified upstream
+# source at the pinned revision.  No identity hooks or selector branches are
+# removed.  Its digest therefore equals SOURCE.
+PREPARED = SOURCE
 # SHA-256 of the 285 little-endian uint16 discriminators in the original
 # mac17j 26C5035r IOAESAccelerator vtable, also checked against Q8B beta.5.
 SLOTS = 285
 DIVERSITY = '74f381c33f51aec05b898c4149f45043f975cfcf171c8ae818f56b8206e1bb47'
-BAD_KAT = 'a577b4b2c832d9cfd69195b7edf510983b16c3a72341697028fd0c7bdb3e0f5b'
+# The isolated negative control changes only the first known-answer byte of the
+# complete upstream source (0x76 -> 0x77) to force the existing KAT to fail.
+BAD_KAT = '85addf1778c411c6ee6c4fc68538b085da87cebe920e860f0731541891d227ca'
 FAMILY = 'com.apple.iokit.IOCryptoAcceleratorFamily'
 META = '__ZN16IOAESAccelerator10gMetaClassE'
 OFFSETS = Path(__file__).with_name('q8b_aes_offsets.json')
@@ -90,25 +95,36 @@ def check_link(kc, branches):
 def prepare(source, dest):
     cpp, header = source/'NativeAES.cpp', source/'OriginalAESABI.h'
     require(sha(cpp) == SOURCE and sha(header) == HEADER, 'expected SoftwareAES ' + REV)
-    code = cpp.read_text(encoding='utf-8')
-    # Remove all identity hooks and key derivation from this private source copy.
-    # Enforce selector zero for both queries and actual requests, including during POST.
-    code = code[:code.index('// Optional board / AKS hooks')] + '}\n\n' + code[code.index('class NativeAES :'):]
-    code = (code[:code.index('    const unsigned sel = selector')] +
-            '    const bool supported = selector == 0U;\n' +
-            code[code.index('    __atomic_fetch_add(&native_aes_key_queries'):])
-    code = (code[:code.index('  const unsigned rawSel')] +
-            '  if (key->selector != 0U || op > 5U) {\n' + code[code.index('    if (key->selector) {'):])
-    code = code.replace('  gInKnownAnswerTest = true;\n', '').replace('  gInKnownAnswerTest = false;\n', '')
-    require(hashlib.sha256(code.encode()).hexdigest() == PREPARED, 'unexpected prepared driver')
-    require(not any(x in code for x in ('derivedDeviceKey', 'localHardwareSelectorsEnabled', 'gInKnownAnswerTest',
-                                        'unique-chip-id', 'native_aks_', '0x7fffffffU')), 'unexpected key handling')
-    require(code.index('key.selector = 2001;') < code.index('knownAnswerTest(this)') <
-            code.index('if (native_aes_kat_status != 1) return false;') < code.index('registerService();'),
+    code = cpp.read_bytes()
+    require(hashlib.sha256(code).hexdigest() == PREPARED, 'unexpected prepared driver')
+    # Keep the complete upstream compatibility layer.  These checks only prove
+    # the pinned bytes were not truncated; they do not rewrite them.
+    for marker in (b'// Optional board / AKS hooks',
+                   b'__attribute__((weak)) bool native_aks_state_enabled',
+                   b'__attribute__((weak)) size_t native_aks_device_id',
+                   b'__attribute__((weak)) int native_aes_local_hardware_selectors',
+                   b'kNonceEntangleSelector = 0x8a4',
+                   b'kFairPlayLocalKeySelector = 0x899',
+                   b'kFairPlayStreamingKeySelector = 0x89c',
+                   b'static bool derivedDeviceKey',
+                   b'static bool deriveLocalHardwareKey',
+                   b'static bool gInKnownAnswerTest',
+                   b'if (gInKnownAnswerTest) return false;',
+                   b'derivedDeviceKey(kNonceKeyLabel',
+                   b'derivedDeviceKey(kFairPlayKeyLabel',
+                   b'derivedDeviceKey(kFairPlayStreamingKeyLabel',
+                   b'deriveLocalHardwareKey(sel, key->bits, &derived)',
+                   b'gInKnownAnswerTest = true;',
+                   b'gInKnownAnswerTest = false;',
+                   b'if (native_aes_kat_status != 1) return false;',
+                   b'registerService();'):
+        require(marker in code, 'missing upstream compatibility feature ' + marker.decode())
+    require(code.index(b'key.selector = 2001;') < code.index(b'knownAnswerTest(this)') <
+            code.index(b'if (native_aes_kat_status != 1) return false;') < code.index(b'registerService();'),
             'missing self-test or registration guard')
     dest.mkdir(parents=True, exist_ok=False)
     (dest/header.name).write_bytes(header.read_bytes())
-    (dest/cpp.name).write_bytes(code.encode())
+    (dest/cpp.name).write_bytes(code)
 
 
 def compile_command(recipe, tree, work, stem='NativeAES'):

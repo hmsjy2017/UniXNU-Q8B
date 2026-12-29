@@ -992,10 +992,13 @@ def _analyze_encrypt_init(ctx, md, resolver, pins):
         'ioaes_accelerator_service_lookup_calls': service_lookup,
         'safe_meta_cast_call': safe_cast,
         'crypto_service_global_store': store_crypto,
-        'prepared_driver_note': 'In the beta.5 SoftwareAES source, performAES(IOMemoryDescriptor...) returns '
-                                'kIOReturnUnsupported (0xe00002c7) for selector 0x8a4 because the prepared copy '
-                                'accepts only selector 0; Image4 does not query isKeySupported before calling. '
-                                '(Source-level, not executed.)',
+        'prepared_driver_note': 'The pinned upstream SoftwareAES source (f0a7489) handles selector 0x8a4 for '
+                                'op 0 / bits 128 by deriving a per-device software key in derivedDeviceKey from '
+                                '/chosen/unique-chip-id (or the AKS hooks) and then running AES; the current '
+                                'prepared copy keeps that complete upstream code unmodified. Older prepared '
+                                'copies that stripped the identity hooks returned kIOReturnUnsupported '
+                                '(0xe00002c7); Image4 does not query isKeySupported before calling. '
+                                '(Source-level note only; actual request results must come from build/QEMU logs.)',
     }
 
 
