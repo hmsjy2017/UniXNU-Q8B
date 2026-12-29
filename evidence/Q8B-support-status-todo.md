@@ -94,6 +94,7 @@
   - 原始 IPSW（profile）：`https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw`，总大小 27,206,093,542 字节（HEAD 200）；其中完整系统 `OS` 组件为 11,408,506,880 字节的 `141-22233-021.dmg.aea`（AEA 加密），`Cryptex1,SystemOS` 2,483,027,968 字节，`BaseSystem` 1,308,622,848 字节；本地只有 `RestoreRamDisk` 385,875,995 字节。
   - 已远程解出并检查较小的 `Cryptex1,AppOS`（`141-22106-021.dmg`，54,525,952 字节）：`usr/libexec` 只有 Safari/浏览器组件，无 `rc.temporaryDataVolume`；该 helper 不在 AppOS cryptex。
   - 已取得跨平台 blacktop `ipsw`（经 `proxy.picx.top`），可纯 Go 解密 AEA；解出 `Cryptex1,SystemOS`（2.48 GB AEA → 2.92 GB DMG），其仅含 `System/Library/...` 框架，无 `usr/libexec/rc.temporaryDataVolume`；当前正在后台下载 `OS`（11.4 GB AEA）以在基础系统卷中查找 helper。
+  - 已下载/解密 `OS`（14.49 GB DMG）与 `BaseSystem`（1.81 GB DMG）；helper 在 BaseSystem：`rc.temporaryDataVolume` 是指向 `/usr/libexec/rc_script_wrapper` 的 symlink，配套 `rc.temporaryDataVolume.sh` 需要 BaseSystem 用户态。`Ap,BaseSystemTrustCache`（v2，1,108 条）已覆盖 `rc_script_wrapper`、`bs-data-tasks`、`prebootensurer`、`setlanguage`、`ditto`、`bin/sh` 等 BaseSystem 二进制；其额外依赖（CoreFoundation、IOKit、APFS、Foundation、Bom 等）需从 BaseSystem 提取。下一步构造 QEMU-only 增强服务卷并合入该信任缓存模块。
   - 不得用不同版本/伪造 helper 替代；不得关闭 AMFI/代码签名。取得后以 QEMU-only 附加文件方式加入服务卷并重新跟踪 launchd 的下一步 spawn。
 - [~] **P0-6 构造 QEMU-only BaseSystem 级服务卷并推进 `launchd` 后启动（下一项）**
   - 以原始 BaseSystem 用户态与目录模板为基础构建可启动的测试卷（或在 QEMU probe 中扩展 128 MiB 服务卷限制并使用较大 APFS 卷），保持原厂文件、AMFI/代码签名/信任缓存检查不变。
@@ -120,6 +121,14 @@
 - [!] **P2-1 可信启动前置条件**
   - 现状：Q8B 实板 ADT 缺 `boot-manifest-hash`、`/chosen/gid-aes-key`、`/chosen/entangle-nonce`、`manifest-properties` 为空；无 NVRAM `krn.zine`；旧 beta.6 实机/QEMU 在 Image4 magazine 首次读取返回 7。
   - 需要：合法可信的启动清单/策略/NVRAM 路径（原厂签名清单或 owner 密钥策略），不得伪造身份、签名、摘要或 `boot-manifest-hash`。
+  - 参考 1（sheng）：owner 私钥签名 VROOT01 策略（OS/SystemOS），内核 owner 公钥锚点验证后发布 `/chosen/boot-manifest-hash` 与 `/chosen/owner-boot-manifest-domain`。
+  - 参考 2（OnePlus Pad 2 Pro，已克隆到 `out/references/onepluspad-2pro-macos`，commit `8ed68e3`）：
+    - `boards/erhai/board.toml`：`lp-sip0=2`、`lp-sip1=1`，`boot-manifest-hash` 为 96 个十六进制零的占位值，另有 `owner-preboot-uuid` / `boot-uuid`；
+    - `kernel/patches/xnu-12377.121.6/droidvm/0032-k27-the-owner-boot-manifest-replaces-the-all-zero-bo.patch`：`native_owner_publish_boot_manifest` 在挂载 owner 卷后用真实 owner manifest 替换全零占位；
+    - `tools/build-support/kernel.py`：编译开关 `-DXNU_OWNER_BOOT_MANIFEST=1`、`-DXNU_OWNER_DATA_MOUNT=1`、`-DXNU_OWNER_CACHE_MOUNT=1`；
+    - `SECURITY.md` 明确：这是开发启动策略（unlocked bootloader / AVB NONE、`lp-sip1=1` 根卷不认证、占位 boot manifest），不是 Apple 安全启动/完整 SIP/密封启动；本地组装内核集合/信任缓存并支持 ad-hoc 签名的 arm64 程序，保留 AMFI 参数并不等于恢复 Apple 信任链；
+    - `boot/darwin/DarwinBoot/DarwinBoot.c` 约 672–680 行还有 `VROOTB01` 策略格式校验代码，可作为 owner policy 格式参考。
+  - 评估：Q8B 可优先参考 OnePlus Pad 2 Pro 的开发启动策略 + owner manifest 补丁路线（与 sheng owner 策略同属 owner 信任模型，但不是 Apple 签名）；需将对应 owner 卷挂载/manifest 发布/预启动卷逻辑移植到 Q8B 内核与 DarwinBoot，并在实机前完成 QEMU 对照；不得把占位值/测试注入值当作用户实机授权。
 - [ ] **P2-2 制作新实机测试包**
   - 当前 `q8b.yml` 的 `mode=prelink` 只产出 QEMU 输入，不产出实机 USB；需要 `mode=kernel` 或本地 `ci_usb.py`。
   - 验收：包内含完整上游 SoftwareAES；不包含 QEMU 临时清单；保留认证检查；保存包摘要。
