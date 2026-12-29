@@ -441,6 +441,7 @@ def cli():
     tickets = commands.add_parser('image4', help='audit original tickets against a distinct Q8B collection')
     tickets.add_argument('candidate', type=Path, help='collection directory or staged beta.6 USB root')
     tickets.add_argument('--fetch', action='store_true', help='fetch tickets, original components and the 79 MB canonical metadata from the pinned IPSW')
+    commands.add_parser('firmware-probe', help='build, boot and package the read-only ARM64 UEFI inventory')
     board = commands.add_parser('board-probe', help='stage and QEMU-check a local beta.6 Image4 USB diagnostic')
     board.add_argument('candidate', type=Path, help='pinned software-service directory')
     board.add_argument('--kit', type=Path)
@@ -485,6 +486,10 @@ def dispatch(args):
     if args.command == 'image4':
         import image4_inputs
         return image4_inputs.audit(args.candidate, Path(environment()['UNIXNU']) if args.fetch else None)
+    if args.command == 'firmware-probe':
+        import firmware_probe
+        folder = RUNS/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+        return firmware_probe.run(ROOT, folder, git_state())
     if args.command == 'board-probe':
         return board_probe(args, environment())
     if args.command == 'provider':

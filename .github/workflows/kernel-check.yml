@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/kernel-check.yml'
       - 'board.toml'
+      - 'Q8bPkg/**'
       - 'dts/**'
       - 'scripts/**'
       - 'tests/**'
@@ -53,8 +54,25 @@ jobs:
       - name: Install device tree compiler and ARM64 emulator
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends device-tree-compiler qemu-system-arm
+          sudo apt-get install -y --no-install-recommends device-tree-compiler qemu-system-arm qemu-efi-aarch64 clang lld
           qemu-system-aarch64 --version
+      - name: Fetch Mu headers for the isolated firmware probe
+        uses: actions/checkout@v7
+        with:
+          repository: microsoft/mu_basecore
+          ref: 6500085b307d2ff2b3631d58a53a48e6719a3a32
+          path: out/mu-6500085
+          persist-credentials: false
+          sparse-checkout: MdePkg/Include
+      - name: Test UEFI status handling and boot the standalone probe
+        run: |
+          include=out/mu-6500085/MdePkg/Include
+          clang -fshort-wchar -Wall -Wextra -Werror -isystem "$include" -isystem "$include/X64" tests/firmware_mock.c -o out/firmware-mock
+          out/firmware-mock
+          python scripts/dev.py firmware-probe || {
+            cat out/dev/*/firmware.log
+            exit 1
+          }
       - name: Run host tests without firmware
         run: |
           python scripts/dev.py test || {
