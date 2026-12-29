@@ -47,7 +47,8 @@ def build():
         if (ram/name).is_file():
             shutil.copyfile(ram/name, work/name)
     shutil.copyfile(ram/'NativeRamBlock.cpp', work/'NativeRamBlock.cpp')
-    run(*compile_command(recipe, tree, work, 'NativeRamBlock'), cwd=recipe['directory'])
+    run(*compile_command(recipe, tree, work, 'NativeRamBlock'),
+        '-I', str(tree/'build/storage-abi/include'), cwd=recipe['directory'])
     for name, lines in adapters().items():
         source = work/(name+'.S')
         source.write_text('\n'.join(lines)+'\n')
