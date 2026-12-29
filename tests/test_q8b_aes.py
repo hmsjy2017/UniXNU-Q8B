@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
 from q8b_aes_link import adapters
-from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, check_handoff, check_panic_site, check_root_path, trace_inputs
+from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, state, check_events, check_handoff, check_panic_site, check_root_path, trace_inputs
 from devlog import analyze
 
 
@@ -38,6 +38,27 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_provider_rejects_unexpected_key_counters(self):
+        names = ['q8b_aes_state', 'q8b_aes_family_result', 'native_aes_kat_status', 'native_aes_registered',
+                 'native_aes_completed', 'native_aes_unsupported_key', 'native_aes_local_hw_key_uses',
+                 'native_aes_nonce_key_uses', 'native_aes_bad_requests']
+        sym = {'_'+n: n for n in names}
+        values = dict.fromkeys(names, 0)
+        values.update(q8b_aes_state=6, native_aes_kat_status=1, native_aes_registered=1, native_aes_completed=3)
+
+        class CPU:
+            def memory(self, addr, size):
+                return struct.pack('<I', values[addr])[:size]
+
+        with redirect_stdout(io.StringIO()) as stream:
+            self.assertEqual(state(CPU(), sym), (6, 0, 1, 1))
+            observed = analyze(stream.getvalue())['observations']
+            for field in names[5:]:
+                self.assertEqual(observed[field], 0)
+                with self.subTest(field=field), patch.dict(values, {field: 1}):
+                    with self.assertRaisesRegex(ValueError, field.removeprefix('native_aes_')):
+                        state(CPU(), sym)
+
     def test_ramdisk_policy_branch(self):
         sites = dict(enumerate(['SecureRootName', 'ramdisk', 'root_branch_end', 'rootauth_result']))
         def trace(*pairs):

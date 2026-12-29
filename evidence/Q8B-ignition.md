@@ -303,3 +303,20 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 ```
 
 **模拟复测。** 同目录 board-final.log 与 051511 轮的 software-service.log 对比 unchanged，仍在首次清单查询后触发 magazine 7。完整回归 `out/dev/20261229T055811.103061Z/summary.json` 通过 84 项单测及七组 ARM64 QEMU，逐组对比 unchanged。没有新增实机结果。下一步需要可核验的已安装系统卷和覆盖实际启动集合的受支持交接机制。
+
+### 清单实验与诊断包隔离
+
+2026-12-29 · 内核分支只读复核主工作树的两轮 QEMU 对照。实验记录后来归入主工作树本地提交 `05b3d4a` 的 evidence/Q8B-manifest.md。运行时为 `603f31b` 加未提交改动。没有在内核分支执行实验脚本或引入清单写入逻辑。
+
+| 主工作树 out/dev/ 下的运行 | 无清单 | 带原厂参考清单 |
+| --- | --- | --- |
+| 首轮 | 20261229T060427.556916Z | 20261229T060427.555154Z |
+| 复测 | 20261229T060601.527903Z | 20261229T060601.562953Z |
+| 两轮一致的观测 | 清单查询 7，magazine 7，未进入 dyld | 查询与写入返回 0，进入 dyld 及 ignition_blob，未见读取返回，随后启动 nonce 加密报错 |
+
+- 分别读取四份 system.log 的末行和同目录 system.json，日志观测与报告相符。相同组两轮共同字段无变化。复测才增加 image4_complete_entered，两组均为 false。无清单组另增 ignition_handler_entered=false。首轮缺失字段不作否定证据。两组均提前 panic，120 秒是采样上限，四次均未达到 syslogd 目标。
+- 重新核对两工作树的 software-service 内核和原始 beta.5 ADT，重验 62 文件卷内容及摘要、原厂票据签名关系和八项原始摘要。两轮报告的内核及卷摘要与本机输入一致。实验组记录的清单摘要与原厂票据的 SHA-384 一致。未独立捕获运行中整棵 ADT，也未证明 Q8B 内核、ADT 和启动卷获得授权。
+- 两轮实验组均报告 `_darwin_el2_entangle_nonce` 处 `encryption failed`。从读取入口到 panic，unsupported_key 从 0 增至 1，bad_requests、nonce_key_uses、local_hw_key_uses 仍为 0。此关联无法确定 Q8B 实际设备是否具有兼容的受信任服务。未改动驱动密钥策略。
+- 内核分支的 doctor 对照 build.json 核验设备树，打包和启动前检查共享诊断策略。拒绝预置清单、所有者域、非空 manifest-properties 和与已固定空 CHRP 区不符的 NVRAM 代理。仅在旧包内存副本收紧 CSR。此限制适用于当前固定诊断包。
+- 独立运行 `python scripts/dev.py provider out/v09/beta6/52345175600 --usb out/strict/usb`。四组日志 `out/dev/20261229T061354.958337Z/` 对比 051306 轮，仅新增 nonce_key_uses 和 bad_requests，两项均为 0。诊断对照中不支持的密钥请求、异常请求、nonce 或本地硬件密钥使用计数任一非零均会使测试失败。
+- 内核分支 `out/dev/20261229T061659.219151Z/` 保存 pairs.json、board-audit.json 和 board.log。直接复测修正 UUID 的 60 文件 beta.6 诊断包，未见清单，CSR 为 0，仍为 magazine 7。与 054017 轮相比仅新增上述两项计数。完整回归 `out/dev/20261229T061718.251786Z/summary.json` 通过 87 项单测和七组 QEMU，对照终点均未变化。没有新增实机结论。

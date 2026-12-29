@@ -55,6 +55,25 @@ class Port(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     md0.bind(invalid, b'')
 
+    def test_reject_experimental_handoff_in_diagnostics(self):
+        with tempfile.TemporaryDirectory() as out:
+            report.generate(report.parse(fixture()), Path(out), False, '1', trust=True)
+            tree = (Path(out)/'kernel.macho.adt').read_bytes()
+        proxy = decode(tree)['chosen']['nvram-proxy-data']
+        field = struct.pack('<32sI', b'nvram-proxy-data', len(proxy))
+        self.assertEqual(tree.count(field+proxy), 1)
+        with self.assertRaisesRegex(ValueError, 'property name'):
+            decode(tree.replace(field, struct.pack('<32sI', b'boot-manifest-hash\0extra', len(proxy))))
+        for archived in (True, False):
+            for name in (b'boot-manifest-hash', b'owner-boot-manifest-domain'):
+                other = tree.replace(field, struct.pack('<32sI', name, len(proxy)))
+                self.assertIn(name.decode(), decode(other)['chosen'])
+                with self.assertRaisesRegex(ValueError, 'manifest'):
+                    report.root_policy(other, archived=archived)
+            changed = tree.replace(field+proxy, field+proxy[:-1]+bytes([proxy[-1]^1]))
+            with self.assertRaisesRegex(ValueError, 'NVRAM'):
+                report.root_policy(changed, archived=archived)
+
     def test_adt(self):
         for smp in (False, True):
             with self.subTest(smp=smp), tempfile.TemporaryDirectory() as out:

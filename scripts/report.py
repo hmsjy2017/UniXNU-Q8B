@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Inspect a Q8B probe report and optionally prepare an offline UniXNU ADT."""
 import argparse
+import hashlib
 import os
 import struct
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BOARD = tomllib.loads((ROOT / 'board.toml').read_text())
+EMPTY_CHRP = '3c6e675b2f28d917c292a325131c6c868d6ddb82ed8a74fd90c607cdb7fb3525'
 BLOCK = 32 << 20
 WINDOW = BOARD['payload']['adt']['owned_memory_size']
 
@@ -28,10 +30,14 @@ def decode(blob):
         for _ in range(props):
             key, length = read('<32sI')
             key = key.rstrip(b'\0').decode()
+            if not key or '\0' in key:
+                raise ValueError('invalid ADT property name')
             if key in values:
                 raise ValueError('duplicate property')
             values[key] = read(f'<{length}s{(-length)%4}x')[0]
         name = values.pop('name').rstrip(b'\0').decode()
+        if not name or '\0' in name:
+            raise ValueError('invalid ADT node name')
         for _ in range(children):
             child, sub = node()
             if child in values:
@@ -46,7 +52,16 @@ def decode(blob):
 
 def root_policy(blob, *, archived=False):
     """Only archived probes may be upgraded in memory. Never relax CSR."""
-    policy = decode(blob)['chosen']['asmb']
+    chosen = decode(blob)['chosen']
+    # The diagnostic packages have no authorized boot manifest or persistent bank.
+    # Check the input even for archived controls, before adjusting the CSR field.
+    if ('boot-manifest-hash' in chosen or 'owner-boot-manifest-domain' in chosen
+            or chosen.get('manifest-properties') != {}):
+        raise ValueError('unexpected manifest in Q8B diagnostic')
+    proxy = chosen.get('nvram-proxy-data')
+    if not isinstance(proxy, bytes) or hashlib.sha256(proxy).hexdigest() != EMPTY_CHRP:
+        raise ValueError('expected empty Q8B NVRAM proxy')
+    policy = chosen['asmb']
     flag = policy['lp-sip1']
     header = struct.pack('<32sI', b'lp-sip1', 4)
     if (policy['lp-sip0'] != bytes(8) or len(flag) != 4 or blob.count(header) != 1 or

@@ -177,6 +177,9 @@ def packages(overrides):
 def doctor(env, paths, kit, cases):
     import apfs_probe
     from ci_usb import MD0_PATH
+    from report import root_policy
+    import hashlib
+    import struct
     qemu = shutil.which('qemu-system-aarch64', path=env['PATH'])
     tools = dict(python=sys.version.split()[0], qemu=qemu, kit=display(kit) if kit else None,
                  dtc=shutil.which('dtc', path=env['PATH']), unixnu=env['UNIXNU'])
@@ -200,8 +203,15 @@ def doctor(env, paths, kit, cases):
             missing = [f for f in files if not (base/f).is_file()]
             if missing or meta.get('md0_probe') is not True:
                 raise ValueError(f'invalid md0 package or missing files {missing}')
-            checks[name] = dict(path=display(path), version=meta['package_version'], ok=True)
-        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+            tree = (base/(entry['path']+'.adt')).read_bytes()
+            if hashlib.sha256(tree).hexdigest() != meta['adt_sha256']:
+                raise ValueError('package ADT digest mismatch')
+            strict = root_policy(tree, archived='lp_sip1' not in meta)
+            if meta.get('lp_sip1', 0) != 0:
+                raise ValueError('unexpected package lp-sip1')
+            checks[name] = dict(path=display(path), version=meta['package_version'], ok=True,
+                                archived_csr_adjustment=tree != strict)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, struct.error) as exc:
             checks[name] = dict(path=display(path), ok=False, error=str(exc))
     missing = [key for key in ('qemu', 'kit') if not tools[key]]
     return dict(ok=not missing and all(c['ok'] for c in checks.values()),

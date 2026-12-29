@@ -11,6 +11,7 @@
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
 | ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
 | ARM64 QEMU · beta.6 | [直接复测诊断包的载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)。保留原始 Image4 匹配，CSR 为 0，在进程签名检查前触发 magazine 7。 |
+| ARM64 QEMU · 独立清单实验 | [复核两轮实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)。使用 62 文件服务卷时观察到启动 nonce 加密错误。尚无实际 Q8B 启动集合授权，实验输入不进入 USB 包。 |
 | 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。[小米的清单发布位置](evidence/Q8B-ignition.md#小米同版清单交接时序)晚于 Q8B 模拟中首次读取。下一次实测等启动交接或可观察的失败阶段发生变化。[查看待办](STATUS.md#todo) |
 
 <details>
@@ -55,7 +56,7 @@ python scripts/dev.py diff
 | 命令 | 范围 |
 | --- | --- |
 | `context` 或 `status` | 读取板级配置、移植区域、Git 版本和改动、实机与模拟记录、分级待办、各用例最近一次本地结果。无需 QEMU。 |
-| `doctor` | 检查 ARM64 QEMU、固定版本 XnuPrelink、包版本及必要文件。列出 dtc 与 UniXNU 路径供单测排查。实际镜像哈希和轨迹由原测试脚本验证。 |
+| `doctor` | 检查 ARM64 QEMU、固定版本 XnuPrelink、包版本、必要文件、ADT 摘要及诊断包策略。`archived_csr_adjustment` 表示旧包需要在内存副本收紧 CSR。原文件保持不变，镜像哈希和轨迹由原测试脚本验证。 |
 | `test` | 只跑仓库单元测试。依赖与原有 unittest 相同。 |
 | `boot [用例]` | 单次 QEMU 测试，默认 `static`。例如 `boot restore` 复测 beta.4。 |
 | `regress` | 顺序跑单测和全部七组 QEMU。可用 `--case restore --case static` 缩小范围。某项失败仍继续，任一未通过时退出码非零。 |

@@ -58,8 +58,6 @@ def fields(uuid):
 
 def inspect(tree, uuid):
     chosen = decode(root_policy(tree))['chosen']
-    require('boot-manifest-hash' not in chosen and chosen['manifest-properties'] == {},
-            'unexpected manifest in md0 diagnostic')
     for expected in (uuid, PROFILE_UUID):
         if all(chosen.get(k) == v for k, v in fields(expected).items()):
             return dict(md0_volume_uuid=uuid, adt_volume_uuid=expected, md0_uuid_matches=expected == uuid)

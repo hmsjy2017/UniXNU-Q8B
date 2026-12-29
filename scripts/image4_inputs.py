@@ -16,7 +16,6 @@ from restore_probe import STATIC_SHA, static_bundle
 from report import decode, root_policy
 
 BUILD = '26C5035r'
-EMPTY_CHRP = '3c6e675b2f28d917c292a325131c6c868d6ddb82ed8a74fd90c607cdb7fb3525'
 LOCAL = ROOT/'out/ipsw'/BUILD
 KERNEL = ROOT/'out/v07/ipsw'/BUILD
 RESTORE = ROOT/'out/v09/beta4/ipsw'/BUILD
@@ -156,7 +155,7 @@ def board_inputs(usb, meta, actual, original_cache):
     import md0_identity
     identity = md0_identity.audit(tree, (base/entry['initrd']).read_bytes(), meta)
     chosen = decode(tree)['chosen']
-    proxy = pinned(chosen['nvram-proxy-data'], EMPTY_CHRP, 'empty CHRP bank')
+    proxy = chosen['nvram-proxy-data']
     require(chosen['memory-map'] == {'RAMDisk': bytes(16), 'TrustCache': bytes(16)},
             'unexpected beta.6 handoff slots')
     return dict(**identity, version=IMAGE4.version, adt_before_relocation_sha256=meta['adt_sha256'],
@@ -244,7 +243,6 @@ def audit(candidate, fetch_from=None):
             'wrong Q8B beta.5 ADT')
     flag = int.from_bytes(decode(archived)['chosen']['asmb']['lp-sip1'], 'little')
     proxy = decode(archived)['chosen']['nvram-proxy-data']
-    pinned(proxy, EMPTY_CHRP, 'empty CHRP bank')
     strict = root_policy(archived, archived=True)
     return dict(result, adt_before_relocation=adt_comparison(dtre, strict), archived_lp_sip1=flag,
                 strict_lp_sip1=int.from_bytes(decode(strict)['chosen']['asmb']['lp-sip1'], 'little'),

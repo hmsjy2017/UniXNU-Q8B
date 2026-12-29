@@ -1,4 +1,5 @@
 """Host-only tests for the development CLI. No staged packages required."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -102,6 +103,22 @@ class Development(unittest.TestCase):
             self.assertFalse(result['ok'])
             self.assertFalse(result['packages']['empty']['ok'])
             self.assertIn('kit', result['missing'])
+
+    def test_doctor_checks_actual_tree_even_with_matching_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            base = path/'EFI/UniXNU'
+            (base/'Payloads').mkdir(parents=True)
+            (base/'unixnu.toml').write_text('[[entry]]\n[[entry]]\npath="Payloads/kernel.macho"\n'
+                                            'initrd="Payloads/blank-md0.img"\n')
+            for file in ('kernel.macho', 'kernel.macho.adt', 'blank-md0.img'):
+                (base/'Payloads'/file).touch()
+            for digest, error in [('wrong', 'digest'), (hashlib.sha256(b'').hexdigest(), 'unpack')]:
+                meta = dict(md0_probe=True, package_version='test', adt_sha256=digest)
+                (path/'build.json').write_text(json.dumps(meta))
+                result = dev.doctor(dev.environment(), {'blank': path}, path, ['blank'])
+                self.assertFalse(result['ok'])
+                self.assertIn(error, result['packages']['blank']['error'])
 
     def test_doctor_swapped_package(self):
         with tempfile.TemporaryDirectory() as tmp:

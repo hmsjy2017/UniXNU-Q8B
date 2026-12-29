@@ -13,11 +13,17 @@ from qemu_md0 import IMAGE4, KERNEL, STATIC, prepare, require, select_kit, vm_co
 
 
 def state(cpu, sym):
-    names = ['q8b_aes_state', 'q8b_aes_family_result', 'native_aes_kat_status', 'native_aes_registered',
-             'native_aes_completed', 'native_aes_unsupported_key', 'native_aes_local_hw_key_uses']
-    values = [struct.unpack('<i', cpu.memory(sym['_'+n], 4))[0] for n in names]
-    print('provider', *[f'{n}={v}' for n, v in zip(names, values)], flush=True)
-    return values
+    status = ('q8b_aes_state', 'q8b_aes_family_result', 'native_aes_kat_status', 'native_aes_registered')
+    counters = ('completed', 'unsupported_key', 'local_hw_key_uses', 'nonce_key_uses', 'bad_requests')
+    values = {n: struct.unpack('<i', cpu.memory(sym['_'+n], 4))[0] for n in status}
+    for name in counters:
+        key = 'native_aes_'+name
+        values[key] = struct.unpack('<I', cpu.memory(sym['_'+key], 4))[0]
+    print('provider', *[f'{n}={v}' for n, v in values.items()], flush=True)
+    # These four unmodified controls stop before any device-key request.
+    for name in counters[1:]:
+        require(values['native_aes_'+name] == 0, 'unexpected SoftwareAES counter: '+name)
+    return tuple(values[n] for n in status)
 
 
 def wait_site(kc):
@@ -196,11 +202,10 @@ def observe(cpu, sym, text, positive, magazine, poll):
     values = state(cpu, sym)
     count = live_family(cpu, sym)
     print(f'Image4 IOAESAccelerator instances={count}', flush=True)
-    require(values[-1] == 0, 'unexpected hardware key use')
     if positive:
-        require(values[:4] == [6, 0, 1, 1] and count > 0, 'provider did not start')
+        require(values == (6, 0, 1, 1) and count > 0, 'provider did not start')
     else:
-        require(values[:4] == [-9, 0, 2, 0] and count == 0, 'negative control failed')
+        require(values == (-9, 0, 2, 0) and count == 0, 'negative control failed')
     if magazine:
         require(regs[32] == sym['_panic'] and cpu.memory(regs[0], 96).split(b'\0')[0] ==
                 b'"Image4: unable to initialize magazine: %u" @%s:%d' and
@@ -211,7 +216,7 @@ def observe(cpu, sym, text, positive, magazine, poll):
     require(regs[32] == sym['_process_signature'], 'unexpected early panic')
     require(trace(cpu, sym, lambda pc: text['va'] <= pc < text['va']+text['size'],
                   poll=poll if positive else None) == regs[0], 'different process')
-    require(state(cpu, sym)[-1] == 0, 'unexpected hardware key use')
+    require(state(cpu, sym) == values, 'provider state changed')
 
 
 def run(usb, candidate, work, *, bind_md0=False):
