@@ -52,6 +52,29 @@ Q8B 目前只有：
 下一步应在 Q8B `xnu-12377.121.6` 上做补丁适用性评估（16 KiB 页、`lp-sip1`、ADT/owner 卷 UUID、SoftwareAES 补丁顺序兼容），
 再决定采用哪组 owner 补丁作为最小编译集。
 
+## 6. 已准备的候选补丁包
+
+已把上述 Pad 2 Pro 与 sheng-core 的候选补丁复制到本地评估目录（不进入 Git）：
+
+`out/dev/aes-full/owner-port/`
+
+包含：
+
+- `0002-merge-our-port-diff-on-top-of-their-21-patches.patch`
+- `0008-owner-chain-scratch-page-before-the-mounts-default-D.patch`
+- `0032-k27-the-owner-boot-manifest-replaces-the-all-zero-bo.patch`
+- `0044-k27-the-OS-and-SystemOS-volume-UUIDs-come-from-the-b.patch`
+- `bsd-mount-the-Preboot-volume-before-launchd-instead-of-a-Sys.patch`
+- `offline-owner-boot-manifest.patch`
+- `offline-owner-cache-carrier.patch`
+- `offline-owner-root-binding-audit.patch`
+- `offline-owner-root-crypto-probe.patch`
+- `offline-owner-systemos-mount.patch`
+- `offline-owner-z-air-init.patch`
+- `SHA256SUMS`
+
+下一步：在 Q8B XNU 源上逐项 `git apply --check` / 适配，形成 Q8B 专用 owner 补丁序列；优先使用可组合的 sheng-core `offline-owner-*` 补丁并补上 Pad 2 Pro `0032` 的零占位替换逻辑，避免直接引入 Pad 2 Pro 的 235 KB 合并 `0002` 中与 Q8B 无关的驱动改动。
+
 ## 4. 需要移植/补齐的工作清单
 
 ### 4.1 内核补丁（以 Pad 2 Pro droidvm 补丁为参考）

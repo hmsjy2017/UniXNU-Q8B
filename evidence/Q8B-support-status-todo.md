@@ -100,6 +100,7 @@
 - [~] **P0-6 构造 QEMU-only BaseSystem 级服务卷并推进 `launchd` 后启动（下一项）**
   - 以原始 BaseSystem 用户态与目录模板为基础构建可启动的测试卷（或在 QEMU probe 中扩展 128 MiB 服务卷限制并使用较大 APFS 卷），保持原厂文件、AMFI/代码签名/信任缓存检查不变。
   - 验收：`rc.temporaryDataVolume` 正常执行，launchd 推进到服务启动；记录新的 `spawn_calls`/退出原因/服务进程。
+  - 当前 Q8B QEMU 侧已有合并信任缓存束（2194 条）；直接文件闭包约 5.4 MiB，但 BaseSystem shared cache 约 1.53 GB，需扩展 QEMU 窗口/内存后再继续该支线。
 - [ ] **P0-7 最小变量 QEMU 对照**
   - 在 QEMU-only 清单路径下比较：62 文件 syslogd 卷 vs 63 文件 xpcproxy 卷；必要时加服务/动态库；保持 Image4/AMFI/卷认证不变。
   - 验收：日志与 `system.json` 保存到新的 `out/dev/<ts>/`，不覆盖旧基线。
@@ -158,6 +159,7 @@
 
 - 用户指示（2026-12-30）：**用 OnePlus Pad 2 Pro 方案**。
 - 参考仓库已克隆：`out/references/onepluspad-2pro-macos`（commit `8ed68e3`）；详细对照、Q8B 差距、内核补丁/board/卷组移植清单见 `evidence/Q8B-owner-route-pad2pro.md`。
+- 候选 owner 补丁已暂存到 `out/dev/aes-full/owner-port/`（含 SHA256SUMS）；下一步在 Q8B XNU 源上做适用性检查并形成 Q8B 专用补丁序列。
 - 路线性质：owner 根策略验证 + 开发启动策略（`lp-sip0=2`、`lp-sip1=1`）+ 全零 `boot-manifest-hash` 占位 + `XNU_OWNER_BOOT_MANIFEST` 在卷授权后替换；不是 Apple 安全启动/密封启动。
 - 对实机时间的影响：该方案需要新增 Q8B owner 内核补丁、ADT 开发策略、owner 卷组（Preboot/OS/SystemOS/Data 或 Q8B 对应角色）和根策略；本轮只完成参考分析与移植清单，尚未完成这些改动。旧 beta.6 包直接上实机仍会在 Image4 magazine 7 失败。
 
