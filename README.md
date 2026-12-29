@@ -11,7 +11,7 @@
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
 | ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
 | ARM64 QEMU · beta.6 | [直接复测诊断包的载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)。保留原始 Image4 匹配，CSR 为 0，在进程签名检查前触发 magazine 7。 |
-| 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。下一次实测等启动交接或可观察的失败阶段发生变化。[查看待办](STATUS.md#todo) |
+| 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。[小米的清单发布位置](evidence/Q8B-ignition.md#小米同版清单交接时序)晚于 Q8B 模拟中首次读取。下一次实测等启动交接或可观察的失败阶段发生变化。[查看待办](STATUS.md#todo) |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>

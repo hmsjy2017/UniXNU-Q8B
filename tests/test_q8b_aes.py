@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
 from q8b_aes_link import adapters
-from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, check_panic_site, trace_inputs
+from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, check_handoff, check_panic_site, trace_inputs
 from devlog import analyze
 
 
@@ -38,6 +38,24 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_init_boundary(self):
+        names = ('mount', 'mount_return', 'IOSecureBSDRoot', 'bsd_utaskbootstrap',
+                 'load_init_program', 'load_init_program_at_path', 'Image4_start', 'manifest_lookup')
+        watch = dict(enumerate(names))
+
+        def trace(*pcs):
+            return ''.join(f'PC={pc:016x} X00={0:016x}\n' for pc in pcs)
+
+        with redirect_stdout(io.StringIO()) as output:
+            check_handoff(trace(0, 1, 2, 3, 6, 7), watch, True)
+            self.assertEqual(analyze(output.getvalue())['observations']['image4_handoff_order'][-2:],
+                             ['Image4_start', 'manifest_lookup'])
+            check_handoff(trace(0, 1, 2, 3, 4, 5, 5), watch, False)
+            for bad in (trace(0, 1, 2, 3, 4, 6, 7), trace(0, 1, 3, 6, 7),
+                        trace(0, 1, 2, 3, 7, 6), trace(0, 1, 2, 3, 6, 7).replace('X00=0', 'X00=1')):
+                with self.assertRaises(ValueError):
+                    check_handoff(bad, watch, True)
+
     def test_magazine_panic_site(self):
         class CPU:
             def memory(self, addr, n):
@@ -81,13 +99,17 @@ class Provider(unittest.TestCase):
                 ('storage_result', {0: 7}), ('_image4DeviceGetBootManifestHash', {30: 'manifest_result'}),
                 ('_darwinExpertGetChosen', {0: 4, 30: 90}), (NODE_GET, {0: 12, 1: 4, 30: 90}),
                 ('chosen_value', {0: 0}), ('manifest_result', {0: 7}), ('magazine_result', {0: 7})]
-        sym = {k: k for k in [n for n, _ in path]+['_panic', '_process_signature', 'complete', '_storageWrite']}
+        stops = ['_panic', '_process_signature', 'complete', '_storageWrite',
+                 '_load_init_program', '_load_init_program_at_path']
+        sym = {k: k for k in [n for n, _ in path]+stops}
 
         class CPU:
             def memory(self, addr, size):
                 return {2: b'boot-command', 3: MAGAZINE_KEY, 4: b'boot-manifest-hash'}[addr]+b'\0'
 
             def resume(self, *pcs):
+                if not {'_load_init_program', '_load_init_program_at_path'} <= set(pcs):
+                    raise AssertionError('missing init boundary')
                 name, values = next(self.events)
                 return {32: name, **values}
 

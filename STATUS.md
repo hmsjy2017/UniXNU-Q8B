@@ -72,6 +72,7 @@
 - [x] 核验 beta.6 的上板载荷，复现软件密钥服务注册、CSR 为 0 和 magazine 7。
 - [x] 实机与 QEMU 均复现 magazine 7，文件名和行号一致。
 - [x] 直接核对 beta.6 包内 EFI、内核、ADT、静态缓存和 APFS 输入，区分本地一致性与启动授权。
+- [x] [核对小米的交接位置](evidence/Q8B-ignition.md#小米同版清单交接时序)。QEMU 中 beta.6 在进入 load_init_program 前已触发 Image4 panic。
 - [ ] 确定能认证 Q8B 实际内核、ADT 和启动卷的受信启动路径，验证交接。缺少该证据时不发布 boot-manifest-hash。
 - [ ] 验证 ignition_blob 读取返回、共享缓存和运行期依赖，观测 launchd 主程序入口。
 - [x] 生成并复核含原版 syslogd 和任务配置的独立 APFS 卷，实测两组均未到达 main。
@@ -104,6 +105,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | 清单时序 | [四组 QEMU 及原包交叉验证](evidence/Q8B-ignition.md#小米同版清单交接时序)，原始匹配组在小米发布位置之前查询清单。 | 缺少可在首次读取前交接的受信结果 |
 | 2026-12-29 | beta.6 实机 | [实机与 QEMU 对齐到 IOKit.cpp:45](evidence/Q8B-ignition.md#beta6-实机验证)，新增对实际诊断包的离线核对。 | 尚无实际启动集合的认证证据 |
 | 2026-12-29 | beta.6 | [本地诊断包及 QEMU 复测](evidence/Q8B-ignition.md#beta6-实机诊断包)，四组驱动与七组启动对照均无变化。 | 等待实机记录，启动清单认证仍未解决 |
 | 2026-12-29 | 服务卷 | [62 文件 APFS 卷和 SoftwareAES 成功、失败对照](evidence/Q8B-syslogd.md) | ignition_blob 未返回，未观察到 main 或 syslogd |

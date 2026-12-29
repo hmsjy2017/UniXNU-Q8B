@@ -61,6 +61,28 @@ def check_events(log, sym, call, positive, magazine=False):
     require(events == expected, 'unexpected service wait sequence')
 
 
+INIT_STOPS = ('_load_init_program', '_load_init_program_at_path')
+
+
+def check_handoff(log, watch, magazine):
+    """Compare the first Image4 lookup with the init-program boundary."""
+    order = []
+    for block in log.split('PC=')[1:]:
+        name = watch.get(int(block[:16], 16))
+        if name is None:
+            continue
+        if name == 'mount_return':
+            reg = re.search(r'X00=([0-9a-f]{16})', block)
+            require(reg and int(reg[1], 16) == 0, 'expected successful root mount')
+        order.append(name)
+    print('Image4 handoff_order=' + ','.join(order), flush=True)
+    expected = ['mount', 'mount_return', 'IOSecureBSDRoot', 'bsd_utaskbootstrap']
+    # The recovery kernel tries two paths. Only the second names /sbin/launchd.
+    expected += (['Image4_start', 'manifest_lookup'] if magazine else
+                 ['load_init_program', 'load_init_program_at_path', 'load_init_program_at_path'])
+    require(order == expected, 'unexpected mount, init or Image4 order')
+
+
 NVRAM_GET = '__ZNK9IODTNVRAM11getPropertyEPKc'
 NODE_GET = '__ZL18kernelspaceGetNodeP15IORegistryEntryPKcPvPm'
 MAGAZINE_KEY = b'40A0DDD2-77F8-4392-B4A3-1E7304206516:krn.zine'
@@ -86,7 +108,7 @@ def trace_inputs(cpu, sym):
     """Observe the missing-input control without reading any NVRAM contents."""
     def at(name):
         regs = cpu.resume(sym[name], sym['_panic'], sym['_process_signature'],
-                          sym['complete'], sym['_storageWrite'])
+                          sym['complete'], sym['_storageWrite'], *(sym[n] for n in INIT_STOPS))
         require(regs[32] == sym[name], 'unexpected stop before '+name)
         return regs
 
@@ -135,7 +157,8 @@ def check_panic_site(cpu, sp):
 def observe(cpu, sym, text, positive, magazine, poll):
     if magazine:
         trace_inputs(cpu, sym)
-    regs = cpu.resume(sym['_process_signature'], sym['_panic'], sym['complete'], sym['_storageWrite'])
+    guards = [sym[n] for n in INIT_STOPS] if magazine else []
+    regs = cpu.resume(sym['_process_signature'], sym['_panic'], sym['complete'], sym['_storageWrite'], *guards)
     csr, = struct.unpack('<I', cpu.memory(sym['_csr_config'], 4))
     print(f'Image4 csr_config={csr}', flush=True)
     require(not (csr & (1 << 11)), 'CSR allows unauthenticated root')
@@ -165,7 +188,7 @@ def run(usb, candidate, work):
     from fileset_emit import prelink_info
     meta = json.loads(((candidate or usb)/'build.json').read_text())
     variant = meta['provider']
-    _, kc = prepare(usb, work, STATIC if candidate else IMAGE4, candidate=candidate)
+    checkpoints, kc = prepare(usb, work, STATIC if candidate else IMAGE4, candidate=candidate)
     entries = prelink_info(kc)[1]['_PrelinkInfoDictionary']
     service_metadata = next(e for e in entries if e['CFBundleIdentifier'] == 'com.apple.security.Image4')
     matching = 'Image4' in service_metadata.get('IOKitPersonalities', {})
@@ -199,6 +222,11 @@ def run(usb, candidate, work):
         sym[name] = methods[name]
     if magazine:
         sym.update(input_sites(kc, methods), magazine_read=sym['storage_result']-4)
+    handoff = {sym[name]: name[1:] for name in ('_IOSecureBSDRoot', '_bsd_utaskbootstrap', *INIT_STOPS)}
+    handoff.update({sym['_vfs_mountroot']: 'mount', sym['image4_start']: 'Image4_start',
+                    sym['_image4DeviceGetBootManifestHash']: 'manifest_lookup'})
+    handoff.update({pc: 'mount_return' for pc, name in checkpoints.items() if name == '_vfs_mountroot returned'})
+    watch = sorted(set(watch).union(handoff))
     log = work/'service.log'
     cmd = vm_command() + ['-monitor', 'none', '-gdb', 'stdio', '-S', '-d', 'cpu', '-D', log.name,
                           '-dfilter', ','.join(f'{pc:#x}+4' for pc in watch)]
@@ -211,7 +239,9 @@ def run(usb, candidate, work):
             timer.cancel()
             if vm.poll() is None:
                 vm.kill()
-    check_events(log.read_text(), sym, call, variant == 'software', magazine)
+    trace_log = log.read_text()
+    check_handoff(trace_log, handoff, magazine)
+    check_events(trace_log, sym, call, variant == 'software', magazine)
     print('PASS  expected provider outcome', variant, 'Image4 matching:', matching)
 
 

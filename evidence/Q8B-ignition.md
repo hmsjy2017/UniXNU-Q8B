@@ -211,3 +211,20 @@ python scripts/dev.py image4 out/dev/20261229T043446.474125Z/usb --json
 原厂票据的八项原始摘要再次匹配。实际集合不同，`image4_policy_evaluated`、`boot_authenticated`、`handoff_written` 均为 false。仍需验证能覆盖实际启动集合且受当前 Image4 支持的信任来源及交接。保持现有认证要求，不从屏幕错误或离线摘要推导授权。
 
 **实测后回归**　`out/dev/20261229T044547.336523Z/summary.json` 通过 69 项单测，七组 ARM64 QEMU 与上一轮同名用例比较均为 unchanged。新增测试覆盖 panic 文件名、行号与错误码、错误启动项、额外载荷和 USB 目录旁的其他内核。
+
+### 小米同版清单交接时序
+
+2026-12-29 · 参考来源为 [sheng 68e4e53 的 macOS 配置](https://github.com/UniXNU/UniXNU-sheng/blob/68e4e530477c6629341bcb4603cd3306bd337d9f/configs/sheng_macos_defconfig)及其 [companion-pins.toml](https://github.com/UniXNU/UniXNU-sheng/blob/68e4e530477c6629341bcb4603cd3306bd337d9f/configs/companion-pins.toml) 指定的 UniXNU 45d3308。仅阅读源码，未执行参考仓库脚本。
+
+- [SystemOS 挂载代码](https://github.com/UniXNU/UniXNU/blob/45d3308c932cc32ee3b604900ed4e347a4ba59d1/patches/xnu-12377/offline-owner-systemos-mount.patch)在 load_init_program 内调用 native_owner_cache_prepare。先检查只读根卷、缓存卷挂载与授权，再复查根卷。
+- [所有者清单代码](https://github.com/UniXNU/UniXNU/blob/45d3308c932cc32ee3b604900ed4e347a4ba59d1/patches/xnu-12377/offline-owner-boot-manifest.patch)要求两个不同的已验证设备以及各自匹配的卷身份。此接口没有单独证明 Q8B 重链接内核与 ADT 的授权。上游所有者策略与 Apple 原厂签名是不同信任来源。没有引入替代原有认证结果的逻辑。
+- QEMU 在 _vfs_mountroot 的真实返回点核实 x0 为 0，关联 IOSecureBSDRoot、bsd_utaskbootstrap、Image4::start、启动清单查询及 load_init_program 两个入口。进入 IOSecureBSDRoot 不证明认证通过。在正常软件密钥且保留原始匹配的组中，从冷启动到 panic 的每次调试器继续执行均同时监视两个 init 入口，提前命中即拒绝本次基线。
+
+| QEMU 组 | bsd_utaskbootstrap 后的观测 |
+| --- | --- |
+| software-service、beta.6 原包 | 进入 Image4::start，查询启动清单，随后 magazine 7，未到达 load_init_program |
+| software、bad-kat、bad-kat-service | 进入 load_init_program，观察到两次 load_init_program_at_path。未据此认定 launchd 主程序执行。 |
+
+初次验收把两次路径尝试误作一次。原 static 日志确认首次返回 2，第二次为 /sbin/launchd。校正后复测四组，报告 `out/dev/20261229T045524.760767Z/provider.json`。逐组对比 `20261229T044329.020414Z` 只新增 image4_handoff_order。对 beta.6 原包独立复测 `out/dev/20261229T045609.919768Z/software-service.log` 与 software-service 比较为 unchanged。
+
+**结论**　按当前 Q8B 的实测模拟时序，在小米的 load_init_program 位置开始准备清单已晚。此为 Q8B 模拟结论，未在小米设备或 Q8B 实机跟踪内部调用。需要在第一次消费前完成受支持的验证与交接，同时保持验证失败时停止启动。仅调整调用先后无法产生缺失的授权。
