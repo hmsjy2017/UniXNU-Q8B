@@ -1,6 +1,6 @@
 --- a/iokit/KernelConfigTables.cpp
 +++ b/iokit/KernelConfigTables.cpp
-@@ -61,4 +61,13 @@
+@@ -61,3 +61,12 @@
      "     'IOExclaveProxy'  = 1:32;"
      "   }"
 +#if defined(Q8B_NATIVE_RAM_BLOCK) && Q8B_NATIVE_RAM_BLOCK
