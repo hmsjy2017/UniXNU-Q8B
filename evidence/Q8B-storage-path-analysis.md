@@ -33,12 +33,15 @@
 - 若要 USB 硬盘成为 XNU 根/owner 卷，需要新增 Q8B USB DWC3/xHCI 控制器、PHY、供电与角色驱动/DTS，并补齐 IOUSBHostFamily/IOUSBMassStorageDriver 及其 IOMedia 注册；工作量不小，且 USB 热插拔/供电稳定性对根卷不如板载存储。
 - 结论：USB 只适合固件阶段启动/诊断输入；不是当前 XNU 存储阻塞的零成本绕过。
 
+补充：固定 UniXNU `components.toml` 确实有一个可参考的 `QcomDwc3` 组件（rev `f5edd26d8c539a4faff2c6de151ba4a3c8796bde`，`function = Qualcomm DWC3 USB device and host controller for Apple's native stacks`）。已拉取源码到 `out/dev/aes-full/refs/QcomDwc3/`：其 README 说明在 sheng（SM8550）上 host 模式可使 USB 3 SSD 枚举并挂载到 macOS 27.3。但 `QcomDwc3.cpp` 硬编码了 SM8550 的 USB core/GCC/TCSR/QMP/SMMU 地址、SM8550 时钟/reset、PM8550B eUSB2 repeater 调参和 UCSI/charger GLINK 逻辑（源码顶部即写明 SM8550/sm8550.dtsi/phy-snps-eusb2.c 等硬件事实），不能原样用于 SC8280XP Q8B；需要按 Q8B Radxa DTS 的 USB0/USB1 DWC3 + QMP/HS PHY、供电、时钟、角色和 SMMU 重新适配后才有参考价值。
+
 ### NVMe
 
 - 硬件层有 M.2/NVMe connector 与 PCIe endpoint 设计；但需要确认具体板卡 SKU 是否焊接/安装了 NVMe 插槽与供电。
 - 当前 XNU 层不可直接用：Q8B DTS 无 PCIe 控制器/PHY/供电/GPIO 节点，也没有 PCIe host bridge 驱动；候选集合无 IOPCIFamily/IONVMeFamily。
 - 若要绕开 UFS，需先把 SC8280XP PCIe 控制器/PHY/时钟/电源域与 NVMe 的 DT/驱动接入 XNU，再让 IONVMeFamily 枚举并发布 IOMedia；这仍是从零 bring-up 存储控制器，但 NVMe 不使用 UFS ICE/时钟链，若 PCIe 控制器可复用标准驱动，可能比完整 UFS 栈简单。
 - 结论：NVMe 可作为中长期替代路线，但不是现有内核直接插盘即可用的绕过。
+- 固定 UniXNU 目前没有 Q8B/SC8280XP 的 PCIe host bridge 或 IONVMeFamily 集成方案；`components.toml` 中也没有 Q8B 可用的 NVMe/PCIe host 组件。因此 NVMe 路线需要新增驱动组件而不是仅配置现有组件。
 
 ## 建议顺序
 
