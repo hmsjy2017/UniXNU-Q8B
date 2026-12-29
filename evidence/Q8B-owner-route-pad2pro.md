@@ -39,6 +39,19 @@ Q8B 目前只有：
 
 因此“采用 Pad 2 Pro 方案”不是只改一个配置位，需要移植一整套 owner 启动链。
 
+补充核对（本地 UniXNU profile）：Q8B 使用 `os:patches/xnu/series`，其中已有部分 owner 相关补丁
+`macos-owner-data-firmlinks.patch`、`macos-owner-root-authenticated-open.patch`、`macos-owner-volume-group.patch`、
+`macos-union-one-volume.patch`、`owner-compat-inject.patch`；但当前 OS profile 未包含
+`native_owner_publish_boot_manifest` / `XNU_OWNER_BOOT_MANIFEST` 所需补丁。可参考的现成补丁来源：
+
+- Pad 2 Pro droidvm：`0002`（owner 链主实现）、`0008`、`0032`、`0044`、`local/bsd-mount-the-Preboot-volume-before-launchd...`；
+- sheng-core：`out/references/UniXNU-sheng-core/patches/xnu-12377/offline-owner-boot-manifest.patch`、
+  `offline-owner-cache-carrier.patch`、`offline-owner-root-binding-audit.patch`、`offline-owner-root-crypto-probe.patch`、
+  `offline-owner-systemos-mount.patch`、`offline-owner-z-air-init.patch`。
+
+下一步应在 Q8B `xnu-12377.121.6` 上做补丁适用性评估（16 KiB 页、`lp-sip1`、ADT/owner 卷 UUID、SoftwareAES 补丁顺序兼容），
+再决定采用哪组 owner 补丁作为最小编译集。
+
 ## 4. 需要移植/补齐的工作清单
 
 ### 4.1 内核补丁（以 Pad 2 Pro droidvm 补丁为参考）
