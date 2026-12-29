@@ -91,14 +91,14 @@ python -B out/dev/aes-full/run_abort_probe.py `
 
 首次到达 `launchd_main` 时，probe 在第一个 `_exit1` 断点停止。扩展 probe 读取退出参数后确认：
 
-- 退出进程为 **PID 2 `launchd`**（`observed_init=false`，非 PID 1），退出参数 `x1=1`（exit status 1）；
+- 退出进程为 **PID 2 `launchd`**（`observed_init=false`，非 PID 1；读取 `struct proc.p_ppid` 得 **ppid=1**，即 PID 1 launchd 的子进程），退出参数 `x1=1`（exit status 1）；
 - PID 1 `launchd`（`observed_init=true`）仍在进程表中，内核状态未 panic。
 
 随后将 probe 调整为：仅忽略并记录非 init 退出，不把首个非 init `_exit1` 当作停止条件（仓库原有 `qemu_system.py` 未改）。首次实现时未在 `continue` 前正确越过当前 `_exit1` 断点，QEMU 反复在同一 PC 报告同一 PID 2（12,875 次），属于 probe 断点步进问题而非真实 spawn 循环；在 `continue` 前禁用该断点、单步越过并重新启用后，30 秒采样结果：
 
 - `stop=sample_end`、`launchd_main=true`，`dyld_el0=true`，授权/nonce/Image4/ignition 结果保持不变；
 - 进程表最终仍有 PID 1 `launchd`（observed_init=true）、PID 2 `launchd`（observed_init=false）、PID 0 `kernel_task`；
-- `non_init_exits` 只记录到 **1 次**：PID 2 `launchd` 退出（`rv=1`），之后进程表仅剩 PID 1 `launchd` 与 `kernel_task`；不存在持续 spawn/exit 循环；
+- `non_init_exits` 只记录到 **1 次**：PID 2 `launchd`（ppid=1）退出（`rv=1`），之后进程表仅剩 PID 1 `launchd` 与 `kernel_task`；不存在持续 spawn/exit 循环；
 - **`service_processes=[]`**，仍未观察到 syslogd 等服务进程；
 - 将 guest serial 输出改写到文件（`-serial file:...`）后日志为 0 字节，该配置下无法用串口捕获 launchd 控制台消息。
 
