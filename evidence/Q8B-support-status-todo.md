@@ -179,6 +179,8 @@
 - 总证据：`evidence/Q8B-software-aes-full-restore.md`
 - dyld abort 根因证据：`evidence/Q8B-dyld-abort-libsystem.md`
 - QEMU launchd 主程序入口证据：`evidence/Q8B-launchd-main-qemu.md`
+- UFS/USB/NVMe 存储阻塞定性：`evidence/Q8B-storage-path-analysis.md`
+- Q8B 存储 bring-up 技术基线：`evidence/Q8B-storage-bringup-plan.md`
 - 运行索引：`out/v09/beta7/52534619450/audit.json`
 - 带原厂 IM4M 的 QEMU 结果：`out/v09/beta7/52534619450/manifest/with-im4m.json`
 - 无清单对照：`out/v09/beta7/52534619450/manifest/without-im4m.json`
