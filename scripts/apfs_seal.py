@@ -2,6 +2,9 @@
 
 Trace NXSB -> container OMAP -> APSB -> volume OMAP. Compare the signed
 root with the integrity object and each hashed filesystem metadata node.
+Also check the checksummed physical B-tree roots named by the selected
+superblock (extent references, snapshot metadata, file extents) so that
+missing snapshots and an absent file-extent tree are reported as facts.
 This does not walk file extents, select snapshots or evaluate boot policy.
 """
 from bisect import bisect_right
@@ -54,7 +57,10 @@ def omap(read, physical, xid):
 
     def resolve(oid, expected_flags=0):
         addr, expected = root, None
+        visited = set()
         while True:
+            require(addr not in visited and len(visited) < 12, 'cyclic or excessive OMAP path')
+            visited.add(addr)
             level, keys, values = node(addr)
             require(expected is None or expected == level, 'unexpected OMAP depth')
             index = bisect_right(keys, (oid, xid)) - 1
@@ -104,6 +110,34 @@ def metadata_tree(resolve, root, digest, limit):
     return dict(metadata_nodes=len(seen), leaf_records=records)
 
 
+def btree_root(read, address, subtype, xid, limit):
+    """Validate one checksummed physical B-tree root named by the APSB.
+
+    Like the extent-reference, snapshot-metadata and file-extent trees of
+    this profile, such roots are addressed by physical block number rather
+    than through an OMAP. Only the root node and its btree_info are checked.
+    """
+    require(0 < address and limit > 0, 'missing physical B-tree root')
+    block = read(address)
+    object_header(block, address, 0x40000002, xid, subtype)
+    flags, level, count, offset, length = unpack_from('<HHIHH', block, 32)
+    start = 56 + offset
+    end = BLOCK - 40
+    fixed = bool(flags & 4)
+    require(flags & 1 and level < 12 and (count or not level)
+            and count*(4 if fixed else 8) <= length and length > 0 and start + length <= end,
+            'invalid physical B-tree root node')
+    _, node_size, key_size, val_size, longest_key, longest_val, key_count, node_count = \
+        unpack_from('<6IQQ', block, end)
+    require(node_size == BLOCK and 0 < node_count <= limit
+            and (level or key_count == count)
+            and (not level or key_count >= count)
+            and longest_key <= BLOCK and longest_val <= BLOCK
+            and ((key_size > 0 and val_size > 0) if fixed else key_size == val_size == 0),
+            'invalid physical B-tree root info')
+    return dict(oid=address, subtype=subtype, level=level, key_count=key_count, node_count=node_count)
+
+
 def check_apfs(f, length, volume_uuid, expected):
     def read(address):
         require(0 <= address < length // BLOCK, 'APFS address out of range')
@@ -123,8 +157,22 @@ def check_apfs(f, length, volume_uuid, expected):
     resolve = omap(read, u64(sb, 128), version)
     integrity, extents = unpack_from('<QQ', sb, 1024)
     sealed = bool(u64(sb, 56) & 0x20)
+    extentref, snap_meta = unpack_from('<QQ', sb, 144)
+    snapshots = u64(sb, 216)
     status = dict(volume_uuid=volume_uuid, transaction=version, file_extents_checked=False,
                   sealed_flag=sealed, integrity_oid=integrity, file_extent_tree_oid=extents)
+    role, reserved = unpack_from('<HH', sb, 964)
+    require(reserved == 0 and role in (0, 1), 'unexpected APFS volume role')
+    require(unpack_from('<II', sb, 120) == (0x40000002, 0x40000002), 'unexpected APFS tree types')
+    status.update(volume_role=role, volume_name=sb[704:960].split(b'\0')[0].decode('ascii', 'replace'),
+                  volume_group_id=sb[1008:1024].hex(), num_snapshots=snapshots,
+                  extentref_tree_oid=extentref, snapshot_meta_tree_oid=snap_meta,
+                  snapshot_meta_ext_oid=u64(sb, 1000))
+    require(extentref and snap_meta, 'missing APFS metadata tree reference')
+    status['extentref_tree'] = btree_root(read, extentref, 15, version, length//BLOCK)
+    snapshot_tree = btree_root(read, snap_meta, 16, version, length//BLOCK)
+    require(snapshot_tree['key_count'] == snapshots, 'snapshot metadata count disagrees with APSB')
+    status['snapshot_metadata_tree'] = snapshot_tree
     if not sealed:
         require(not integrity and not extents, 'inconsistent APFS seal fields')
         root, transaction = resolve(u64(sb, 136))
@@ -132,6 +180,8 @@ def check_apfs(f, length, volume_uuid, expected):
                 not (unpack_from('<H', root, 32)[0] & 8), 'unexpected unsealed filesystem root')
         return dict(status, metadata_tree_verified=False, reason='no seal in selected APFS superblock')
     require(integrity and extents, 'missing APFS seal fields')
+    require(unpack_from('<I', sb, 1040)[0] == 0x40000002, 'unexpected APFS file extent tree type')
+    status['file_extent_tree'] = btree_root(read, extents, 31, version, length//BLOCK)
     meta, transaction = resolve(integrity)
     require(object_header(meta, integrity, 30, version) == transaction and
             unpack_from('<IIIIQ', meta, 32) == (2, 0, 1, 128, 0), 'invalid APFS integrity metadata')

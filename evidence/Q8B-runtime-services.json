@@ -1,0 +1,269 @@
+{
+  "schema": "q8b-runtime-services/1",
+  "generated": "2026-12-29",
+  "scope": {
+    "product": "Radxa Dragon Q8B",
+    "soc": "Qualcomm SC8280XP",
+    "firmware_revision": "0x60260825",
+    "target_os": "macOS 27.3 / 26C5035r / arm64e / 16 KiB",
+    "operation_in_question": {
+      "provider_class": "IOAESAccelerator",
+      "interface": "performAES(IOMemoryDescriptor*, IOMemoryDescriptor*, ...) overload",
+      "selector": 2212,
+      "selector_hex": "0x8a4",
+      "key_bits": 128,
+      "data_bytes": 16,
+      "operation": 0,
+      "iv_present": true,
+      "software_provider_return": "0xe00002c7 (kIOReturnUnsupported)",
+      "observed_only_in": "QEMU direct-boot experiment with 62-file service volume and reference manifest; not observed on physical board"
+    },
+    "method": "read-only desktop research; no board access, no SCM/QSEECOM/QTEE/TPM calls, no key reads or derivation, no firmware/NVRAM writes",
+    "overall_conclusion": "No publicly verifiable runtime service on SC8280XP/Q8B firmware 0x60260825 is confirmed to implement the Image4 boot-nonce selector 0x8a4 operation. Transport/frameworks exist (SCM, QSEECOM, QTEE); public clients are fTPM and UEFI variables; QTEE exposes only a generic object-invocation framework with no public boot-nonce service contract. Private/undocumented firmware capability cannot be ruled out from public sources."
+  },
+  "pins": {
+    "local_reference_repos": {
+      "radxa-linux-qcom-8a5dd3e": {
+        "repo": "radxa-pkg/linux-qcom",
+        "commit": "8a5dd3eae17a5b366f722f3d2da37b2476da99fc",
+        "note": "partial clone (blob:none), 36 ls-tree entries, src gitlink -> 7c93d2312baa996dc147885b0053b8853fa64056"
+      },
+      "UniXNU-sheng-core": "45d3308c932cc32ee3b604900ed4e347a4ba59d1",
+      "UniXNU-sheng": "68e4e530477c6629341bcb4603cd3306bd337d9f",
+      "VerifiedRoot": "974f043d0c71ba2e60331483a41c6c6d35274ee3"
+    },
+    "fetched_public_sources": {
+      "radxa/kernel": {
+        "branch": "linux-7.3.6",
+        "commit": "7c93d2312baa996dc147885b0053b8853fa64056",
+        "commit_subject": "arm64: dts: qcom: radxa-cm-q64: Lower passive thermal trips",
+        "url_base": "https://raw.githubusercontent.com/radxa/kernel/7c93d2312baa996dc147885b0053b8853fa64056/"
+      },
+      "strongtz/linux-radxa-qcom": {
+        "branch": "linux-7.3.6",
+        "commit": "d0f5deb35f581653130cb379ce594798941cd289",
+        "commit_subject": "power: sequencing: pcie-m2: Wait 500 ms after M-key power-up",
+        "byte_identical_to_radxa_kernel_for": [
+          "drivers/firmware/qcom/qcom_scm.c",
+          "drivers/firmware/qcom/qcom_scm.h",
+          "drivers/firmware/qcom/qcom_qseecom.c",
+          "drivers/firmware/qcom/qcom_qseecom_uefisecapp.c",
+          "include/linux/firmware/qcom/qcom_scm.h",
+          "drivers/tee/qcomtee/core.c",
+          "drivers/tee/qcomtee/call.c",
+          "drivers/tee/qcomtee/qcomtee_msg.h",
+          "drivers/soc/qcom/ice.c",
+          "drivers/char/tpm/tpm_qcom_qsee.c",
+          "arch/arm64/configs/defconfig",
+          "arch/arm64/boot/dts/qcom/sc8280xp-radxa-dragon-q8b.dts"
+        ],
+        "differing_file": {
+          "path": "arch/arm64/boot/dts/qcom/sc8280xp.dtsi",
+          "difference": "fastrpc compute-cb nodes only (11 insertions / 16 deletions); SCM node line 365 identical in both"
+        }
+      },
+      "quic/quic-teec": {
+        "commit": "736419e25a2036aac3292a10a93e394a90750ca3",
+        "note": "Linux TEE client library; no boot-nonce/AES service names found; repository is libqcomtee + one smcinvoke_skeleton_ta test TA"
+      },
+      "edk2_headers": {
+        "edk2-porting/edk2-msm QcomPkg.dec": "95b766ace5cfc23bfdc66e90cecfd9fa7b693e5e",
+        "Android-Boot-Manager/droidboot_generic_uefi Abm.dec": "7b434cecf4d89266982b7393b644a5e654ebaeda",
+        "tianocore/edk2 MdePkg/Include/Protocol/Kms.h": "6f73fbea977818342dd3992aa443f867957ad1c4"
+      },
+      "radxa_docs": {
+        "fetched": "2026-12-29",
+        "urls": [
+          "https://docs.radxa.com/en/dragon/q8b/download",
+          "https://docs.radxa.com/en/dragon/q8b/low-level-dev/bios",
+          "https://docs.radxa.com/en/dragon/q8b/low-level-dev/build-system/kernel",
+          "https://dl.radxa.com/dragon/q8b/images/dragon-q8b-bios-changelog.md"
+        ],
+        "finding": "No mention of TEE/QSEECOM/QTEE/ICE/TPM/nonce/Image4/key services in BIOS docs, download page or BIOS changelog; BIOS menu sample shows firmware string 6.0.260821.BOOT.MXF.1.1.c1-00167-MAKENA-1, format differs from probe FirmwareRevision 0x60260825 (correspondence unconfirmed)."
+      }
+    },
+    "cache_dir": "out/dev/research-runtime/ (git-ignored; see .gitignore line 1 '/out/')"
+  },
+  "board_evidence": {
+    "source_file": "evidence/Q8B-firmware-v1.txt",
+    "file_sha256": "3fdcfe31872ec14ad0fb029f9ff6d8f2664da71afbb6457728dba97cc8dcb64b",
+    "source_commit": "5371f628c3a3eaff223cfc970da68013f49f5585",
+    "probe_source": "Q8bPkg/Q8bTrust.c (LocateProtocol + GetVariable only)",
+    "fields": {
+      "FirmwareRevision": "0x60260825",
+      "SecureBoot": "0",
+      "SetupMode": "1",
+      "AuditMode": "missing",
+      "DeployedMode": "missing",
+      "SCM": "present",
+      "TCG2": "present",
+      "QSEECom": "absent",
+      "KMS": "absent"
+    },
+    "proves": "Before ExitBootServices: SCM and TCG2 UEFI protocols installed; QSEECom and KMS UEFI protocols not installed.",
+    "does_not_prove": "TPM usable, any TPM command, runtime availability after ExitBootServices, kernel-side QSEECOM/QTEE usability, or existence of a trusted boot-nonce AES operation.",
+    "other_board_evidence": {
+      "note": "UEFI QSEECom protocol is distinct from the kernel QSEECOM-over-SCM path; its absence does not exclude kernel QSEECOM."
+    }
+  },
+  "local_experiment_evidence": {
+    "report": "D:/GitHub/UniXNU-Q8B/out/dev/20261229T075201.604715Z/system.json",
+    "second_report_same_values": "D:/GitHub/UniXNU-Q8B/out/dev/20261229T071620.277221Z/system.json",
+    "environment": "QEMU virt direct boot, not physical board",
+    "nonce_request": {
+      "interface": "IOMemoryDescriptor",
+      "selector": 2212,
+      "bits": 128,
+      "bytes": 16,
+      "operation": 0,
+      "iv_present": true,
+      "ioreturn": "0xe00002c7"
+    },
+    "aes_at_stop": {
+      "unsupported_key": 1,
+      "last_unsupported_selector": 2212,
+      "last_unsupported_bits": 128,
+      "bad_requests": 0,
+      "nonce_key_uses": 0,
+      "local_hw_key_uses": 0,
+      "key_queries": 0,
+      "refused_queries": 0,
+      "last_refused_query": 0
+    },
+    "provider_status": {
+      "state": 6,
+      "kat": 1,
+      "registered": 1,
+      "hardware_key_uses": 0
+    },
+    "panic": "panic: encryption failed: 0xffffffffe00002c7",
+    "panic_caller": "_darwin_el2_entangle_nonce",
+    "image4_complete_entered": false,
+    "service_image_files": 62,
+    "launchd_main": false
+  },
+  "candidates": {
+    "scm": {
+      "layer": "smccc-sip-and-trusted-os",
+      "protocol_exists_in_public_source": true,
+      "dts_node": "firmware/scm compatible = \"qcom,scm-sc8280xp\", \"qcom,scm\" (sc8280xp.dtsi:363-369)",
+      "driver": "drivers/firmware/qcom/qcom_scm.c; dt match \"qcom,scm\" (3195-3223); subsys_initcall",
+      "public_svc_cmds": {
+        "BOOT": "svc 0x01", "PIL/PAS": "svc 0x02", "IO": "svc 0x05", "INFO": "svc 0x06",
+        "MP": "svc 0x0c", "OCMEM": "svc 0x0f", "ES(ICE)": "svc 0x10 cmds 0x03,0x04,0x07,0x08,0x09,0x0a",
+        "HDCP": "svc 0x11", "LMH": "svc 0x13", "SMMU_PROGRAM": "svc 0x15", "STORAGE": "svc 0x1a cmd 0x01",
+        "TPM_INFO": "svc 0x20 cmd 0x01", "WAITQ": "svc 0x24", "GPU": "svc 0x28",
+        "SMCINVOKE(owner TRUSTED_OS 50)": "svc 0x06 invoke 0x02 cb_rsp 0x01"
+      },
+      "boot_nonce_or_aes_operation_present": false,
+      "can_serve_0x8a4": false,
+      "can_serve_0x8a4_reason": "Transport only. No public SCM command with device-key AES or boot-nonce semantics. Private/undocumented SVCs cannot be confirmed or enumerated."
+    },
+    "qseecom": {
+      "layer": "qualcomm-see-app-framework-over-scm",
+      "scm_calls": {
+        "get_version": "owner SIP(2) svc 6 cmd 3 feature 10",
+        "app_get_id": "owner QSEE_OS(50) svc 1 cmd 3",
+        "app_send": "owner TZ_APPS(48) svc 0 cmd 1 args app_id,req_phys,req_size,rsp_phys,rsp_size"
+      },
+      "kconfig": "drivers/firmware/qcom/Kconfig:64-79 QCOM_QSEECOM depends on QCOM_SCM=y, select AUXILIARY_BUS; 81-95 QCOM_QSEECOM_UEFISECAPP depends on QCOM_QSEECOM, EFI",
+      "allowlist_contains_dragon_q8b": true,
+      "allowlist_line": "drivers/firmware/qcom/qcom_scm.c:2410",
+      "init_two_steps": "version query must succeed (else silent return 0, lines 2440-2442), then machine allowlist match (2446)",
+      "clients": {
+        "qcom.tz.tpm": {
+          "aux_name": "qcom_qseecom.tpm",
+          "driver": "drivers/char/tpm/tpm_qcom_qsee.c",
+          "requires": "qcom_scm_query_tpm_type == QCOM_TPM_TYPE_FTPM (0x6654504d) (337-345); app preloaded; control area 3 pages; SHM bridge; TPM2; tpm_chip_register",
+          "kconfig_symbol": "TCG_QCOM_TPM_QSEE",
+          "kconfig_in_defconfig": false,
+          "kconfig_in_radxa_patches": false,
+          "semantics": "TPM2 command passthrough to qcom.tz.tpm; no arbitrary AES/boot-nonce op"
+        },
+        "qcom.tz.uefisecapp": {
+          "aux_name": "qcom_qseecom.uefisecapp",
+          "driver": "drivers/firmware/qcom/qcom_qseecom_uefisecapp.c",
+          "commands": ["GetVariable 0x8000", "SetVariable 0x8001", "GetNextVariable 0x8002", "QueryVariableInfo 0x8003"],
+          "semantics": "efivar_operations for EFI variables only"
+        }
+      },
+      "defconfig_explicit": ["CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y (275)", "CONFIG_QCOM_QSEECOM=y (276)", "CONFIG_QCOM_QSEECOM_UEFISECAPP=y (277)"],
+      "boot_nonce_client_present_in_public_table": false,
+      "can_serve_0x8a4": false,
+      "can_serve_0x8a4_reason": "Public client table has only fTPM and UEFI variable services. Framework can forward opaque app requests, so a private preloaded app cannot be ruled out, but no public request contract, authorization, or key lifecycle for selector 0x8a4 exists."
+    },
+    "qtee_qcomtee": {
+      "layer": "generic-tee-object-invocation-over-scm-smcinvoke",
+      "doc": "https://docs.kernel.org/tee/qtee.html (fetched 2026-12-29; page shows 7.4.0)",
+      "smc_probe": "qcom_scm_qtee_init: qcom_scm_qtee_invoke_smc(0,0,0,0,...); only -EIO skips; else registers platform device \"qcomtee\" (qcom_scm.c:2621-2643)",
+      "driver": "drivers/tee/qcomtee/{call.c,core.c}; tee_device_alloc/register (call.c:699-730); TEE_IOC_OBJECT_INVOKE (tee_core.c:984-985, uapi tee.h:478)",
+      "kconfig": "QCOMTEE tristate, selects QCOM_SCM and QCOM_TZMEM_MODE_SHMBRIDGE",
+      "defconfig": ["CONFIG_TEE=y (1857)", "CONFIG_OPTEE=y (1858)", "CONFIG_QCOMTEE=m (1859)"],
+      "access_control": "tee_open has no extra capability check; qcomtee root-object ops restricted (call.c:359-384); TEE-side credentials decide authorization",
+      "public_service_names": ["framework-internal only: QCOMTEE_MSG_OBJECT_ROOT(1), QCOMTEE_CLIENT_ENV_OPEN(0), QCOMTEE_FEATURE_VER_UID(2033), QCOMTEE_ROOT_OP_*"],
+      "boot_nonce_or_aes_service_present": false,
+      "can_serve_0x8a4": false,
+      "can_serve_0x8a4_reason": "No public TA/UUID/operation contract for a boot-nonce AES service. Generic object invocation is not evidence that such a service exists or is authorized."
+    },
+    "ice": {
+      "layer": "storage-inline-encryption",
+      "driver": "drivers/soc/qcom/ice.c, compatible \"qcom,inline-crypto-engine\", driver name \"qcom-ice\"",
+      "scm": "QCOM_SCM_SVC_ES 0x10: SET_ICE_KEY 0x04, INVALIDATE_ICE_KEY 0x03; wrapped-key SCMs 0x07-0x0a gated by is_call_available",
+      "semantics": "block I/O inline crypto only; program_key accepts only AES-256-XTS with 64-byte raw key (ice.c:399-427) or HWKM wrapped key; derive_sw_secret only from hardware-wrapped key (460-483)",
+      "dts_node_on_sc8280xp_or_q8b": false,
+      "defconfig_explicit": [],
+      "runtime_availability": "unverified on board; would need qcom_scm_ice_available() true at runtime (ice.c:568-572)",
+      "can_serve_0x8a4": false,
+      "can_serve_0x8a4_reason": "Wrong operation semantics: block-layer data-unit inline crypto, no selector concept, no arbitrary 16-byte memory-buffer AES with IV."
+    },
+    "uefi_kms": {
+      "layer": "uefi-boot-services-protocol",
+      "guid_ref": "MdePkg/Include/Protocol/Kms.h (edk2)",
+      "semantics": "key generation/storage/retrieval/attributes from firmware key server/HSM abstraction; not an AES transform",
+      "board_probe": "absent",
+      "runtime_after_exit_boot_services": false,
+      "can_serve_0x8a4": false
+    },
+    "tpm_tcg2": {
+      "layer": "measured-boot-pcclient-tpm2",
+      "board_probe": "TCG2 present (protocol installed only); TPM backend state unmeasured",
+      "linux_client": "qcom.tz.tpm fTPM only (see qseecom)",
+      "dts": "no enabled TPM node; only GPIO reserved comment /* SPI (TPM) */ at sc8280xp-radxa-dragon-q8b.dts:1803",
+      "can_serve_0x8a4": false,
+      "can_serve_0x8a4_reason": "PCR measurement/sealing semantics; no TPM2 command implements the IOAESAccelerator selector 2212 16-byte AES operation."
+    },
+    "other": {
+      "qce": "generic crypto offload; no DTS node on sc8280xp/q8b, not in defconfig; not a trusted device-key service",
+      "prng_ee": "rng@10d3000 qcom,prng-ee uses RPMH_HWKM_CLK; RNG only; existence of HWKM clock does not prove enabled/authorized HWKM or a boot-nonce service",
+      "scm_storage": "SPI NOR storage interface; allowlist includes radxa,dragon-q8b (qcom_scm.c:2728); unrelated to AES/nonce",
+      "uefi_qseecom_protocol": "GUID a74862ce-680f-4fe1-a311-df41f4030391 (Abm.dec:79); absent on board; UEFI-layer protocol distinct from kernel QSEECOM"
+    }
+  },
+  "forbidden_substitutes": [
+    "Local SHA-256 derivation from /chosen/unique-chip-id or AKS device ID (upstream SoftwareAES NativeAES.cpp:128-199,436-460; removed in Q8B build)",
+    "Fabricated device identity or synthetic keys",
+    "Returning success from capability queries without a real provider",
+    "Treating protocol presence, driver binding, or TA loading as proof of the specific 0x8a4 operation being supported"
+  ],
+  "project_state": {
+    "xnu_driver_or_smc_client_for_these_services": false,
+    "softwareaes_policy": "accepts software key selector 0 only; refuses selector 2212 with kIOReturnUnsupported",
+    "board_boot_endpoint": "beta.6 physical board stops at Image4 magazine error 7; nonce request only observed in QEMU manifest experiment"
+  },
+  "read_only_board_observation_plan": [
+    {"id": 1, "cmd": "cat /sys/class/dmi/id/bios_version; cat /proc/device-tree/model", "proves": "board/firmware identity as seen by Linux", "not_proves": "same field semantics as UEFI FirmwareRevision"},
+    {"id": 2, "cmd": "cat /proc/device-tree/firmware/scm/compatible", "proves": "SCM DT node visible to running kernel", "not_proves": "any SCM service available"},
+    {"id": 3, "cmd": "dmesg | grep -iE 'qcom[-_ ]?scm|qseecom|qcomtee|qtee|QTEE|tpm|ice|HWKM'", "proves": "QSEECOM version query result, client registration (setting up client for ...), untested machine skip, QtEE version print, TPM type query failure, ICE SCM interface not found", "not_proves": "any TA implements 0x8a4"},
+    {"id": 4, "cmd": "ls -l /sys/bus/auxiliary/devices/ | grep qcom_qseecom", "proves": "QSEE clients created after app ID lookup succeeded", "not_proves": "non-TPM/EFI request support"},
+    {"id": 5, "cmd": "ls -l /sys/bus/platform/drivers/qcomtee/ /sys/bus/platform/devices/qcomtee", "proves": "qcomtee platform device/driver bound (module loaded)", "not_proves": "any concrete service/TA exists"},
+    {"id": 6, "cmd": "ls -l /sys/class/tee/ /dev/tee* 2>/dev/null", "proves": "generic TEE device registered", "not_proves": "any object/service availability"},
+    {"id": 7, "cmd": "ls -l /dev/tpm* /sys/class/tpm/tpm0/ 2>/dev/null; cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null", "proves": "TPM char device and TPM2 presence", "not_proves": "any AES/nonce capability"},
+    {"id": 8, "cmd": "ls -l /sys/bus/platform/drivers/qcom-ice /sys/bus/platform/devices/*inline-crypto* 2>/dev/null; grep -rl inline-crypto /proc/device-tree 2>/dev/null", "proves": "ICE node/driver binding", "not_proves": "0x8a4 service (semantics differ)"}
+  ],
+  "vendor_documents_to_request": [
+    "Radxa/Qualcomm release and security documentation for firmware 0x60260825 / BIOS dragon-q8b_flat_build_wp_* / ABL+TZ images",
+    "List of preloaded SEE apps / TAs with caller authorization, key source and purpose, key lifecycle, failure semantics",
+    "Whether an Image4-equivalent device-root-key + 16-byte-IV AES operation is provided and its public contract",
+    "Actual .config of Radxa distribution kernel (CONFIG_QCOM_QSEECOM, CONFIG_QCOMTEE, CONFIG_TCG_QCOM_TPM_QSEE, CONFIG_QCOM_INLINE_CRYPTO_ENGINE)"
+  ]
+}
