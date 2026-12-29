@@ -1,0 +1,143 @@
+# Q8B 支持状态与 TODO（SoftwareAES / macOS 27.3 26C5035r）
+
+最后更新：2026-12-29 22:45 +08（Asia/Shanghai）
+工作树：`D:\GitHub\UniXNU-Q8B-kernel`（`port/q8b-kernel`，HEAD `f764f75`）
+目标配置：macOS 27.3 / 26C5035r / arm64e / 16 KiB；设备 SC8280XP Q8B。
+
+## 1. 总览
+
+| 项目 | 当前判断 |
+| --- | --- |
+| SoftwareAES 完整上游恢复 | **已完成**，已提交推送（`5d0c485`、`9a336f8`、`f764f75`） |
+| 源码/对象审计 | **已通过**（真实 Actions macOS arm64e 对象：285 槽、11 重载、11 家族导入） |
+| 主机测试 | **已通过**（Windows `dev.py test` 152 项；WSL 完整源向量 8 项） |
+| 四组预链接 | **已完成**（software / software-service / bad-kat / bad-kat-service） |
+| QEMU 四组 provider 对照 | **已通过**（无清单；software-service 按预期停在 magazine 7） |
+| QEMU 原厂 IM4M 独立清单实验 | **核心路径已通过到 ignition**：nonce 返回 `0x0`、nonce_key_uses=10、Image4 完成、ignition_blob 返回 0、ignition sysctl 132 字节 |
+| QEMU `launchd` 主程序 | **未到达**：`launchd_main=false`，停在 `_abort_with_payload`；原因已定位为 dyld 加载 `/usr/lib/libSystem.B.dylib` 时报告 code signature invalid |
+| QEMU 服务进程 | **未到达**：`service_processes=[]` |
+| 实机新构建验证 | **未进行**；目前全部为 QEMU/主机结论 |
+| 实机早期启动认证 | **仍阻塞**：现有 beta.6 证据缺 `/chosen/boot-manifest-hash`、NVRAM `krn.zine`，Image4 首次 magazine 读返回 7；不得伪造清单/摘要绕过 |
+
+## 2. 支持状态矩阵
+
+| 层级 | 能力 | 状态 | 证据/位置 | 说明 |
+| --- | --- | --- | --- | --- |
+| L0 源码 | 固定上游 `f0a7489` 完整源码 | 完成 | `scripts/q8b_aes.py`；`NativeAES.cpp` `7bf55cb0…`；`OriginalAESABI.h` `2b3f65a6…` | 无裁剪；weak hooks、派生函数、全部 selector 保留 |
+| L0 负对照 | 独立 bad-kat 源码 | 完成 | `BAD_KAT=85addf17…`；输入记录 `object_sha256=3616562a…` | 只改 KAT 首字节；CI 编译审计并预链接 |
+| L1 对象 | arm64e `NativeAES.o` | 已通过 | Actions run 52534619450；`out/v09/beta7/52534619450/object/report.json`；`audit.json` | 285 槽；11 重载位置 `[0,1,7,190,215,221,272,273,274,275,276]`；11 家族导入 |
+| L1 主机 | 完整源码 C++ harness / KAT / selector / 派生密钥 / 计数器 | 已通过 | `tests/test_q8b_aes_vectors.py`；WSL clang++ 19：8/8 OK | 仅 host harness；不是内核/QEMU 集成测试 |
+| L1 主机 | 全仓单元测试 | 已通过 | Windows `dev.py test`：152 tests PASS；报告 `out/dev/20261229T142107.596913Z/summary.json` | zig 已改 `zig c++` 链接 C++ 运行时 |
+| L1 CI | Actions 主机流水线 | 已通过 | run 52534601111（`5d0c485`）、52540303727（`9a336f8`） | host + firmware 均 success |
+| L2 预链接 | software / bad-kat / *-service 四组 | 已完成 | `out/v09/beta7/52534619450/*/build.json`、`audit.json` | 集合摘要见下；`unresolved=0`、`stubbed=0` |
+| L3 QEMU | 四组 provider 对照（无清单） | 已通过 | `out/v09/beta7/52534619450/provider/provider.json` | software state=6 KAT=1 registered=1；bad-kat state=-9 KAT=2；software-service 按预期 magazine 7 |
+| L3 QEMU | 原厂 IM4M 独立清单实验（QEMU-only） | 已到 ignition | `out/v09/beta7/52534619450/manifest/with-im4m.json` | 见下方关键观测；不是实机，也不是认证结论 |
+| L3 QEMU | 无清单对照 | 符合预期 | `manifest/without-im4m.json` | panic `Image4: unable to initialize magazine: 7`；dyld/Image4 完成/nonce 均未进入 |
+| L4 用户态 | `launchd_main` | **阻塞（根因已定位）** | `with-im4m.json`：`launchd_main=false`、`stop=abort`；`abort-probe.json`；`evidence/Q8B-dyld-abort-libsystem.md` | `abort_with_payload` reason_namespace=6、reason_code=1；dyld 报告 `/usr/lib/libSystem.B.dylib`（被 `/sbin/launchd` 引用）code signature invalid，errno=1，UUID `E595A290-D6DF-3C11-9424-D6BA5E9FD6D1`，sliceOffset=0x4000、codeBlobOffset=0x12090、codeBlobSize=0x4800。离线核对：该 libSystem arm64e 主 CDHash `4ac59b88…a173` 不在 StaticTrustCache，但在原厂 RestoreTrustCache v1（`141-22079-021.dmg.trustcache`）中；当前 QEMU 未加载/转换 RestoreTrustCache |
+| L4 服务 | syslogd 等服务进程 | 未开始 | `service_processes=[]` | 本轮 AGENTS 明确不作为恢复驱动的前置条件 |
+| L5 实机 | 新完整上游实板运行 | **未进行** | 无实板新日志 | 需先解决可信启动前提并制作实机包 |
+| L5 实机认证 | Image4/AMFI/代码签名/StaticTrustCache/CSR/APFS | 保留未改 | 本轮未改认证层 | QEMU 原厂 IM4M 不为重建集合/测试卷签名；不能宣称认证通过 |
+
+### 2.1 本次预链接集合摘要
+
+| 集合 | 集合 SHA-256 |
+| --- | --- |
+| `software` | `aac6d67d94709d0cfdab76949c87969148666cf5bb3c92ae1142c4bcea6fd8c9` |
+| `software-service` | `f6bb5324d1805560e8ba1bc241e75212e7e0b92b7ea13388aa2e2f3e9b274a22` |
+| `bad-kat` | `171815318c727af09457ed23dcac20b5ac6e07a95268429485875c79389253cb` |
+| `bad-kat-service` | `550e35b5ed2249b366211037fd160b7e2ea44cfa843651267a7ce7c20721436b` |
+
+### 2.2 QEMU 清单实验关键实测
+
+| 字段 | 旧裁剪版（历史） | 新完整上游（本次） |
+| --- | --- | --- |
+| `nonce_request.selector` / bits / op | 2212 / 128 / 0 | 2212 / 128 / 0 |
+| `nonce_request.ioreturn` | `0xe00002c7` | **`0x0`** |
+| `unsupported_key` / `last_unsupported_selector` | 1 / 2212 | **0 / 0** |
+| `nonce_key_uses`（停止时） | 0 | **10** |
+| `local_hw_key_uses` / `bad_requests` | 0 / 0 | 0 / 0 |
+| `provider_status` | state 6, kat 1, registered 1 | state 6, kat 1, registered 1 |
+| `image4_complete_entered` | false | **true** |
+| `ignition_handler_entered` / `returned` | true / false | **true / true** |
+| `ignition_result` | 未返回 | **0** |
+| `ignition_sysctl` | 未返回 | **`{returned:true, result:0, bytes:132}`** |
+| `launchd_main` | false | **false** |
+| `stop` | panic `_darwin_el2_entangle_nonce` | **`abort`（`_abort_with_payload`）** |
+
+注：`aes_at_blob.nonce_key_uses=0`、`aes_at_stop.nonce_key_uses=10`；前者是在 `ignition_blob` 入口采样，后者是停止时采样。
+
+## 3. TODO 清单
+
+状态：`[x]` 完成，`[~]` 进行中/下一项，`[ ]` 未开始，`[!]` 外部阻塞。
+
+### P0 — 推进到 `launchd` 主程序（当前主线）
+
+- [x] **P0-1 解码 `_abort_with_payload` 原因**
+  - 目标：从 `_abort_with_payload` 调用点获取调用者/调用栈、payload 结构、abort code 与消息，确认是 dyld 加载失败、动态库缺失、AMFI/代码签名拒绝还是 service/root 卷不完整。
+  - 结果：`manifest/abort-probe.json` 记录 x1 指向 `struct abort_with_payload_args`：`reason_namespace=6`、`reason_code=1`、`payload=0x16d6a25f0`（61 字节）、`reason_string=0x16d6a21f0`、`reason_flags=0`。完整 reason 字符串为：`Library not loaded: /usr/lib/libSystem.B.dylib.  Referenced from: <96360FC3-2FDE-3EEE-A403-7DFCA7B44AC3> /sbin/launchd.  Reason: tried: '/usr/lib/libSystem.B.dylib' (code signature invalid in <E595A290-D6DF-3C11-9424-D6BA5E9FD6D1> '/usr/lib/libSystem.B.dylib' (errno=1) sliceOffset=0x00004000, codeBlobOffset=0x00012090, codeBlobSize=0x00004800)`。
+  - 结论：不是 nonce/ignition 失败，而是 dyld 在加载 `libSystem.B.dylib` 时遇到代码签名校验失败；尚未判断是 QEMU 测试卷/共享缓存不完整、StaticTrustCache 未覆盖，还是 AMFI/代码签名策略在模拟环境中的真实限制。
+- [x] **P0-2 诊断 `libSystem.B.dylib` code signature invalid**
+  - 检查 62/63 文件服务卷中 `/usr/lib/libSystem.B.dylib` 与 dyld shared cache 的来源、摘要、UUID、CodeDirectory/签名结构是否与原始同版文件一致。
+  - 检查 QEMU 的 StaticTrustCache / AMFI 配置是否覆盖 dyld shared cache 或该 dylib；区分“测试卷/缓存缺失”与“需要改变认证策略”。
+  - 保持 AMFI/代码签名/StaticTrustCache 检查不关闭、不伪造；如属于 harness 缺少合法信任输入，只提供原始合法输入或明确记录为实机/后续工作项。
+  - 结果：原始 `libSystem.B.dylib`（SHA-256 `ef006f67…`，FAT 两切片，arm64e UUID `E595A290…`）主 CodeDirectory CDHash 为 `4ac59b88…a173`；该 20 字节 key 在 `out/strict/usb/.../kernel.macho.trustcache`（StaticTrustCache payload）与 `141-22233-021.dmg.aea.trustcache` 中均不存在，但在原厂 `141-22079-021.dmg.trustcache`（RestoreTrustCache v1，1,058 条记录，120 切片匹配）中存在。根因：服务卷里的 55 个原始库（含 libSystem）依赖原厂 RestoreTrustCache，而当前 QEMU 仅加载 StaticTrustCache，未加载/转换 v1 RestoreTrustCache，导致 dyld/AMFI 拒绝 libSystem 代码签名。详见 `evidence/Q8B-dyld-abort-libsystem.md`。
+- [~] **P0-3 合法加载原厂 RestoreTrustCache / 推进 `launchd_main`（下一项）**
+  - 在 QEMU-only 路径中研究如何合法提供原厂 v1 `rtsc` 缓存（加载原厂 v1，或在条目不变的前提下提供其 v2 表示）；不得修改代码签名、AMFI 检查或伪造 trust cache 条目。
+  - 验收：`abort_with_payload` 不再因 libSystem 代码签名触发，观测到 `launchd_main=true` 或明确记录新的真实阻塞。
+- [ ] **P0-4 最小变量 QEMU 对照**
+  - 在 QEMU-only 清单路径下比较：62 文件 syslogd 卷 vs 63 文件 xpcproxy 卷；必要时加服务/动态库；保持 Image4/AMFI/卷认证不变。
+  - 验收：日志与 `system.json` 保存到新的 `out/dev/<ts>/`，不覆盖旧基线。
+- [ ] **P0-5 到达 `launchd_main`**
+  - 验收：QEMU 结果 `launchd_main=true`，`_abort_with_payload` 不再触发；记录实际主程序入口地址与过程。
+- [ ] **P0-6 观测服务进程**
+  - 验收：`goal=services/syslogd` 下 `service_processes` 出现目标进程；区分进程出现、服务可用与稳定运行。
+
+### P1 — 工具与可复核性
+
+- [ ] **P1-1 更新 QEMU 计数器断言策略**
+  - 当前 `tests/qemu_provider.py::state()` 对四组无清单对照强制非零即失败（本次全部为 0，符合）；进入 nonce 路径的用例应记录实测值而不是要求 `nonce_key_uses` 为 0。
+  - 同步 `tests/test_q8b_aes.py::test_provider_rejects_unexpected_key_counters`。
+- [ ] **P1-2 独立清单探针纳入可复现脚本/文档**
+  - 当前通过 `out/dev/aes-full/run_manifest.py` 内存覆盖主线 `qemu_system.py`/`qemu_manifest.py` 的旧集合 pin 调用；主线和内核树尚未内置新 pin。
+  - 验收：保留原厂 IM4M 校验与 QEMU-only 注入语义，不把临时清单写入实机包；明确记录所用集合摘要与 IM4M 摘要。
+- [ ] **P1-3 每次状态变化更新本文件与 `out/dev/progress.log`**
+  - 阶段完成后更新“最后更新”、状态矩阵与 TODO 勾选；重要失败保存原始日志。
+
+### P2 — 实机验证准备
+
+- [!] **P2-1 可信启动前置条件**
+  - 现状：Q8B 实板 ADT 缺 `boot-manifest-hash`、`/chosen/gid-aes-key`、`/chosen/entangle-nonce`、`manifest-properties` 为空；无 NVRAM `krn.zine`；旧 beta.6 实机/QEMU 在 Image4 magazine 首次读取返回 7。
+  - 需要：合法可信的启动清单/策略/NVRAM 路径（原厂签名清单或 owner 密钥策略），不得伪造身份、签名、摘要或 `boot-manifest-hash`。
+- [ ] **P2-2 制作新实机测试包**
+  - 当前 `q8b.yml` 的 `mode=prelink` 只产出 QEMU 输入，不产出实机 USB；需要 `mode=kernel` 或本地 `ci_usb.py`。
+  - 验收：包内含完整上游 SoftwareAES；不包含 QEMU 临时清单；保留认证检查；保存包摘要。
+- [!] **P2-3 新构建上实板**
+  - 验收（按层）：实机 KAT/注册 → 真实 ADT 身份下 selector `0x8a4` 返回值与 `nonce_key_uses` → Image4 完成 → `ignition_blob` 返回 → `launchd` 主程序 → 服务进程。
+  - 前置：用户提供实板/启动介质/日志采集条件，并确认可进行实机试验。
+- [ ] **P2-4 实机通过后更新 STATUS/README/porting 证据**
+  - 与主会话协调其他未提交文档，避免覆盖他人改动；同步 `SHA256SUMS` 与最终提交。
+
+### P3 — 文档与遗留项
+
+- [ ] 其他会话未提交文档（`AGENTS.md`、`README.md`、`STATUS.md`、`evidence/Q8B-*.md`、`porting.toml` 等）由主会话统一整合。
+- [ ] 旧 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0` 保持只读基线；新产物只放 `out/v09/beta7/52534619450/`。
+- [x] `scripts/prelink.py` 已保留历史 #8 旧摘要兼容，并记录完整上游构建修订 `5d0c485`；`scripts/q8b_aes_link.py` 已校验旧对象来源。
+- [x] `scripts/image4_nonce_contract.py::prepared_driver_note` 已更新为完整上游口径；`tests/test_image4_nonce_contract.py` 通过。
+
+## 4. 用户现在需要做什么
+
+1. **确认实机条件**：是否已有可联机/可刷写的 Q8B 实板、USB 启动介质与日志采集方式；以及何时可以进行实机试验。当前我不需要你为 QEMU 诊断做额外操作。
+2. **确认可信启动路径**：实机不能使用伪造的 `boot-manifest-hash`。请确认你是否能提供合法可信的原厂/owner 启动清单路径；若没有，实机将仍更早卡在 Image4 magazine 7，无法进入 SoftwareAES 实测。
+3. **保留现有证据**：不要覆盖 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0`；新的构建/QEMU 产物统一放到 `out/v09/beta7/52534619450/` 或新的时间戳目录。
+4. **等待进度更新**：当前由我继续 P0-1/P0-2；阶段结果会更新到本文件，并在本会话汇报。
+
+## 5. 相关产物
+
+- 总证据：`evidence/Q8B-software-aes-full-restore.md`
+- dyld abort 根因证据：`evidence/Q8B-dyld-abort-libsystem.md`
+- 运行索引：`out/v09/beta7/52534619450/audit.json`
+- 带原厂 IM4M 的 QEMU 结果：`out/v09/beta7/52534619450/manifest/with-im4m.json`
+- 无清单对照：`out/v09/beta7/52534619450/manifest/without-im4m.json`
+- provider 四组报告：`out/v09/beta7/52534619450/provider/provider.json`
+- Actions 原生构建：https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52534619450
+- Actions 主机检查：https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52540303727
