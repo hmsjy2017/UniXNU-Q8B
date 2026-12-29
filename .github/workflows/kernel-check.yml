@@ -54,8 +54,33 @@ jobs:
       - name: Install device tree compiler and ARM64 emulator
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends device-tree-compiler qemu-system-arm qemu-efi-aarch64 clang lld
+          sudo apt-get install -y --no-install-recommends device-tree-compiler qemu-system-arm
           qemu-system-aarch64 --version
+      - name: Run host tests without firmware
+        run: |
+          python scripts/dev.py test || {
+            cat out/dev/*/unit.log
+            exit 1
+          }
+          tail -n 5 out/dev/*/unit.log
+
+  firmware:
+    # The 26.04 AAVMF 2025.11 control stops before BDS, even with private pflash.
+    # Keep the full host suite on latest and pin the independent firmware control.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify tracked inputs
+        run: sha256sum --check --quiet SHA256SUMS
+      - name: Install the ARM64 firmware test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 clang lld
+          qemu-system-aarch64 --version
+          dpkg-query -W qemu-efi-aarch64
       - name: Fetch Mu headers for the isolated firmware probe
         uses: actions/checkout@v7
         with:
@@ -72,14 +97,7 @@ jobs:
           include=out/mu-6500085/MdePkg/Include
           clang -fshort-wchar -Wall -Wextra -Werror -isystem "$include" -isystem "$include/X64" tests/firmware_mock.c -o out/firmware-mock
           out/firmware-mock
-          python scripts/dev.py firmware-probe || {
+          python3 scripts/dev.py firmware-probe || {
             cat out/dev/*/firmware.log
             exit 1
           }
-      - name: Run host tests without firmware
-        run: |
-          python scripts/dev.py test || {
-            cat out/dev/*/unit.log
-            exit 1
-          }
-          tail -n 5 out/dev/*/unit.log
