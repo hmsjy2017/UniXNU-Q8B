@@ -126,6 +126,33 @@ class Collection(unittest.TestCase):
             for variant in (None, 'software'):
                 with self.assertRaises(ValueError):
                     prelink.read_input(path, 'a'*40, variant)
+            # Complete upstream provider inputs stay readable from a recorded
+            # native build revision after HEAD advances with later commits.
+            from q8b_aes import PREPARED
+            for variant, digest in (('software', PREPARED), ('bad-kat', BAD_KAT)):
+                fresh = dict(record, revision=next(iter(prelink.KNOWN_PROVIDER_REVISIONS)),
+                             provider=dict(variant=variant, source_sha256=digest))
+                with zipfile.ZipFile(path, 'w') as z:
+                    z.writestr('input.json', json.dumps(fresh))
+                    z.writestr('native.noctf', data)
+                self.assertEqual(prelink.read_input(path, 'b'*40, variant), data)
+            # The historical #8 prepared digests are accepted only with the
+            # historical provider build revision, never with a current HEAD.
+            legacy = dict(record, revision=prelink.PROVIDER_BUILD,
+                          provider=dict(variant='software',
+                                        source_sha256=prelink.LEGACY_PROVIDER_SOURCES['software']))
+            with zipfile.ZipFile(path, 'w') as z:
+                z.writestr('input.json', json.dumps(legacy))
+                z.writestr('native.noctf', data)
+            self.assertEqual(prelink.read_input(path, prelink.PROVIDER_BUILD, 'software'), data)
+            with self.assertRaises(ValueError):
+                prelink.read_input(path, prelink.PROVIDER_BUILD, 'bad-kat')
+            legacy['revision'] = 'a'*40
+            with zipfile.ZipFile(path, 'w') as z:
+                z.writestr('input.json', json.dumps(legacy))
+                z.writestr('native.noctf', data)
+            with self.assertRaises(ValueError):
+                prelink.read_input(path, 'a'*40, 'software')
 
     def test_prelink_record(self):
         raw = fixture()

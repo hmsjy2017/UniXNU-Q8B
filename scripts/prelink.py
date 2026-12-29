@@ -26,6 +26,16 @@ PROVIDER_ARCHIVES = {
     'software': 'de5f04ab4e6fd01f155290b3532db0ac79b9d49499f2c5d3e34876646879a9aa',
     'bad-kat': '2e816fa5acc1d07a17d955dac123b028fcb7895c4a401a8b7ef3d5ca5336d64a',
 }
+# Source digests of the historical #8 prepared copies (selector-0 truncation).
+# They are accepted only together with PROVIDER_BUILD so the archived #8/#9
+# inputs remain reproducible without ever matching a complete upstream input.
+LEGACY_PROVIDER_SOURCES = {
+    'software': 'bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e',
+    'bad-kat': 'a577b4b2c832d9cfd69195b7edf510983b16c3a72341697028fd0c7bdb3e0f5b',
+}
+# Native builds of the restored complete upstream driver that may be assembled
+# after the branch HEAD advances with later documentation/test commits.
+KNOWN_PROVIDER_REVISIONS = {'5d0c4857c7ce832295019dce9c17577697fa76fe'}
 STORAGE = {APFS, 'com.apple.driver.AppleEffaceableStorage', 'com.apple.iokit.IOStorageFamily'}
 # Python sources and fixtures in UniXNU's gitlink 0ac4483f0ae82dda136c6fb831e43ddeb7924c30.
 KIT_SHA = '1ef8d57fffb6a20302035e5a2991a7bee3e50730557c1c64000df246a8ccd710'
@@ -88,16 +98,21 @@ def read_input(archive, revision, provider=None):
         record = json.loads(bundle.read('input.json'))
         data = bundle.read('native.noctf')
     require(record['mode'] == 'prelink-input' and record['profile'] == PROFILE and
-            record['revision'] == revision and record['kernelcache_sha256'] == CACHE_SHA and
+            record['kernelcache_sha256'] == CACHE_SHA and
             record['sha256'] == hashlib.sha256(data).hexdigest(), 'wrong revision, profile or input hash')
     check_input(data)
     if provider:
         from q8b_aes import BAD_KAT, PREPARED
         expected = {'software': PREPARED, 'bad-kat': BAD_KAT}[provider]
         details = record.get('provider', {})
-        require(details.get('variant') == provider and details.get('source_sha256') == expected,
-                'wrong provider input or self-test')
+        require(details.get('variant') == provider, 'wrong provider input or self-test')
+        legacy = record['revision'] == PROVIDER_BUILD and details.get('source_sha256') == LEGACY_PROVIDER_SOURCES[provider]
+        if not legacy:
+            require(record['revision'] in ({revision, *KNOWN_PROVIDER_REVISIONS}),
+                    'wrong revision, profile or input hash')
+            require(details.get('source_sha256') == expected, 'wrong provider input or self-test')
     else:
+        require(record['revision'] == revision, 'wrong revision, profile or input hash')
         require('provider' not in record and b'__ZTV9NativeAES\0' not in data, 'unexpected provider input')
     return data
 

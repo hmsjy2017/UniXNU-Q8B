@@ -8,7 +8,7 @@ import subprocess
 
 from ci_usb import ROOT, UP, require, sha
 from prelink import WORK, export, spec
-from q8b_aes import META, audit, bindings, compile_command, prepare_variants
+from q8b_aes import META, PREPARED, audit, bindings, compile_command, prepare_variants
 
 
 def adapters():
@@ -57,7 +57,12 @@ def build():
         for variant, folder in variants.items():
             source, obj, late = folder/'NativeAES.cpp', folder/'NativeAES.o', folder/'late.o'
             if variant == 'software':
-                shutil.copyfile(ROOT/'out/aes-object/NativeAES.o', obj)
+                object_dir = ROOT/'out/aes-object'
+                report = json.loads((object_dir/'report.json').read_text())
+                require(report.get('source_sha256') == PREPARED and
+                        report.get('object_sha256') == sha(object_dir/'NativeAES.o'),
+                        'stale or mismatched software AES object')
+                shutil.copyfile(object_dir/'NativeAES.o', obj)
             else:
                 run(*compile_command(recipe, tree, folder), cwd=recipe['directory'])
             audit(obj.read_bytes())

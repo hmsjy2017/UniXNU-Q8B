@@ -84,7 +84,8 @@ def compiler():
         if shutil.which(name):
             return [name]
     if shutil.which('zig'):
-        return ['zig', 'cc']
+        # `zig cc` does not link the C++ runtime on Windows; `zig c++` does.
+        return ['zig', 'c++']
     raise unittest.SkipTest('host C++ compiler unavailable')
 
 
