@@ -1,6 +1,6 @@
 # Q8B 支持状态与 TODO（SoftwareAES / macOS 27.3 26C5035r）
 
-最后更新：2026-12-29 22:45 +08（Asia/Shanghai）
+最后更新：2026-12-29 23:01 +08（Asia/Shanghai）
 工作树：`D:\GitHub\UniXNU-Q8B-kernel`（`port/q8b-kernel`，HEAD `f764f75`）
 目标配置：macOS 27.3 / 26C5035r / arm64e / 16 KiB；设备 SC8280XP Q8B。
 
@@ -14,8 +14,8 @@
 | 四组预链接 | **已完成**（software / software-service / bad-kat / bad-kat-service） |
 | QEMU 四组 provider 对照 | **已通过**（无清单；software-service 按预期停在 magazine 7） |
 | QEMU 原厂 IM4M 独立清单实验 | **核心路径已通过到 ignition**：nonce 返回 `0x0`、nonce_key_uses=10、Image4 完成、ignition_blob 返回 0、ignition sysctl 132 字节 |
-| QEMU `launchd` 主程序 | **未到达**：`launchd_main=false`，停在 `_abort_with_payload`；原因已定位为 dyld 加载 `/usr/lib/libSystem.B.dylib` 时报告 code signature invalid |
-| QEMU 服务进程 | **未到达**：`service_processes=[]` |
+| QEMU `launchd` 主程序 | **已到达**：QEMU-only 原厂 RestoreTrustCache v2 bundle 后 `launchd_main=true`，主程序首条指令执行到 `main+4`；随后 `stop=exit` |
+| QEMU 服务进程 | **未到达**：`service_processes=[]`；launchd 命中 `_exit1` 退出，原因待定位 |
 | 实机新构建验证 | **未进行**；目前全部为 QEMU/主机结论 |
 | 实机早期启动认证 | **仍阻塞**：现有 beta.6 证据缺 `/chosen/boot-manifest-hash`、NVRAM `krn.zine`，Image4 首次 magazine 读返回 7；不得伪造清单/摘要绕过 |
 
@@ -33,8 +33,8 @@
 | L3 QEMU | 四组 provider 对照（无清单） | 已通过 | `out/v09/beta7/52534619450/provider/provider.json` | software state=6 KAT=1 registered=1；bad-kat state=-9 KAT=2；software-service 按预期 magazine 7 |
 | L3 QEMU | 原厂 IM4M 独立清单实验（QEMU-only） | 已到 ignition | `out/v09/beta7/52534619450/manifest/with-im4m.json` | 见下方关键观测；不是实机，也不是认证结论 |
 | L3 QEMU | 无清单对照 | 符合预期 | `manifest/without-im4m.json` | panic `Image4: unable to initialize magazine: 7`；dyld/Image4 完成/nonce 均未进入 |
-| L4 用户态 | `launchd_main` | **阻塞（根因已定位）** | `with-im4m.json`：`launchd_main=false`、`stop=abort`；`abort-probe.json`；`evidence/Q8B-dyld-abort-libsystem.md` | `abort_with_payload` reason_namespace=6、reason_code=1；dyld 报告 `/usr/lib/libSystem.B.dylib`（被 `/sbin/launchd` 引用）code signature invalid，errno=1，UUID `E595A290-D6DF-3C11-9424-D6BA5E9FD6D1`，sliceOffset=0x4000、codeBlobOffset=0x12090、codeBlobSize=0x4800。离线核对：该 libSystem arm64e 主 CDHash `4ac59b88…a173` 不在 StaticTrustCache，但在原厂 RestoreTrustCache v1（`141-22079-021.dmg.trustcache`）中；当前 QEMU 未加载/转换 RestoreTrustCache |
-| L4 服务 | syslogd 等服务进程 | 未开始 | `service_processes=[]` | 本轮 AGENTS 明确不作为恢复驱动的前置条件 |
+| L4 用户态 | `launchd_main` | **已通过（QEMU）** | `manifest/trustcache-probe/result.json`；`evidence/Q8B-launchd-main-qemu.md` | 原厂 RestoreTrustCache 条目转换为 QEMU-only v2 bundle（条目未改）后：`launchd_main=true`，base `0x10242c000`、`main_pc=0x102442a90`、执行到 `main+4=0x102442a94` EL0；`stop=exit` |
+| L4 服务 | syslogd 等服务进程 | **未到达/下一项** | `manifest/trustcache-probe/result.json`：`service_processes=[]` | launchd 主程序执行后命中 `_exit1`（`stop=exit`）；进程表见 PID 1 launchd（observed_init=true）、PID 2 launchd（observed_init=false）、kernel_task |
 | L5 实机 | 新完整上游实板运行 | **未进行** | 无实板新日志 | 需先解决可信启动前提并制作实机包 |
 | L5 实机认证 | Image4/AMFI/代码签名/StaticTrustCache/CSR/APFS | 保留未改 | 本轮未改认证层 | QEMU 原厂 IM4M 不为重建集合/测试卷签名；不能宣称认证通过 |
 
@@ -81,15 +81,18 @@
   - 检查 QEMU 的 StaticTrustCache / AMFI 配置是否覆盖 dyld shared cache 或该 dylib；区分“测试卷/缓存缺失”与“需要改变认证策略”。
   - 保持 AMFI/代码签名/StaticTrustCache 检查不关闭、不伪造；如属于 harness 缺少合法信任输入，只提供原始合法输入或明确记录为实机/后续工作项。
   - 结果：原始 `libSystem.B.dylib`（SHA-256 `ef006f67…`，FAT 两切片，arm64e UUID `E595A290…`）主 CodeDirectory CDHash 为 `4ac59b88…a173`；该 20 字节 key 在 `out/strict/usb/.../kernel.macho.trustcache`（StaticTrustCache payload）与 `141-22233-021.dmg.aea.trustcache` 中均不存在，但在原厂 `141-22079-021.dmg.trustcache`（RestoreTrustCache v1，1,058 条记录，120 切片匹配）中存在。根因：服务卷里的 55 个原始库（含 libSystem）依赖原厂 RestoreTrustCache，而当前 QEMU 仅加载 StaticTrustCache，未加载/转换 v1 RestoreTrustCache，导致 dyld/AMFI 拒绝 libSystem 代码签名。详见 `evidence/Q8B-dyld-abort-libsystem.md`。
-- [~] **P0-3 合法加载原厂 RestoreTrustCache / 推进 `launchd_main`（下一项）**
+- [x] **P0-3 合法加载原厂 RestoreTrustCache / 推进 `launchd_main`**
   - 在 QEMU-only 路径中研究如何合法提供原厂 v1 `rtsc` 缓存（加载原厂 v1，或在条目不变的前提下提供其 v2 表示）；不得修改代码签名、AMFI 检查或伪造 trust cache 条目。
   - 验收：`abort_with_payload` 不再因 libSystem 代码签名触发，观测到 `launchd_main=true` 或明确记录新的真实阻塞。
-- [ ] **P0-4 最小变量 QEMU 对照**
+  - 结果：构造 QEMU-only bundle：模块 0 为原始 StaticTrustCache（原样 445,656 字节），模块 1 为原厂 RestoreTrustCache v1 条目转 v2 容器（1,058 条 CDHash/类型不变，仅版本字段 1→2 与每条追加 2 字节零；bundle SHA-256 `14a6ba09…`），由 `out/dev/aes-full/qemu_md0_probe.py` 使用，不改仓库认证检查/实机包。结果 `stop=exit`、**`launchd_main=true`**、`launchd_base=0x10242c000`、`main_offset=0x16a90`、`main_pc=0x102442a90`；单步触发 demand-page fault 后继续，在 `main+4=0x102442a94` EL0 命中。nonce 返回 `0x0`、`nonce_key_uses=10`、`local_hw=0`、KAT=1/registered=1、Image4 完成、ignition_blob 返回 0、ignition sysctl 成功（132 字节）。详见 `evidence/Q8B-launchd-main-qemu.md`。
+- [~] **P0-4 诊断 launchd `stop=exit` / 推进服务进程（下一项）**
+  - 当前 QEMU 结果 `stop=exit`（命中 `_exit1`），`service_processes=[]`；进程表有 PID 1 launchd 与 PID 2 launchd（observed_init=false）。
+  - 目标：确定 launchd 主程序后为何退出，是正常退出、服务配置/卷不完整、缺少库，还是新的策略/认证拒绝；在保持认证检查不变的前提下推进到 `services/syslogd`。
+  - 验收：新的 QEMU 结果解释退出原因；若推进成功，记录服务进程、持续运行与日志可用性。
+- [ ] **P0-5 最小变量 QEMU 对照**
   - 在 QEMU-only 清单路径下比较：62 文件 syslogd 卷 vs 63 文件 xpcproxy 卷；必要时加服务/动态库；保持 Image4/AMFI/卷认证不变。
   - 验收：日志与 `system.json` 保存到新的 `out/dev/<ts>/`，不覆盖旧基线。
-- [ ] **P0-5 到达 `launchd_main`**
-  - 验收：QEMU 结果 `launchd_main=true`，`_abort_with_payload` 不再触发；记录实际主程序入口地址与过程。
-- [ ] **P0-6 观测服务进程**
+- [ ] **P0-6 观测服务进程并验证持续运行**
   - 验收：`goal=services/syslogd` 下 `service_processes` 出现目标进程；区分进程出现、服务可用与稳定运行。
 
 ### P1 — 工具与可复核性
@@ -135,6 +138,7 @@
 
 - 总证据：`evidence/Q8B-software-aes-full-restore.md`
 - dyld abort 根因证据：`evidence/Q8B-dyld-abort-libsystem.md`
+- QEMU launchd 主程序入口证据：`evidence/Q8B-launchd-main-qemu.md`
 - 运行索引：`out/v09/beta7/52534619450/audit.json`
 - 带原厂 IM4M 的 QEMU 结果：`out/v09/beta7/52534619450/manifest/with-im4m.json`
 - 无清单对照：`out/v09/beta7/52534619450/manifest/without-im4m.json`

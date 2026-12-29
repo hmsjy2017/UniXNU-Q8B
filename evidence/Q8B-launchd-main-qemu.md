@@ -1,0 +1,88 @@
+# QEMU 到达 launchd 主程序入口（完整上游 SoftwareAES + 原厂 RestoreTrustCache 条目）
+
+2026-12-29 · QEMU-only · 26C5035r / arm64e / 16 KiB · 62 文件 syslogd 服务卷 · 新完整上游 `software-service`（集合 `f6bb5324…`）
+
+## 1. 前置结果
+
+上一轮已确认 ignition 之后停在 `_abort_with_payload`，dyld 原因为：
+
+```text
+Library not loaded: /usr/lib/libSystem.B.dylib.
+  Referenced from: /sbin/launchd.
+  Reason: tried: '/usr/lib/libSystem.B.dylib' (code signature invalid in
+  <E595A290-D6DF-3C11-9424-D6BA5E9FD6D1> ... (errno=1))
+```
+
+离线核对：该 arm64e 切片的主 CodeDirectory CDHash（`4ac59b88…a173`）不在 StaticTrustCache，但在原厂 RestoreTrustCache v1（`141-22079-021.dmg.trustcache`）中。详见 `evidence/Q8B-dyld-abort-libsystem.md`。
+
+## 2. QEMU-only 信任缓存 bundle
+
+为验证缺少原厂 v1 RestoreTrustCache 是否就是该 abort 的唯一原因，在**不改内核、不改 AMFI、不改代码签名、不伪造条目**的前提下，构造仅用于 QEMU 的 bundle：
+
+- 模块 0：`out/strict/usb/EFI/UniXNU/Payloads/kernel.macho.trustcache` 的原始 StaticTrustCache 模块字节（445,656 字节）**原样保留**；
+- 模块 1：原厂 RestoreTrustCache `141-22079-021.dmg.trustcache` 去掉 23 字节 IM4P 包装后的内容：
+  - 保留 16 字节 UUID 与 1,058 条记录；
+  - 仅将模块版本字段从 1 改为 2（v2 容器格式），每条 22 字节记录保持原 20 字节 CDHash / 类型不变，追加 2 字节零字段（v2 的 24 字节记录布局）；
+  - 未添加、修改或删除任何 CDHash，未修改任何代码签名或 AMFI 检查。
+
+生成文件：
+
+```text
+out/v09/beta7/52534619450/manifest/trustcache-probe/restore_v2_bundle.bin
+size=471084  sha256=14a6ba0962adbcc482b1180f6e73c82be0d4160acbba99e200e81dda3655d2ea
+bundle header: num_caches=2, offsets=[12, 445668]
+```
+
+该 bundle 仅由 `out/dev/aes-full/qemu_md0_probe.py`（QEMU probe 副本，不进入实机包）使用；原 `tests/qemu_md0.py`、`tests/qemu_system.py` 与主线树均未改动。`qemu_md0_probe.prepare` 仅接受“模块 0 与原始 StaticTrustCache 完全一致、bundle header 为 2 个模块”的探针输入，并且 IM4M 验证仍对原 StaticTrustCache 执行 `qemu_manifest.manifest_hash`；原始 IM4M 签名链、Image4 和 AMFI 检查均未关闭。
+
+## 3. 运行结果
+
+命令核心：
+
+```powershell
+$env:Q8B_TC_BUNDLE = '<...>\restore_v2_bundle.bin'
+python -B out/dev/aes-full/run_abort_probe.py `
+  --candidate out\v09\beta7\52534619450\software-service `
+  --service-image D:\GitHub\UniXNU-Q8B\out\dev\p0\syslogd.apfs `
+  --manifest D:\GitHub\UniXNU-Q8B\out\dev\p0 `
+  --usb out\strict\usb --tree D:\GitHub\UniXNU-Q8B\out\v09\beta4\verified `
+  --seconds 60 --out out\v09\beta7\52534619450\manifest\trustcache-probe.json
+```
+
+结果（`manifest/trustcache-probe/result.json`，完整日志 `manifest/trustcache-probe/probe.log`）：
+
+| 字段 | 值 |
+| --- | --- |
+| `launchd_main` | **true** |
+| `launchd_base` / `main_offset` / `main_pc` | `0x10242c000` / `0x16a90` / `0x102442a90` |
+| 主程序首条指令执行 | 单步触发 demand-page fault 进入内核异常向量后继续，在 `main+4 = 0x102442a94`、EL0（pstate `0x60001000`）命中；确认首条 `PACIBSP` 已执行 |
+| `dyld_el0` | true |
+| `nonce_request` | selector 2212 (0x8a4)，bits 128，bytes 16，op 0，IV present，**`ioreturn=0x0`** |
+| `aes_at_stop` | `unsupported_key=0`、`last_unsupported_selector=0`、`last_unsupported_bits=0`、`bad_requests=0`、`nonce_key_uses=10`、`local_hw_key_uses=0`、`key_queries=0`、`refused_queries=0`、`last_refused_query=0` |
+| `provider_status` | `state=6`、`kat=1`、`registered=1`、`hardware_key_uses=0` |
+| `image4_complete_entered` | true |
+| `image4_events` | `wait, provider, returned, uncork, signature` |
+| `ignition_handler_entered` / `returned` | true / true |
+| `ignition_result` | 0 |
+| `ignition_sysctl` | `{returned:true, result:0, bytes:132}` |
+| `processes`（停止时） | PID 1 `launchd`（observed_init=true）、PID 2 `launchd`（observed_init=false）、PID 0 `kernel_task` |
+| `service_processes` | `[]` |
+| `stop` | **`exit`**（命中 `_exit1`） |
+
+## 4. 结论
+
+- 将原厂 RestoreTrustCache 条目以合法 QEMU-only v2 bundle 提供给内核后，`_abort_with_payload` 消失，**QEMU 已到达并执行 `/sbin/launchd` 主程序入口**，完整链路为：
+
+```text
+完整上游 SoftwareAES KAT/注册
+ → 启动 nonce performAES(0x8a4) 返回 0x0，nonce_key_uses=10
+ → Image4 完成回调
+ → ignition_blob 返回 0，ignition sysctl 返回 132 字节
+ → dyld 进入 EL0
+ → launchd 主程序入口执行（launchd_main=true）
+ → 命中 _exit1（stop=exit）
+```
+
+- `confirm_main` 的原始内存读在本环境返回 QEMU gdb `E14`（主程序页尚未 fault-in）；probe 通过“单步进入异常向量 → 继续到 `main+4` 断点”验证了首条指令实际执行，未放宽该入口检查的语义。仓库原有 `qemu_system.py::confirm_main` 仍未改，后续如需在正式测试中接受 demand-paged main，需要同步修正该辅助函数。
+- **剩余 QEMU 卡点**：`stop=exit` 且 `service_processes=[]`；launchd 在主程序执行后退出，尚未观察到 syslogd 等服务进程。需要进一步区分 launchd 正常退出、配置/卷不完整、缺少服务依赖或新的认证/策略拒绝。
+- 本结果全部为 **QEMU 模拟**；未运行于 Q8B 实板，未修改实机包、主线文件或认证策略。
