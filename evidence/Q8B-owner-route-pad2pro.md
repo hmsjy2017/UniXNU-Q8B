@@ -141,3 +141,4 @@ Q8B 目前只有：
   - Q8B 现有 `DarwinBoot` 菜单/装载路径支持 `initrd` 文件（`ci_usb.py --md0-probe` 已生成带 `initrd = "Payloads/blank-md0.img"` 的菜单，QEMU probe 也支持该字段）；
   - Pad 2 Pro 仓库已有通用的 `drivers/common/ramblock/NativeRamBlock.cpp`（约 88 KB，配套 `SeedDisk.h`/`PersistOverlay.h` 等）以及固定 UniXNU 的 `RamBlock` 组件（`NativeRamBlock.cpp`）可把一段内存暴露为 IOMedia/块设备；
   - 因此在没有 Q8B UFS 驱动的情况下，可评估“UEFI/USB 加载一个较大的 `initrd` 系统盘镜像 → RamBlock 暴露为 IOMedia/APFS 容器 → owner 链按 UUID 验证并挂载”的 QEMU/实板路径；但这需要把原厂 OS/SystemOS/Preboot/Data 组织成自包含 APFS 系统盘镜像、增加 RamBlock 组件和内存预算验证，工程量明显大于仅改 ADT/补丁，且当前尚未实现。
+- 进一步核对内存窗口：Q8B `board.toml` `[payload.adt] owned_memory_size = 1073741824`（1 GiB，`report.py` 的 `WINDOW` 同值）；而完整 macOS 27.3 OS/SystemOS/Preboot/Data 系统盘是数十 GB，不可能装入该 RAMDisk 窗口。`DarwinBoot` 的 `q8b-window.patch` 明确只提供一个 fully-allocated window，`initrd` 还必须在窗口内。因此 **RamBlock/initrd 只能验证小体积诊断卷，不能替代真实 macOS owner 系统盘**；要实机启动完整 macOS，仍必须实现基于持久存储的 IOMedia/块设备路径（或在未来显式扩大并验证实板内存窗口，但该窗口扩张本身不是当前阶段可交付项）。
