@@ -22,6 +22,14 @@
 - NVMe/PCIe：DTS 有 `nvme-connector`、`nvme2-connector`，`vcc_nvme_3v3`/`vcc_nvme2_3v3` 供电，以及 `&pcie2a`/`&pcie3a`/`&pcie3b`/`&pcie4` 与对应 PHY（约 116–152、991–1040、1214–1270 行）。
 - USB：`&usb_0`、`&usb_1` 为 host 模式，配 DWC3 HS、QMP PHY、HS PHY 与供电（约 1637–1680 行）。
 
+用户补充的最新版 DTS（linux-kernel 2026-10-29 `[PATCH v4 3/4] arm64: dts: qcom: sc8280xp: add Radxa Dragon Q8B`，`Message-Id <20261029-q8b-dts-v4-3-e8e7438f5545@radxa.com>`）已抓到 `out/dev/aes-full/sc8280xp-radxa-dragon-q8b-v4.dts.patch.txt`。v4 完整描述（2053 行）确认：
+
+- UFS 与 microSD 存储；`&ufs_mem_hc` 含 `reset-gpios = <&tlmm 228 GPIO_ACTIVE_LOW>`、vcc/vccq 供电，`&ufs_mem_phy` 设 `status = "okay"`（补丁文本约 1540–1556 行）。
+- **两个 M.2 M-key NVMe 插槽**：`&pcie2a` 为 Gen3 x4（reset GPIO 143、wake GPIO 145，PHY vdda vreg_l6d/l4d）；`&pcie3b` 为 Gen3 x2（reset GPIO 153、wake GPIO 149）；另有 `&pcie3a` Gen3 x2 接 QPS615 (TC9563) PCIe switch（含 Ethernet、I-PEX/FPC 下游）和 `&pcie4` E-key Gen2 x1（WiFi）。
+- USB：`&usb_0`/`&usb_1` 的 DWC3 为 host 模式，配 HS PHY、QMP combo PHY（mode-switch/orientation-switch）及供电（补丁文本约 1558–1632 行）；`&usb_2` 与多个 HS/QMP PHY、USB hub 也存在。
+
+这进一步确认“硬件与最新 Linux DTS 均支持 UFS/NVMe/USB”，但当前 Q8B XNU 的 `dts/q8b.dts`/`soc/sc8280xp/dts/sc8280xp.dtsi` 尚未引入 v4 的这些节点；问题仍在 Q8B XNU 的 DT/driver 未 bring-up。
+
 这些证明 Q8B 硬件/Radxa Linux 驱动具备 UFS、USB host、PCIe/NVMe 能力；但不等于当前 Q8B XNU 使用它们。
 
 ## USB / NVMe 绕过可行性
