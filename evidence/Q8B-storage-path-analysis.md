@@ -39,9 +39,11 @@
 - 硬件层可行（Radxa DTS 启用 USB0/USB1 host 与 PHY），UEFI 也能从 U 盘加载内核/initrd。
 - 当前 XNU 层不可直接用：Q8B 设备树无 USB/xHCI/DWC3/PHY 节点，board 未选择 USB 控制器驱动，`STATUS.md` 明确“USB、键鼠：仅固件阶段，XNU 下 xHCI/HID 未验证”。
 - 若要 USB 硬盘成为 XNU 根/owner 卷，需要新增 Q8B USB DWC3/xHCI 控制器、PHY、供电与角色驱动/DTS，并补齐 IOUSBHostFamily/IOUSBMassStorageDriver 及其 IOMedia 注册；工作量不小，且 USB 热插拔/供电稳定性对根卷不如板载存储。
-- 结论：USB 只适合固件阶段启动/诊断输入；不是当前 XNU 存储阻塞的零成本绕过。
+- 结论：当前 software-service/QEMU 候选不含 USB 栈且 XNU 无 Q8B 控制器驱动，所以不能用；完整 macOS profile 已含 USB 栈，若移植 QcomDwc3 类 Q8B DWC3 控制器驱动后，USB SSD 是比 UFS 更可能先跑通的绕过路线，但仍需 DT/PHY/时钟/电源/角色与 SMMU bring-up，稳定性和根卷语义也不如内置存储。
 
 补充：固定 UniXNU `components.toml` 确实有一个可参考的 `QcomDwc3` 组件（rev `f5edd26d8c539a4faff2c6de151ba4a3c8796bde`，`function = Qualcomm DWC3 USB device and host controller for Apple's native stacks`）。已拉取源码到 `out/dev/aes-full/refs/QcomDwc3/`：其 README 说明在 sheng（SM8550）上 host 模式可使 USB 3 SSD 枚举并挂载到 macOS 27.3。但 `QcomDwc3.cpp` 硬编码了 SM8550 的 USB core/GCC/TCSR/QMP/SMMU 地址、SM8550 时钟/reset、PM8550B eUSB2 repeater 调参和 UCSI/charger GLINK 逻辑（源码顶部即写明 SM8550/sm8550.dtsi/phy-snps-eusb2.c 等硬件事实），不能原样用于 SC8280XP Q8B；需要按 Q8B Radxa DTS 的 USB0/USB1 DWC3 + QMP/HS PHY、供电、时钟、角色和 SMMU 重新适配后才有参考价值。
+
+另外，完整 macOS 27.3 profile 的 77 个 prelink roots 已包含 USB 栈：`IOUSBHostFamily`、`AppleUSBXHCI`、`AppleUSBXDCI`、`AppleUSBDeviceMux`、`IOUSBDeviceFamily`、`IOUSBMassStorageDriver`、`AppleUSBHub`、`AppleUSBHostCompositeDevice`、`AppleHIDKeyboard` 等；因此 USB 路径的主要缺口是 Q8B 的 DWC3/xHCI 控制器与 PHY/时钟/电源/角色驱动和 DT，而不是 macOS 侧通用 USB/MassStorage kext。相反，77 个 roots 中没有任何 `IOPCIFamily`、`IONVMeFamily`、`UFS` 条目（当前 QEMU `software-service` 候选更是只含 11 个成员，连 USB 栈也未保留，因为该候选仅服务 md0/ignition/QEMU）。
 
 ### NVMe
 
