@@ -137,3 +137,7 @@ Q8B 目前只有：
   - **B（sheng-core VerifiedRoot 风格）**：把六个 `offline-owner-*` patch 加入 Q8B device patch 序列，并引入 `VerifiedRoot` + 块设备驱动组件、真实 owner 签名 VROOT 策略与卷 UUID；Q8B 当前没有真实 UFS/块设备驱动，`RamBlock/VirtioMmioBlock` 只能覆盖 QEMU/内存卷，实机仍缺持久存储驱动。
 - 下一步优先级：先按路线 A 形成 Q8B 最小 owner 补丁集（先不覆盖 current beta.6/旧 QEMU 输入），在 `configs/q8b_prelink_defconfig` 打开 owner 开关并更新 `board.toml`/`report.py`/相关测试；用 `scripts/check-xnu.py` 检查补丁可应用后触发 macOS arm64e 构建；同时准备 Q8B owner 卷组镜像/ADT 字段和新实机包。未完成构建与 QEMU/实板验证前，不把任何开发 stub 结果当作安全启动或实机通过。
 - 额外核实（2026-12-30）：Q8B `dts/q8b.dts` 只包含 `sc8280xp.dtsi` + `measured.dtsi`，没有 UFS/PCIe/NVMe/USB 存储节点；`configs/q8b_*` 未启用原生 UFS，`[components] include` 也未包含任何块设备驱动。固定 UniXNU 可用的 `ShengUfs` 仅针对 SM8550 UFS 控制器，不能直接用于 SC8280XP Q8B；`RamBlock`/`VirtioMmioBlock` 只覆盖内存/虚拟块设备。结论：**在不新增 Q8B 持久存储驱动并建立 `/dev` 块设备之前，路线 A 的 owner root/cache/data 卷发现与只读挂载无法在实板上工作**，即使完成 owner 内核补丁和 ADT 策略也只能停留在 QEMU/开发 stub 层；实机下一步必须先补齐 Q8B 的块设备驱动或提供可用的已挂载存储路径。
+- 可行的替代路径（尚未实现，需新增构建/镜像工作）：
+  - Q8B 现有 `DarwinBoot` 菜单/装载路径支持 `initrd` 文件（`ci_usb.py --md0-probe` 已生成带 `initrd = "Payloads/blank-md0.img"` 的菜单，QEMU probe 也支持该字段）；
+  - Pad 2 Pro 仓库已有通用的 `drivers/common/ramblock/NativeRamBlock.cpp`（约 88 KB，配套 `SeedDisk.h`/`PersistOverlay.h` 等）以及固定 UniXNU 的 `RamBlock` 组件（`NativeRamBlock.cpp`）可把一段内存暴露为 IOMedia/块设备；
+  - 因此在没有 Q8B UFS 驱动的情况下，可评估“UEFI/USB 加载一个较大的 `initrd` 系统盘镜像 → RamBlock 暴露为 IOMedia/APFS 容器 → owner 链按 UUID 验证并挂载”的 QEMU/实板路径；但这需要把原厂 OS/SystemOS/Preboot/Data 组织成自包含 APFS 系统盘镜像、增加 RamBlock 组件和内存预算验证，工程量明显大于仅改 ADT/补丁，且当前尚未实现。

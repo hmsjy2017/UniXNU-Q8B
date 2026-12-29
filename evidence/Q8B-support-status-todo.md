@@ -161,6 +161,7 @@
 2. **仍需你提供（如已有）**：Q8B 实机可用的 **Preboot / OS / SystemOS / Data 卷镜像或安装好的系统卷**，以及其卷 UUID/数据种子路径；否则我只能用已解密 Apple 组件构造 QEMU-only owner 卷组，无法替代实机卷。
 3. **仍需核实**：Q8B 实机是否有可用的持久存储块设备驱动/IOMedia 路径，能让 owner 链按 UUID 找到并只读挂载 Preboot/OS/SystemOS/Data；当前 Q8B kernel 只验证了合成 md0 卷，Pad 2 Pro 的 `NativeRamBlock`/IOKit boot device 模型尚未在 Q8B 落地。
    - 已核实：`dts/q8b.dts` 无 UFS/PCIe/NVMe/USB 存储节点，`CONFIG_XNU_NATIVE_UFS=n`，board 未选择任何块设备组件；固定 UniXNU 的 `ShengUfs` 仅支持 SM8550 UFS，不能直接用于 SC8280XP。因此实机 owner 卷挂载当前缺少持久存储驱动这一硬前置条件。
+   - 可评估替代：利用 `DarwinBoot` 已支持的 `initrd` 字段 + `RamBlock`/Pad 2 Pro `NativeRamBlock` 把内存盘暴露为 IOMedia/APFS 容器；需要新增组件、构建自包含系统盘镜像并核对实板内存预算，当前未实现。
 4. **保留现有证据**：不要覆盖 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0`；新的构建/QEMU 产物统一放到 `out/v09/beta7/52534619450/` 或新的时间戳目录。
 5. **继续推进**：当前由我继续 QEMU 真实挂载边界与 owner 卷组/补丁准备；阶段结果会更新到本文件，并在本会话汇报。
 
