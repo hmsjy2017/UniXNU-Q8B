@@ -1,0 +1,47 @@
+# Q8B UFS / USB / NVMe 存储阻塞定性（2026-12-30）
+
+## 结论
+
+不是“底层存储已经可以访问、只是尚未注册 IOMedia”。
+
+当前 Q8B XNU 同时存在两层缺口，且缺驱动是原因、控制器未初始化是直接结果：
+
+1. **Q8B 设备树没有 UFS（也没有 USB/PCIe/NVMe）节点**：`dts/q8b.dts` 只 include `sc8280xp.dtsi` 与实机生成的 `measured.dtsi`；`soc/sc8280xp/dts/sc8280xp.dtsi` 只描述 cpus、psci、gic、timer。检索不到 `ufs`、`pcie`、`nvme`、`usb`、`xhci` 节点。
+2. **Q8B 构建没有选择 UFS 驱动**：`board.toml` 的 `[components] include` 只有 `ArmDTPlatform/ArmCpu/XnuPrelink/DarwinBoot`；`configs/q8b_macos_defconfig` 与 `configs/q8b_prelink_defconfig` 都是 `CONFIG_XNU_NATIVE_UFS=n`；README 与 `porting.toml` 也明确写“没有套用 SM8550 的 UFS 驱动，Q8B 存储介质和外设需独立验证”。
+3. **固定 UniXNU 的 `ShengUfs` 不能直接用于 Q8B**：`components.toml` 中它的 function 是“SM8550 UFS transport and sheng persistent storage”，硬件范围是 SM8550 UFS controller，不在 Q8B 的 `[components]` 中。
+4. **QEMU 候选集合没有块/主机控制器驱动**：`out/v09/beta7/52534619450/software-service/build.json` 的 `members`/`closure` 只包含 kernel、AMFI、Image4、apfs、IOStorageFamily、CoreTrust 等 11 个成员，没有 UFS/USB/PCIe/NVMe 驱动。
+5. **实机日志没有任何 UFS/存储枚举记录**：`evidence/Q8B-md0.md` 的实机验证全部使用 `rd=md0 offline-apfs-load=1` 合成内存盘，输出为 `BSD root: md0`、`vfs_mountroot failed/mounted`、`IOFindBSDRoot`；没有 UFS、IOBlockStorageDevice、IOMedia 或 APFS container 枚举日志。`STATUS.md` 也标注“实体存储、系统卷、Data：未验证，尚未选定 XNU 存储驱动”。
+
+因此当前行为是“UFS 控制器从未被探测/上电初始化 → 没有 IOBlockStorageDevice → 没有 IOMedia/AppleAPFSContainer”，而不是已有可用块设备但缺 IOMedia 注册。UEFI 固件能读 U 盘只覆盖 ExitBootServices 之前的启动阶段，不能把 UEFI Block I/O 协议当 XNU 运行时块设备。
+
+## 硬件存在性（Radxa Linux DTS 证据）
+
+已下载 Radxa Linux 内核 `7c93d2312baa996dc147885b0053b8853fa64056` 的 `sc8280xp-radxa-dragon-q8b.dts` 到 `out/dev/aes-full/radxa-q8b.dts`：
+
+- UFS：`&ufs_mem_hc` 与 `&ufs_mem_phy` 都设为 `status = "okay"`，含 reset-gpios（TLMM 228）与 vcc/vccq/vdda 供电（约 1619–1635 行）。
+- NVMe/PCIe：DTS 有 `nvme-connector`、`nvme2-connector`，`vcc_nvme_3v3`/`vcc_nvme2_3v3` 供电，以及 `&pcie2a`/`&pcie3a`/`&pcie3b`/`&pcie4` 与对应 PHY（约 116–152、991–1040、1214–1270 行）。
+- USB：`&usb_0`、`&usb_1` 为 host 模式，配 DWC3 HS、QMP PHY、HS PHY 与供电（约 1637–1680 行）。
+
+这些证明 Q8B 硬件/Radxa Linux 驱动具备 UFS、USB host、PCIe/NVMe 能力；但不等于当前 Q8B XNU 使用它们。
+
+## USB / NVMe 绕过可行性
+
+### USB
+
+- 硬件层可行（Radxa DTS 启用 USB0/USB1 host 与 PHY），UEFI 也能从 U 盘加载内核/initrd。
+- 当前 XNU 层不可直接用：Q8B 设备树无 USB/xHCI/DWC3/PHY 节点，board 未选择 USB 控制器驱动，`STATUS.md` 明确“USB、键鼠：仅固件阶段，XNU 下 xHCI/HID 未验证”。
+- 若要 USB 硬盘成为 XNU 根/owner 卷，需要新增 Q8B USB DWC3/xHCI 控制器、PHY、供电与角色驱动/DTS，并补齐 IOUSBHostFamily/IOUSBMassStorageDriver 及其 IOMedia 注册；工作量不小，且 USB 热插拔/供电稳定性对根卷不如板载存储。
+- 结论：USB 只适合固件阶段启动/诊断输入；不是当前 XNU 存储阻塞的零成本绕过。
+
+### NVMe
+
+- 硬件层有 M.2/NVMe connector 与 PCIe endpoint 设计；但需要确认具体板卡 SKU 是否焊接/安装了 NVMe 插槽与供电。
+- 当前 XNU 层不可直接用：Q8B DTS 无 PCIe 控制器/PHY/供电/GPIO 节点，也没有 PCIe host bridge 驱动；候选集合无 IOPCIFamily/IONVMeFamily。
+- 若要绕开 UFS，需先把 SC8280XP PCIe 控制器/PHY/时钟/电源域与 NVMe 的 DT/驱动接入 XNU，再让 IONVMeFamily 枚举并发布 IOMedia；这仍是从零 bring-up 存储控制器，但 NVMe 不使用 UFS ICE/时钟链，若 PCIe 控制器可复用标准驱动，可能比完整 UFS 栈简单。
+- 结论：NVMe 可作为中长期替代路线，但不是现有内核直接插盘即可用的绕过。
+
+## 建议顺序
+
+1. 先确认板卡 SKU 的 UFS 与 NVMe 实际焊接/供电/连接器，以及实机是否能从 UFS 或 NVMe 启动 Linux（Radxa DTS 已表明 Linux 支持）。
+2. 存储 bring-up 优先做 **只读扇区 + GPT/分区识别**：UFS 路线可参考 Linux `ufs-qcom` 和 Radxa DTS 的 clocks/PHY/供电/reset/ICE 配置，目标是 Q8B 自己的 IOBlockStorageDevice/IOMedia；NVMe 路线先做 PCIe 枚举与 PHY/电源。
+3. 在 IOMedia 出现之前，不要继续把 owner manifest/cache 补丁当作可实机挂载的前提；owner 链的 `native_verified_block_*` 必须建立在真实块设备和可验证卷之上。
