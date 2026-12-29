@@ -8,7 +8,21 @@
 
 ## 发给接手会话
 
-> 请接手 UniXNU-Q8B 内核与 SoftwareAES 方向，使用已有的 UniXNU-Q8B-kernel 工作树和 port/q8b-kernel 分支。Windows 用 pwsh 7+，先确认版本，读该树 AGENTS.md 和 evidence/Q8B-kernel-handoff.md，再运行 python scripts/dev.py context --json 和内核树的 doctor。先检查三个工作树的新提交与未提交改动，复用已核验的 Actions 52473104112 并核对主线 AES 会话的进度，避免重复构建、清单和用户态工作。负责内核、Image4、启动认证、驱动和 Actions，优先解决实际启动集合授权与 nonce 服务。保留认证与拒绝机制，复用缓存，按阶段测试、diff、回归、更新记录并提交。内核分支允许推送和按需触发 Actions。普通 AES 遵守下文的临时分支范围，保留 main 的本地改动。自主推进到需要新资料或新实机证据时，说明缺什么以及验证标准。不要重测同一终点。
+将下面整段复制给 DeepSeek。
+
+```text
+请接手 UniXNU-Q8B 内核移植，负责 XNU、Image4、启动认证、驱动和 Actions。
+
+先在聊天里告诉我目标、第一步和预计耗时或下次检查时间。工作期间约每 60 秒发一次进度，阶段完成或报错立即发。长任务后台运行，每 30～60 秒检查一次，等待时也要说明状态。按「已完成 / 正在进行 / 当前问题 / 下一步」简报，发完继续，不等我回复。可用子 Agent，由主 Agent 汇总。若客户端不能中途发消息，按 AGENTS.md 记录带时间戳的 out/dev/progress.log。
+
+用 pwsh 7+，首条命令执行 $PSVersionTable.PSVersion。进入 D:\GitHub\UniXNU-Q8B-kernel，确认分支为 port/q8b-kernel。读 AGENTS.md 和 evidence/Q8B-kernel-handoff.md，按「开始前核对」检查三个工作树、运行 python scripts/dev.py context --json 和 doctor。只读核对主线及用户态进度，保留其他会话改动。
+
+优先核对实际重链接内核、ADT 和启动卷的授权范围，对照小米同版方案检查 Image4 首次查询前的交接。区分 beta.6 实机 magazine 7 与主线独立 QEMU 实验的 nonce 请求失败。并行核实同版已安装封印卷与受信 nonce 服务的接口要求。已有 Linux 实板采集足够，无新证据不重复调查 Qualcomm 服务，不等厂商答复才做其他任务。
+
+保留签名、AMFI、Image4、卷认证和 SoftwareAES 密钥拒绝策略。复用已验收的 Actions #9（52473104112）。按改动运行测试、比较日志，阶段完成后跑完整回归。分开报告静态、QEMU 和实机结果，说明启动终点有何变化。同步 STATUS.md、README.md、porting.toml、验证记录和 SHA256SUMS。按阶段提交，可推送内核分支并按需触发 Actions。
+
+自主修复并复验，直到确实需要我介入。仅在新实机测试能区分不同原因时提供测试包、校验值、步骤和观察重点。
+```
 
 [工作树](#开始前核对) · [启动证据](#证据与判断) · [认证待办](#下一步与验收) · [内核复现](#内核复现与缓存) · [普通 AES](#普通-softwareaes) · [构建验收](#第-9-次构建验收)
 
@@ -20,7 +34,7 @@
 $PSVersionTable.PSVersion
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw '需要 pwsh 7+' }
 git worktree list
-Set-Location -LiteralPath "$HOME\Documents\GitHub\UniXNU-Q8B-kernel" -ErrorAction Stop
+Set-Location -LiteralPath "D:\GitHub\UniXNU-Q8B-kernel" -ErrorAction Stop
 if ((git branch --show-current) -ne 'port/q8b-kernel') { throw '请核对内核工作树' }
 Get-Content AGENTS.md
 foreach ($tree in '.', '../UniXNU-Q8B', '../UniXNU-Q8B-userspace') {
@@ -137,7 +151,7 @@ python out/UniXNU/scripts/porting-record.py check --device .
 ```powershell
 $PSVersionTable.PSVersion
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw '需要 pwsh 7+' }
-Set-Location -LiteralPath "$HOME\Documents\GitHub\UniXNU-Q8B" -ErrorAction Stop
+Set-Location -LiteralPath "D:\GitHub\UniXNU-Q8B" -ErrorAction Stop
 if ((git branch --show-current) -ne 'main') { throw '请核对主工作树' }
 Get-Content AGENTS.md
 Get-Content STATUS.md -Head 16

@@ -10,6 +10,15 @@
 - 改动影响多个启动阶段时用 `python scripts/dev.py regress`。首轮保存本地基线，后续按同名用例自动比较。先读 `summary.json`，再按需查看原始日志。
 - `PASS` 表示符合该用例的预期，可能包含 panic。仅凭模拟结果不能勾选实机待办。不同版本的对照可用 `python scripts/dev.py diff 旧日志 新日志` 分析。
 
+## 强制进度汇报机制
+
+- 开工前先在聊天里简述目标、第一步和预计耗时。没有可靠估计时说明下次检查时间。
+- 持续工作期间约每 60 秒主动发一条简短消息。阶段完成、发现错误或阻塞变化时立即汇报，并从这次消息重新计时。不要等全部任务跑完才汇总。
+- 下载、编译、QEMU、Actions 和子 Agent 任务优先放在后台运行，每 30～60 秒检查一次。主 Agent 负责汇总并发到聊天。没有新输出时，报告已等待多久、当前状态和下次检查时间。
+- 按「已完成 / 正在进行 / 当前问题 / 下一步」组织消息，可省略空项。只报告实际观测到的进度、速率和测试结果。出错时区分已知事实与初步判断，说明处理方案，修复后报告复验结果。
+- 汇报后立即继续，不等用户回复。需要用户介入时，先完成不受阻的任务，再说明缺少什么、用户要做什么及如何判断成功。
+- 终端日志不能代替聊天消息。若客户端不支持中途发消息，尽早说明限制，将带时间戳的进度追加到当前工作树的 `out/dev/progress.log`，并告知用户如何用 `Get-Content -LiteralPath out/dev/progress.log -Tail 10 -Wait` 实时查看。
+
 ## 跨项目对照与系统验证
 
 优先读 `context` 的 `references` 和 `last_system`。按问题运行 `python scripts/dev.py refs --topic launchd --json`，将主题替换为 `boot`、`kernel`、`adt`、`storage`、`apfs`、`dyld`、`services` 或 `graphics`。用 `refs --check` 核对 [references.toml](references.toml) 固定的仓库、提交和文件。缺少本地副本时仍可离线读取索引。仅将参考源码用于分析，保留在已忽略的 `out/references/`，不要加入 Git、打包或自动执行参考脚本。
