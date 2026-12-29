@@ -157,12 +157,11 @@
 
 ## 4. 用户现在需要做什么
 
-1. **QEMU 端暂不需要你提供文件**：已从原始 26C5035r IPSW 下载并解密 `BaseSystem`，取得 `/usr/libexec/rc.temporaryDataVolume`、`rc_script_wrapper` 和 `.sh` 脚本；下一步由我构造 QEMU-only 的 BaseSystem 级服务卷。
-2. **确认实机条件**：是否已有可联机/可刷写的 Q8B 实板、USB 启动介质与日志采集方式；以及何时可以进行实机试验。
-3. **确认可信启动路径**：实机不能使用伪造的 `boot-manifest-hash`。请确认你是否能提供合法可信的原厂/owner 启动清单路径；若没有，实机将仍更早卡在 Image4 magazine 7，无法进入 SoftwareAES 实测。
-   - **2026-12-30 用户已确认**：Q8B 没有 bootloader 锁；接受 OnePlus Pad 2 Pro 式 owner/开发启动模型（非 Apple 安全启动）；实板可刷写、可采集日志。此确认解决实板/启动策略前置条件，但 Q8B owner 内核补丁、board/ADT 策略和 owner 卷组仍需我完成编译与验证。
+1. **已确认并解决**：Q8B 无 bootloader 锁；实板可刷写、可采集日志；接受 Pad 2 Pro 式 owner/开发启动模型（非 Apple 安全启动）。
+2. **仍需你提供（如已有）**：Q8B 实机可用的 **Preboot / OS / SystemOS / Data 卷镜像或安装好的系统卷**，以及其卷 UUID/数据种子路径；否则我只能用已解密 Apple 组件构造 QEMU-only owner 卷组，无法替代实机卷。
+3. **仍需核实**：Q8B 实机是否有可用的持久存储块设备驱动/IOMedia 路径，能让 owner 链按 UUID 找到并只读挂载 Preboot/OS/SystemOS/Data；当前 Q8B kernel 只验证了合成 md0 卷，Pad 2 Pro 的 `NativeRamBlock`/IOKit boot device 模型尚未在 Q8B 落地。
 4. **保留现有证据**：不要覆盖 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0`；新的构建/QEMU 产物统一放到 `out/v09/beta7/52534619450/` 或新的时间戳目录。
-5. **等待进度更新**：当前由我继续 P0-6；阶段结果会更新到本文件，并在本会话汇报。
+5. **继续推进**：当前由我继续 QEMU 真实挂载边界与 owner 卷组/补丁准备；阶段结果会更新到本文件，并在本会话汇报。
 
 ### 4.1 用户已决定：实机路线采用 OnePlus Pad 2 Pro 方案
 
