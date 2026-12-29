@@ -86,3 +86,20 @@ python -B out/dev/aes-full/run_abort_probe.py `
 - `confirm_main` 的原始内存读在本环境返回 QEMU gdb `E14`（主程序页尚未 fault-in）；probe 通过“单步进入异常向量 → 继续到 `main+4` 断点”验证了首条指令实际执行，未放宽该入口检查的语义。仓库原有 `qemu_system.py::confirm_main` 仍未改，后续如需在正式测试中接受 demand-paged main，需要同步修正该辅助函数。
 - **剩余 QEMU 卡点**：`stop=exit` 且 `service_processes=[]`；launchd 在主程序执行后退出，尚未观察到 syslogd 等服务进程。需要进一步区分 launchd 正常退出、配置/卷不完整、缺少服务依赖或新的认证/策略拒绝。
 - 本结果全部为 **QEMU 模拟**；未运行于 Q8B 实板，未修改实机包、主线文件或认证策略。
+
+## 5. 后续：忽略非 init 退出后的观测
+
+首次到达 `launchd_main` 时，probe 在第一个 `_exit1` 断点停止。扩展 probe 读取退出参数后确认：
+
+- 退出进程为 **PID 2 `launchd`**（`observed_init=false`，非 PID 1），退出参数 `x1=1`（exit status 1）；
+- PID 1 `launchd`（`observed_init=true`）仍在进程表中，内核状态未 panic。
+
+随后将 probe 调整为：仅忽略并记录非 init 退出，不把首个非 init `_exit1` 当作停止条件（仓库原有 `qemu_system.py` 未改）。30 秒采样结果：
+
+- `stop=sample_end`、`launchd_main=true`，`dyld_el0=true`，授权/nonce/Image4/ignition 结果保持不变；
+- 进程表最终仍有 PID 1 `launchd`（observed_init=true）、PID 2 `launchd`（observed_init=false）、PID 0 `kernel_task`；
+- `non_init_exits` 记录到 **12,875 次**同一 PID 2 `launchd` 退出（`rv=1`），说明 launchd 侧存在持续的 spawn/exit 重试循环；
+- **`service_processes=[]`**，仍未观察到 syslogd 等服务进程；
+- 将 guest serial 输出改写到文件（`-serial file:...`）后日志为 0 字节，该配置下无法用串口捕获 launchd 控制台消息。
+
+因此当前卡点已从“未到达 launchd main”变为：**launchd PID 1 已执行主程序并保持存活，但 PID 2 `launchd` 反复以状态 1 退出，服务进程未出现**。下一步应定位 PID 2 的创建者/退出来源与启动配置（服务卷内容、`/dev/console`、bootstrap/Mach 服务或 launchd 子进程职责），继续在保持认证检查不变的前提下推进 services/syslogd。

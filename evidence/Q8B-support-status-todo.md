@@ -15,7 +15,7 @@
 | QEMU 四组 provider 对照 | **已通过**（无清单；software-service 按预期停在 magazine 7） |
 | QEMU 原厂 IM4M 独立清单实验 | **核心路径已通过到 ignition**：nonce 返回 `0x0`、nonce_key_uses=10、Image4 完成、ignition_blob 返回 0、ignition sysctl 132 字节 |
 | QEMU `launchd` 主程序 | **已到达**：QEMU-only 原厂 RestoreTrustCache v2 bundle 后 `launchd_main=true`，主程序首条指令执行到 `main+4`；随后 `stop=exit` |
-| QEMU 服务进程 | **未到达**：`service_processes=[]`；launchd 命中 `_exit1` 退出，原因待定位 |
+| QEMU 服务进程 | **未到达**：`service_processes=[]`；PID 1 launchd 保持存活，PID 2 launchd 反复以 exit status 1 退出（30 秒 12,875 次），原因待定位 |
 | 实机新构建验证 | **未进行**；目前全部为 QEMU/主机结论 |
 | 实机早期启动认证 | **仍阻塞**：现有 beta.6 证据缺 `/chosen/boot-manifest-hash`、NVRAM `krn.zine`，Image4 首次 magazine 读返回 7；不得伪造清单/摘要绕过 |
 
@@ -34,7 +34,7 @@
 | L3 QEMU | 原厂 IM4M 独立清单实验（QEMU-only） | 已到 ignition | `out/v09/beta7/52534619450/manifest/with-im4m.json` | 见下方关键观测；不是实机，也不是认证结论 |
 | L3 QEMU | 无清单对照 | 符合预期 | `manifest/without-im4m.json` | panic `Image4: unable to initialize magazine: 7`；dyld/Image4 完成/nonce 均未进入 |
 | L4 用户态 | `launchd_main` | **已通过（QEMU）** | `manifest/trustcache-probe/result.json`；`evidence/Q8B-launchd-main-qemu.md` | 原厂 RestoreTrustCache 条目转换为 QEMU-only v2 bundle（条目未改）后：`launchd_main=true`，base `0x10242c000`、`main_pc=0x102442a90`、执行到 `main+4=0x102442a94` EL0；`stop=exit` |
-| L4 服务 | syslogd 等服务进程 | **未到达/下一项** | `manifest/trustcache-probe/result.json`：`service_processes=[]` | launchd 主程序执行后命中 `_exit1`（`stop=exit`）；进程表见 PID 1 launchd（observed_init=true）、PID 2 launchd（observed_init=false）、kernel_task |
+| L4 服务 | syslogd 等服务进程 | **未到达/下一项** | `manifest/trustcache-probe/result.json`：`service_processes=[]` | 忽略非 init 退出后 `stop=sample_end`，`launchd_main=true`；PID 1 launchd（observed_init=true）存活，PID 2 launchd（observed_init=false）反复以 exit status 1 退出，30 秒 12,875 次；串口日志 0 字节；尚未观察到 services |
 | L5 实机 | 新完整上游实板运行 | **未进行** | 无实板新日志 | 需先解决可信启动前提并制作实机包 |
 | L5 实机认证 | Image4/AMFI/代码签名/StaticTrustCache/CSR/APFS | 保留未改 | 本轮未改认证层 | QEMU 原厂 IM4M 不为重建集合/测试卷签名；不能宣称认证通过 |
 
@@ -86,8 +86,8 @@
   - 验收：`abort_with_payload` 不再因 libSystem 代码签名触发，观测到 `launchd_main=true` 或明确记录新的真实阻塞。
   - 结果：构造 QEMU-only bundle：模块 0 为原始 StaticTrustCache（原样 445,656 字节），模块 1 为原厂 RestoreTrustCache v1 条目转 v2 容器（1,058 条 CDHash/类型不变，仅版本字段 1→2 与每条追加 2 字节零；bundle SHA-256 `14a6ba09…`），由 `out/dev/aes-full/qemu_md0_probe.py` 使用，不改仓库认证检查/实机包。结果 `stop=exit`、**`launchd_main=true`**、`launchd_base=0x10242c000`、`main_offset=0x16a90`、`main_pc=0x102442a90`；单步触发 demand-page fault 后继续，在 `main+4=0x102442a94` EL0 命中。nonce 返回 `0x0`、`nonce_key_uses=10`、`local_hw=0`、KAT=1/registered=1、Image4 完成、ignition_blob 返回 0、ignition sysctl 成功（132 字节）。详见 `evidence/Q8B-launchd-main-qemu.md`。
 - [~] **P0-4 诊断 launchd `stop=exit` / 推进服务进程（下一项）**
-  - 当前 QEMU 结果 `stop=exit`（命中 `_exit1`），`service_processes=[]`；进程表有 PID 1 launchd 与 PID 2 launchd（observed_init=false）。
-  - 目标：确定 launchd 主程序后为何退出，是正常退出、服务配置/卷不完整、缺少库，还是新的策略/认证拒绝；在保持认证检查不变的前提下推进到 `services/syslogd`。
+  - 当前 QEMU 结果：首个 `_exit1` 为 PID 2 `launchd`（rv=1）；仅忽略非 init 退出后 `stop=sample_end`，`service_processes=[]`，30 秒内 PID 2 launchd 反复以 rv=1 退出 12,875 次；PID 1 launchd 存活。串口日志为 0 字节。
+  - 目标：确定 PID 2 launchd 的来源/退出原因以及服务进程未出现的原因（服务配置/卷不完整、`/dev/console`/bootstrap/Mach 服务、子进程职责或新的策略/认证拒绝）；在保持认证检查不变的前提下推进到 `services/syslogd`。
   - 验收：新的 QEMU 结果解释退出原因；若推进成功，记录服务进程、持续运行与日志可用性。
 - [ ] **P0-5 最小变量 QEMU 对照**
   - 在 QEMU-only 清单路径下比较：62 文件 syslogd 卷 vs 63 文件 xpcproxy 卷；必要时加服务/动态库；保持 Image4/AMFI/卷认证不变。
