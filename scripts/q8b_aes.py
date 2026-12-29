@@ -217,6 +217,17 @@ def negative_source(code):
     return changed
 
 
+def prepare_variants(source, root):
+    """Keep both pinned inputs available after linking the negative control."""
+    software, negative = root/'software', root/'bad-kat'
+    prepare(source, software)
+    changed = negative_source((software/'NativeAES.cpp').read_bytes())
+    negative.mkdir()
+    (negative/'OriginalAESABI.h').write_bytes((software/'OriginalAESABI.h').read_bytes())
+    (negative/'NativeAES.cpp').write_bytes(changed)
+    return {'software': software, 'bad-kat': negative}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=UP/'drivers/SoftwareAES')
