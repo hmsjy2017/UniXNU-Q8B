@@ -93,6 +93,7 @@
   - 本地资产核对：`out/v09/beta4/verified/sbin` 只有 `launchd`；`out` 全树搜索无 `rc.temporaryDataVolume`；本地仅有 Restore DMG `141-22079-021.dmg`（385,875,995 字节），没有完整 macOS IPSW/系统卷。
   - 原始 IPSW（profile）：`https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw`，总大小 27,206,093,542 字节（HEAD 200）；其中完整系统 `OS` 组件为 11,408,506,880 字节的 `141-22233-021.dmg.aea`（AEA 加密），`Cryptex1,SystemOS` 2,483,027,968 字节，`BaseSystem` 1,308,622,848 字节；本地只有 `RestoreRamDisk` 385,875,995 字节。
   - 已远程解出并检查较小的 `Cryptex1,AppOS`（`141-22106-021.dmg`，54,525,952 字节）：`usr/libexec` 只有 Safari/浏览器组件，无 `rc.temporaryDataVolume`；该 helper 不在 AppOS cryptex。
+  - 已取得跨平台 blacktop `ipsw`（经 `proxy.picx.top`），可纯 Go 解密 AEA；解出 `Cryptex1,SystemOS`（2.48 GB AEA → 2.92 GB DMG），其仅含 `System/Library/...` 框架，无 `usr/libexec/rc.temporaryDataVolume`；当前正在后台下载 `OS`（11.4 GB AEA）以在基础系统卷中查找 helper。
   - 不得用不同版本/伪造 helper 替代；不得关闭 AMFI/代码签名。取得后以 QEMU-only 附加文件方式加入服务卷并重新跟踪 launchd 的下一步 spawn。
 - [~] **P0-6 在取得 helper 后推进到 `services/syslogd`（下一项）**
   - 验收：新的 QEMU 结果解释退出原因；若推进成功，记录服务进程、持续运行与日志可用性。
