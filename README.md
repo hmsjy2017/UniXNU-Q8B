@@ -14,6 +14,9 @@
 | ARM64 QEMU · 独立清单实验 | [复核两轮实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)。使用 62 文件服务卷和另含 xpcproxy 的 63 文件卷时均观察到启动 nonce 加密错误。尚无实际 Q8B 启动集合授权，实验输入不进入 USB 包。 |
 | 独立 UEFI 探针 v1 | [Q8B 实机报告](evidence/Q8B-firmware-v1.txt)显示 SCM、TCG2 已注册，QSEECom、KMS 未找到。交接后的服务能力待验证。 |
 | 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。[小米的清单发布位置](evidence/Q8B-ignition.md#小米同版清单交接时序)晚于 Q8B 模拟中首次读取。内核包暂不重测。[交接前后对照](evidence/Q8B-ignition.md#固件探针实机与内核交接)未找到兼容的受信任 nonce 操作。[查看待办](STATUS.md#todo) |
+| 认证契约 · 静态 | [nonce 静态契约](evidence/Q8B-nonce-contract.md)：`_darwin_el2_entangle_nonce` 构造 `bits=128, selector=0x8a4`、op 0、16 字节零 IV 并调 `performAES`；`_magazineEntangleSlots` 经 `/chosen/gid-aes-key` 门控。只读反汇编，不代表实机行为。`python scripts/image4_nonce_contract.py --json`。 |
+| 运行时服务调研 | [公开资料核对](evidence/Q8B-runtime-services.md)：SCM/QSEECOM/QTEE 只是通道，公开 QSEECOM 客户端仅 fTPM/EFI 变量，ICE 仅块 I/O，KMS/TPM 语义不符；无公开可核验的服务承接 `0x8a4`。 |
+| 系统卷封印核验 | [增量校验与三卷复核](evidence/Q8B-installed-volume.md)：OS 恢复卷未封印，SystemOS/App 封印与票据根匹配，缓存无同版已安装系统卷。 |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>
