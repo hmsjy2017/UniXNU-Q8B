@@ -123,6 +123,15 @@ def trace_inputs(cpu, sym):
     print('Image4 chosen=present boot-manifest-hash=null manifest=7 magazine=7', flush=True)
 
 
+def check_panic_site(cpu, sp):
+    # Darwin arm64 variadic arguments occupy 8-byte slots. Only read the
+    # filename after checking the panic format in observe().
+    code, filename, line = struct.unpack('<I4xQI4x', cpu.memory(sp, 24))
+    require(code == 7 and line == 45 and cpu.memory(filename, 10) == b'IOKit.cpp\0',
+            'expected Image4 magazine 7 at IOKit.cpp:45')
+    print(f'Image4 panic_site=IOKit.cpp:{line}')
+
+
 def observe(cpu, sym, text, positive, magazine, poll):
     if magazine:
         trace_inputs(cpu, sym)
@@ -142,6 +151,7 @@ def observe(cpu, sym, text, positive, magazine, poll):
         require(regs[32] == sym['_panic'] and cpu.memory(regs[0], 96).split(b'\0')[0] ==
                 b'"Image4: unable to initialize magazine: %u" @%s:%d' and
                 cpu.memory(regs[31], 8) == struct.pack('<Q', 7), 'expected Image4 magazine panic 7')
+        check_panic_site(cpu, regs[31])
         print('Image4 magazine panic=7 before process_signature')
         return
     require(regs[32] == sym['_process_signature'], 'unexpected early panic')

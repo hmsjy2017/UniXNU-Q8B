@@ -421,7 +421,7 @@ def cli():
     refs.add_argument('--kit', type=Path)
     refs.add_argument('--check', action='store_true', help='require matching revisions, clean tracked files and paths')
     tickets = commands.add_parser('image4', help='audit original tickets against a distinct Q8B collection')
-    tickets.add_argument('candidate', type=Path)
+    tickets.add_argument('candidate', type=Path, help='collection directory or staged beta.6 USB root')
     tickets.add_argument('--fetch', action='store_true', help='fetch missing tickets and small components from the pinned IPSW')
     board = commands.add_parser('board-probe', help='stage and QEMU-check a local beta.6 Image4 USB diagnostic')
     board.add_argument('candidate', type=Path, help='pinned software-service directory')

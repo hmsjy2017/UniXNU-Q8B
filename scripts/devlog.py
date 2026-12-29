@@ -77,6 +77,8 @@ def analyze(text):
         if line.startswith(('Image4 IODTNVRAM=', 'Image4 krn.zine=', 'Image4 chosen=', 'Image4 csr_config=')):
             for key, value in re.findall(r'([\w.-]+)=(\w+)', line):
                 facts['image4_'+key] = int(value) if value.isdecimal() else value
+        if site := re.fullmatch(r'Image4 panic_site=(IOKit\.cpp:\d+)', line):
+            facts['image4_panic_site'] = site[1]
         if line == 'Image4 magazine panic=7 before process_signature':
             facts['panic'] = 'Image4 magazine 7'
         if line.startswith('provider q8b_aes_state='):

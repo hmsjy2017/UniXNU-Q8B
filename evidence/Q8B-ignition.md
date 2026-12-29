@@ -157,7 +157,7 @@ python scripts/dev.py regress --usb static=out/strict/usb --usb ignition=out/str
 
 ### beta.6 实机诊断包
 
-2026-12-29 · 本地生成，QEMU 复现，尚无实机结果。只在专用测试盘上按[操作说明](../ci/APFS-image4.txt)测试。不要分发生成的包。
+2026-12-29 · 本地生成并在 QEMU 复现，后续见[实机验证](#beta6-实机验证)。只在专用测试盘上按[操作说明](../ci/APFS-image4.txt)测试。不要分发生成的包。
 
 ```powershell
 python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --json
@@ -176,4 +176,38 @@ python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --j
 - **静态检查**　`out/dev/20261229T043446.474125Z/board.json` 记录 ZIP 位置与摘要。核对 EFI、板级地址、根卷策略、载荷和镜像内容，回读 ZIP 逐项匹配 SHA256SUMS。每次重新生成 ADT 都使用新的临时测试标识，复测请以对应包内的摘要为准。
 - **ARM64 QEMU**　直接从新目录读取载荷。不替换内核或 APFS 镜像。仅在模拟器内调整内存、GIC 和载荷地址，不执行 UEFI。CSR 为 0，SoftwareAES 自检成功，注册一个实例，硬件密钥使用次数为 0。IODTNVRAM 存在，krn.zine 和启动清单哈希查询均返回空。进程签名检查前命中 magazine panic 7。dev.py diff 与 `20261228T182442.464468Z/software-service.log` 对照为 unchanged。这是诊断终点，尚未完成 Image4 初始化。
 - **回归**　`out/dev/20261229T043528.446126Z/provider.json` 的四组驱动日志与上一轮同名日志比较均为 unchanged。`out/dev/20261229T043622.498442Z/summary.json` 通过 65 项单测和 7 组 QEMU 对照，七组终点均为 unchanged。原 beta.5 对照仍在 dyld 写出 Ignition 日志后等待。
-- **实机待验**　记录菜单、首条 panic 和最后一屏。相同数字只能支持失败阶段一致，不能单独证明实机 NVRAM 输入、签名检查或系统卷认证结果。未观察到 panic 时记录最后的可见阶段和停留时长。
+- **实机验收范围**　记录菜单、首条 panic 和最后一屏。相同数字只能支持失败阶段一致，不能单独证明实机 NVRAM 输入、签名检查或系统卷认证结果。未观察到 panic 时记录最后的可见阶段和停留时长。
+
+### beta.6 实机验证
+
+2026-12-29 · 用户提供 `WIN_20261229_12_37_25_Pro.jpg`。本地照片 SHA-256 为 `c2866d2f72c9e188b03119843f0413224447536543b07bd66af3b3f2a0cb97d7`，原图保留在本机。以下为屏幕可读字段节选，按显示位置排列。
+
+```text
+trust_cache_runtime_init returned
+Image4 registered
+AMFI registered
+BSD root: md0
+vfs_mountroot mounted; authentication pending
+vfs_mountroot enter
+PANIC
+"Image4: unable to initialize magazine: 7" @IOKit.cpp:45
+```
+
+**实机观测**　1080p 画面显示七个方块及 Q8B v0.8 内核标识。命令行是 `rd=md0 offline-apfs-load=1 -v serial=3`。卷挂载时认证仍待完成。屏幕上的注册信息不表示 Image4 初始化已完成，固定位置的两条挂载标记也不足以证明挂载了两次。没有实机 PID 1、EL0、SoftwareAES 自检结果或 NVRAM 查询轨迹。
+
+**包版本判断**　按本次测试上下文归入 beta.6。照片没有启动菜单。使用本地 DarwinBoot 源码对照 e27fa7b 的 DarwinBoot.c 第 678、1286 行核算屏幕地址，物理基址为 `0x101004000`。内核跨度 142606336 字节，末端按 16 KiB 对齐得到 `args=0x109804000`。物理入口由基址加入口偏移得到 `entry=0x105b57490`。两项均与照片相符。旧 beta.5 同基址的参数地址应为 `0x109800000`。该对照可以区别两种布局，无法从屏幕证明加载文件的摘要或排除具有相同布局的其他集合。
+
+**QEMU 对照**　对已交付的同一 USB 目录重新执行 qemu_provider.py --board。只读检查 panic 格式串、错误码、源文件名与行号。与最初的 software-service.log 做 dev.py diff，仅增加 `image4_panic_site = IOKit.cpp:45`。直接启动内核的轨迹还确认两次独立查询为空，随后在进程签名检查之前 panic。这些内部状态仅由 QEMU 观测。报告保存在 `out/dev/20261229T044103.156534Z/`。四组复测见 `out/dev/20261229T044329.020414Z/provider.json`，其余三组无变化。
+
+**启动集合静态检查**　使用上文的 cryptography 依赖和已缓存的原始输入。以下命令读取实际诊断包，保留旧的候选集合查询接口。
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path out/tools).Path
+python scripts/dev.py image4 out/dev/20261229T043446.474125Z/usb --json
+```
+
+包内 EFI 摘要、启动项、内核集合布局及 60 文件 APFS 镜像摘要符合预期。静态缓存与从原始 trst 生成的单模块包逐字节相符。重定位前的 ADT 使用 8192 字节空 CHRP 代理区、lp-sip1 为 0，未提供 boot-manifest-hash。当前只预留 RAMDisk 和 TrustCache。DarwinBoot 对照源码还会查找 .vroot 和 .gpuaddon，核对时拒绝混入这些额外文件。加载器的输入检查和根卷策略文件的交接均不足以证明内核、设备树及启动卷一起获得授权。
+
+原厂票据的八项原始摘要再次匹配。实际集合不同，`image4_policy_evaluated`、`boot_authenticated`、`handoff_written` 均为 false。仍需验证能覆盖实际启动集合且受当前 Image4 支持的信任来源及交接。保持现有认证要求，不从屏幕错误或离线摘要推导授权。
+
+**实测后回归**　`out/dev/20261229T044547.336523Z/summary.json` 通过 69 项单测，七组 ARM64 QEMU 与上一轮同名用例比较均为 unchanged。新增测试覆盖 panic 文件名、行号与错误码、错误启动项、额外载荷和 USB 目录旁的其他内核。

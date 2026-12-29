@@ -8,12 +8,15 @@ import sys
 import tomllib
 from types import SimpleNamespace
 
-from ci_usb import ROOT, require, sha
+from ci_usb import BOARD, LOADER, MD0_ARGS, ROOT, require, sha
+from apfs_probe import IMAGE4, check_board_input
+from collection import check_collection
 from prelink import CACHE_SHA, PROFILE
-from restore_probe import STATIC_SHA
+from restore_probe import STATIC_SHA, static_bundle
 from report import decode, root_policy
 
 BUILD = '26C5035r'
+EMPTY_CHRP = '3c6e675b2f28d917c292a325131c6c868d6ddb82ed8a74fd90c607cdb7fb3525'
 LOCAL = ROOT/'out/ipsw'/BUILD
 KERNEL = ROOT/'out/v07/ipsw'/BUILD
 RESTORE = ROOT/'out/v09/beta4/ipsw'/BUILD
@@ -106,9 +109,65 @@ def check_digest(body, tag, offset, digest, path):
         require(hashlib.file_digest(f, 'sha384').digest() == digest, 'wrong original '+tag)
 
 
-def candidate_digest(candidate):
-    meta = json.loads((candidate/'build.json').read_bytes())
-    actual = sha(candidate/'kernel.macho')
+def board_menu(menu):
+    entries = menu['entry']
+    require(len(entries) == 3 and [e['id'] for e in entries] == ['probe', 'native', 'exit']
+            and menu['boot']['default'] == 'probe' and menu['boot']['timeout'] == -1
+            and menu['driver'] == [dict(path='Drivers/DarwinBoot.efi', connect=False)],
+            'unexpected beta.6 menu or loader')
+    entry = entries[1]
+    require(entry['type'] == 'xnu' and entry['confirm'] and entry['path'] == 'Payloads/kernel.macho'
+            and entry['initrd'] == IMAGE4.path and entry['args'].split() == MD0_ARGS + BOARD['payload']['kernel_args'],
+            'unexpected beta.6 boot entry')
+    return entry
+
+
+def check_payload_set(base):
+    # DarwinBoot also looks for optional siblings of the kernel. A stale
+    # .vroot or .gpuaddon would make this a different hardware experiment.
+    expected = {'kernel.macho', 'kernel.macho.adt', 'kernel.macho.trustcache',
+                'Q8bProbe.efi', Path(IMAGE4.path).name}
+    payloads = base/'Payloads'
+    require({p.name for p in payloads.iterdir()} == expected, 'unexpected beta.6 payload set')
+
+
+def board_inputs(usb, meta, actual, original_cache):
+    # Inspect the distribution before firmware relocation. A matching package
+    # checksum is local evidence only, never an authorization decision.
+    for row in (LOADER/'SHA256SUMS').read_text().splitlines():
+        digest, name = row.split('  ', 1)
+        require(sha(usb/name) == digest, 'wrong EFI binary '+name)
+    base = usb/'EFI/UniXNU'
+    check_payload_set(base)
+    entry = board_menu(tomllib.loads((base/'unixnu.toml').read_text(encoding='utf-8')))
+    kernel = base/entry['path']
+    disk = sha(base/entry['initrd'])
+    check_board_input(meta, actual, disk)
+    require(meta['package_version'] == IMAGE4.version and meta['ramdisk_sha256'] == disk
+            and meta['profile'] == PROFILE and meta['lp_sip1'] == 0, 'wrong beta.6 metadata')
+    layout = check_collection(pinned(kernel.read_bytes(), actual, 'board kernel'), meta['members'])
+    require(all(meta[k] == v for k, v in layout.items()), 'wrong beta.6 kernel layout')
+    bundle = kernel.with_suffix('.macho.trustcache').read_bytes()
+    require(bundle == static_bundle(original_cache) and meta['static_trust_cache_sha256'] == STATIC_SHA,
+            'wrong beta.6 static trust cache')
+    tree = root_policy(pinned(kernel.with_suffix('.macho.adt').read_bytes(), meta['adt_sha256'], 'beta.6 ADT'))
+    chosen = decode(tree)['chosen']
+    proxy = pinned(chosen['nvram-proxy-data'], EMPTY_CHRP, 'empty CHRP bank')
+    require(chosen['memory-map'] == {'RAMDisk': bytes(16), 'TrustCache': bytes(16)},
+            'unexpected beta.6 handoff slots')
+    return dict(version=IMAGE4.version, adt_before_relocation_sha256=meta['adt_sha256'],
+                disk_sha256=disk, static_cache_matches_original_bundle=True,
+                lp_sip1=0, empty_nvram_proxy_bytes=len(proxy),
+                boot_manifest_hash_present='boot-manifest-hash' in chosen,
+                kernel_span=layout['span'], entry_offset=int(layout['entry'], 16)-int(layout['base'], 16))
+
+
+def candidate_digest(candidate, meta=None):
+    if meta is None:
+        meta = json.loads((candidate/'build.json').read_bytes())
+    board = (candidate/'EFI').is_dir()
+    require(board == ('package_version' in meta), 'expected a collection or complete USB directory')
+    actual = sha(candidate/('EFI/UniXNU/Payloads/kernel.macho' if board else 'kernel.macho'))
     require(meta['mode'] == 'prelinked' and meta['inputs']['kernelcache_sha256'] == CACHE_SHA and
             meta['sha256'] == actual and meta['page_size'] == 16384 and actual != CACHE_SHA,
             'expected a distinct Q8B collection built from the reference kernel')
@@ -116,7 +175,8 @@ def candidate_digest(candidate):
 
 
 def audit(candidate, fetch_from=None):
-    actual = candidate_digest(candidate)
+    meta = json.loads((candidate/'build.json').read_bytes())
+    actual = candidate_digest(candidate, meta)
     if fetch_from is not None:
         with redirect_stdout(sys.stderr):
             try:
@@ -140,6 +200,14 @@ def audit(candidate, fetch_from=None):
             tags.append(tag)
         report[name] = dict(issuer_signature=True, set_signature=True, original_digests=tags)
     # Compare at the decompressed collection level, never the IM4P vs Mach-O.
+    result = dict(build=BUILD, identity='k114cap / macOS Customer', tickets=report,
+                  reference_collection_sha256=CACHE_SHA, candidate_sha256=actual,
+                  original_collection_match=False, image4_policy_evaluated=False,
+                  boot_authenticated=False, handoff_written=False)
+    if 'package_version' in meta:
+        original = RESTORE/Path(components['StaticTrustCache']['Info']['Path']).name
+        result['staged_usb'] = board_inputs(candidate, meta, actual, original)
+        return result
     payloads = ROOT/'out/v09/beta5/usb/EFI/UniXNU/Payloads'
     require(sha(payloads/'kernel.macho.trustcache') == STATIC_SHA, 'wrong beta.5 trust cache')
     archived = (payloads/'kernel.macho.adt').read_bytes()
@@ -148,12 +216,9 @@ def audit(candidate, fetch_from=None):
             'wrong Q8B beta.5 ADT')
     flag = int.from_bytes(decode(archived)['chosen']['asmb']['lp-sip1'], 'little')
     proxy = decode(archived)['chosen']['nvram-proxy-data']
-    pinned(proxy, '3c6e675b2f28d917c292a325131c6c868d6ddb82ed8a74fd90c607cdb7fb3525', 'empty CHRP bank')
+    pinned(proxy, EMPTY_CHRP, 'empty CHRP bank')
     strict = root_policy(archived, archived=True)
-    return dict(build=BUILD, archived_lp_sip1=flag,
+    return dict(result, archived_lp_sip1=flag,
                 strict_lp_sip1=int.from_bytes(decode(strict)['chosen']['asmb']['lp-sip1'], 'little'),
                 strict_adt_before_relocation_sha256=hashlib.sha256(strict).hexdigest(),
-                empty_nvram_proxy_bytes=len(proxy), identity='k114cap / macOS Customer', tickets=report,
-                reference_collection_sha256=CACHE_SHA, candidate_sha256=actual,
-                beta5_adt_sha256=adt, original_collection_match=False, image4_policy_evaluated=False,
-                boot_authenticated=False, handoff_written=False)
+                empty_nvram_proxy_bytes=len(proxy), beta5_adt_sha256=adt)

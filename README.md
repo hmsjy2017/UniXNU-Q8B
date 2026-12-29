@@ -2,15 +2,16 @@
 
 **[支持状态与 TODO](STATUS.md)** · [启动进度](STATUS.md#启动进度) · [beta.6 实机诊断](ci/APFS-image4.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**beta.6 是 Image4 诊断包，预计会触发内核 panic。** 实机最新记录仍为 beta.3。请拍摄菜单和首条 panic，不预期进入桌面。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**beta.6 已在实机复现 Image4 magazine panic 7，文件名和行号与 QEMU 一致。** 启动卷认证尚未完成，无需重复测试同一包。
 
 | 环境 | 最新进展 |
 | --- | --- |
+| Q8B 实机 · beta.6 | [md0 挂载后出现 Image4 panic 7](evidence/Q8B-ignition.md#beta6-实机验证)，位置为 `IOKit.cpp:45`。 |
 | Q8B 实机 · beta.3 | [单核 XNU 已挂载 APFS 内存盘](evidence/Q8B-md0.md#beta3-实机验证)，PID 1 收到 SIGKILL（9/0x1）。 |
 | ARM64 QEMU · beta.4 | [已找到 dyld](evidence/Q8B-md0.md#arm64-qemu-结果)，launchd 和 dyld 的签名检查均被拒绝，最终为 9/0x8。 |
 | ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
-| ARM64 QEMU · beta.6 | [直接复测待上板包的载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)。保留原始 Image4 匹配，CSR 为 0，在进程签名检查前触发 magazine 7。 |
-| 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。实机可按里程碑集中测试。[查看待办](STATUS.md#todo) |
+| ARM64 QEMU · beta.6 | [直接复测诊断包的载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)。保留原始 Image4 匹配，CSR 为 0，在进程签名检查前触发 magazine 7。 |
+| 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。下一次实测等启动交接或可观察的失败阶段发生变化。[查看待办](STATUS.md#todo) |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>
@@ -30,6 +31,8 @@ python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --j
 ```
 
 成功后按返回的 `archive` 查找 ZIP，或使用同一目录的 `usb/EFI`。此命令只写本地输出，未写入物理测试盘。按[实机说明](ci/APFS-image4.txt)操作。QEMU 直接启动内核，不覆盖 UEFI 交接。该诊断与 beta.5 的 dyld 对照分开验收。
+
+[离线票据核对](evidence/Q8B-ignition.md#beta6-实机验证)也可直接接收该包的 `usb` 根目录。使用 `python scripts/dev.py image4 <USB目录> --json` 检查部署前载荷，结果中的 `staged_usb` 不依赖旧 beta.5 ADT。核对通过仅表示输入符合诊断预期，授权状态另见 `boot_authenticated`。
 
 ## 一键开发与回归
 

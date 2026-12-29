@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
 from q8b_aes_link import adapters
-from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, trace_inputs
+from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, check_panic_site, trace_inputs
 from devlog import analyze
 
 
@@ -38,6 +38,21 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_magazine_panic_site(self):
+        class CPU:
+            def memory(self, addr, n):
+                return {0x100: struct.pack('<QQQ', code, 0x200, line), 0x200: filename}[addr][:n]
+
+        for code, line, filename in [(7, 45, b'IOKit.cpp\0'), (6, 45, b'IOKit.cpp\0'),
+                                     (7, 46, b'IOKit.cpp\0'), (7, 45, b'Other.cpp\0')]:
+            with self.subTest(code=code, line=line, filename=filename), redirect_stdout(io.StringIO()) as log:
+                if (code, line, filename) == (7, 45, b'IOKit.cpp\0'):
+                    check_panic_site(CPU(), 0x100)
+                    self.assertEqual(analyze(log.getvalue())['observations']['image4_panic_site'], 'IOKit.cpp:45')
+                else:
+                    with self.assertRaises(ValueError):
+                        check_panic_site(CPU(), 0x100)
+
     def test_image4_order(self):
         sym = {WAIT: 1, '_q8b_start_software_aes': 2, '_process_signature': 3,
                'image4_start': 4, 'storage_result': 5, 'manifest_result': 6, 'complete': 7}
