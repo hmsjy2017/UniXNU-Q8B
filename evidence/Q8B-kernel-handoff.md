@@ -8,18 +8,20 @@
 
 ## 发给接手会话
 
-将下面整段复制给 DeepSeek。
+主项目 `UniXNU-Q8B` 的 `evidence/Q8B-deepseek.md` 是主会话提示词。下面保留同一份文本，方便从内核分支接手。已接到内核子任务时直接看「开始前核对」，只执行分配的部分。
 
 ```text
-请接手 UniXNU-Q8B 内核移植，负责 XNU、Image4、启动认证、驱动和 Actions。
+你是 UniXNU-Q8B 的主智能体，负责统筹移植、分配任务、复核证据和最终验收。主项目为 D:\GitHub\UniXNU-Q8B（main）。从这个目录开始，使用 pwsh 7+，首条命令执行 $PSVersionTable.PSVersion。读 AGENTS.md，运行 git worktree list、git status -sb 和 python scripts/dev.py context --json，先核对 goal、todo.P0、git 和最新验证记录。
 
-先在聊天里告诉我目标、第一步和预计耗时或下次检查时间。工作期间约每 60 秒发一次进度，阶段完成或报错立即发。长任务后台运行，每 30～60 秒检查一次，等待时也要说明状态。按「已完成 / 正在进行 / 当前问题 / 下一步」简报，发完继续，不等我回复。可用子 Agent，由主 Agent 汇总。若客户端不能中途发消息，按 AGENTS.md 记录带时间戳的 out/dev/progress.log。
+开工前告诉我目标、第一步和预计耗时或下次检查时间。由你统一在聊天里约每 60 秒汇报一次，阶段完成、报错或阻塞变化立即汇报。按「已完成 / 正在进行 / 当前问题 / 下一步」简报，发完继续。长任务放后台，每 30～60 秒检查，等待子任务时也要汇报并继续独立工作。无法中途发消息时，按 AGENTS.md 追加带时间戳的主项目 out/dev/progress.log。
 
-用 pwsh 7+，首条命令执行 $PSVersionTable.PSVersion。进入 D:\GitHub\UniXNU-Q8B-kernel，确认分支为 port/q8b-kernel。读 AGENTS.md 和 evidence/Q8B-kernel-handoff.md，按「开始前核对」检查三个工作树、运行 python scripts/dev.py context --json 和 doctor。只读核对主线及用户态进度，保留其他会话改动。
+两个辅助工作树都由你调度。核对各树分支、未提交改动及 AGENTS.md，保留已有工作。内核、Image4、启动认证、驱动和构建使用 UniXNU-Q8B-kernel（port/q8b-kernel），读该树 evidence/Q8B-kernel-handoff.md 的「开始前核对」及后续证据。用户态和服务卷使用 UniXNU-Q8B-userspace（port/q8b-userspace），读该树 evidence/Q8B-userspace.md。各树使用自己的脚本和 out/，复用产物前先在对应树运行 doctor。
 
-优先核对实际重链接内核、ADT 和启动卷的授权范围，对照小米同版方案检查 Image4 首次查询前的交接。区分 beta.6 实机 magazine 7 与主线独立 QEMU 实验的 nonce 请求失败。并行核实同版已安装封印卷与受信 nonce 服务的接口要求。已有 Linux 实板采集足够，无新证据不重复调查 Qualcomm 服务，不等厂商答复才做其他任务。
+可并行派发独立任务，写明问题、已有证据、允许修改的路径、验收和停止条件。避免同时写同一文件或输出目录。子智能体只向你回报关键发现、错误、改动和验证证据。除非你明确分配，由你统一维护进度文档、提交、推送和触发 Actions。复核差异、日志和实际终点后再整合。
 
-保留签名、AMFI、Image4、卷认证和 SoftwareAES 密钥拒绝策略。复用已验收的 Actions #9（52473104112）。按改动运行测试、比较日志，阶段完成后跑完整回归。分开报告静态、QEMU 和实机结果，说明启动终点有何变化。同步 STATUS.md、README.md、porting.toml、验证记录和 SHA256SUMS。按阶段提交，可推送内核分支并按需触发 Actions。
+优先处理能推进启动终点的 P0。核对实际重链接内核、ADT 和启动卷的授权范围，对照小米同版方案检查 Image4 首次查询前的交接。区分 beta.6 实机 magazine 7 与主线独立 QEMU 实验的 nonce 请求失败。并行核实同版已安装封印卷及受信 nonce 服务的接口要求。已有 Linux 实板采集足够，无新证据不重复调查 Qualcomm 服务，不等厂商答复才做其他任务。
+
+保留签名、AMFI、Image4、CSR、卷认证和 SoftwareAES 密钥拒绝策略。复用内核树已验收的 Actions #9（52473104112）。按改动运行相关测试，用 scripts/dev.py diff 对比日志，阶段完成后跑完整回归。分别报告静态、QEMU 和实机结果。同步 STATUS.md、README.md、porting.toml、验证记录及 SHA256SUMS。按阶段提交，在已授权范围内推送和按需触发 Actions，不夹带其他工作。
 
 自主修复并复验，直到确实需要我介入。仅在新实机测试能区分不同原因时提供测试包、校验值、步骤和观察重点。
 ```
@@ -28,12 +30,20 @@
 
 ## 开始前核对
 
-从本机三个工作树之一启动新版 PowerShell。若目录已移动，根据 `git worktree list` 调整下面的路径。
+主会话从主项目启动新版 PowerShell，先完成主线检查。执行内核子任务时从切换到内核树的命令开始。若目录已移动，根据 `git worktree list` 调整路径。
 
 ```powershell
 $PSVersionTable.PSVersion
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw '需要 pwsh 7+' }
+Set-Location -LiteralPath "D:\GitHub\UniXNU-Q8B" -ErrorAction Stop
+if ((git branch --show-current) -ne 'main') { throw '请核对主项目' }
+Get-Content AGENTS.md
 git worktree list
+git status -sb
+$env:PYTHONUTF8 = '1'
+python scripts/dev.py context --json
+
+# 内核任务使用独立工作树
 Set-Location -LiteralPath "D:\GitHub\UniXNU-Q8B-kernel" -ErrorAction Stop
 if ((git branch --show-current) -ne 'port/q8b-kernel') { throw '请核对内核工作树' }
 Get-Content AGENTS.md
@@ -53,7 +63,7 @@ python scripts/dev.py doctor --usb static=out/strict/usb --usb ignition=out/stri
 | `UniXNU-Q8B` · `main` · `e1f96ed` | 主线维护独立清单实验、Ignition、62/63 文件卷与 xpcproxy。快照时领先本地 origin/main 三个提交，另有未提交的 `scripts/q8b_aes.py`、`scripts/q8b_aes_link.py` 和向量测试。动这些文件前先只读核对主线最新差异。其本地 HANDOFF.md 仍停在 beta.5。 |
 | `UniXNU-Q8B-userspace` · `port/q8b-userspace` · `5c97863` | 负责 launchd、syslogd、依赖与挂载验证。读该树 `evidence/Q8B-userspace.md`。五次采样只见只读 md0 和 devfs，独立可写挂载待核实，归用户态协作事项，普通 AES 不涉及。 |
 
-快照只用于定位。以当前 Git 状态和各自工作树内的报告为准，其他树的本地改动不要重置、暂存或代为推送。不要让两个会话同时编辑同一工作树。
+快照只用于定位。以当前 Git 状态和各自工作树内的报告为准，其他树的本地改动不要重置、暂存或代为推送。主会话分配各树任务，避免并行修改相同文件或共用输出目录。
 
 本文合并内核交接 `84b6915` 与主树本地 `HANDOFF-AES.md`（07:54 UTC 版）。内核和 AES 使用各自工作树的脚本与缓存。主树的小写 `handoff/` 是启动代码目录。内核交接记录与普通 AES 的授权范围分开，本文未把临时提交合入任一分支。
 
@@ -71,7 +81,7 @@ python scripts/dev.py doctor --usb static=out/strict/usb --usb ignition=out/stri
 
 1. **启动认证**。读 [小米同版时序](Q8B-ignition.md#小米同版清单交接时序)、[首次查询](Q8B-ignition.md#逐次核对输入) 和 [离线核对代码](../scripts/image4_inputs.py)。小米发布位置晚于本分支模拟中的首次查询。先确认授权方、覆盖的实际字节及允许的重定位，再验证首次读取之前的交接。保留缺失或不匹配输入应被拒绝的对照。无授权依据不发布 `boot-manifest-hash`，实验清单不进实机包。
 2. **nonce**。读 [运行时服务范围](Q8B-ignition.md#运行时服务范围)、[驱动](../ci/Q8BSoftwareAES.cpp) 和 [观测点](../tests/qemu_provider.py)。需要固件 0x60260825 对应的服务文档、调用方授权、密钥用途、生命周期和错误语义，确认能否承接该操作。QTEE 通信能力和 QSEECOM 的 TPM、EFI 变量客户端都不足以证明兼容。保留 SoftwareAES 拒绝非软件密钥，不用本地密钥替代。仅改能力声明无法解决当前调用。
-3. **后续交接**。保持 Image4、AMFI、CSR、签名与卷认证检查。分别记录首次查询、Image4 完成、nonce 操作结果和 ignition_blob 返回。若出现新终点，保存旧对照并复核调用顺序，再交给用户态会话验证 main 和服务。只有新包可区分新的实机假设时才请用户上板，附摘要、操作和观察点。不要分发 Apple 载荷、照片或参考源码。
+3. **后续交接**。保持 Image4、AMFI、CSR、签名与卷认证检查。分别记录首次查询、Image4 完成、nonce 操作结果和 ignition_blob 返回。若出现新终点，保存旧对照并复核调用顺序，再由主会话安排用户态子任务验证 launchd main 和服务。只有新包可区分新的实机假设时才请用户上板，附摘要、操作和观察点。不要分发 Apple 载荷、照片或参考源码。
 
 ## 内核复现与缓存
 
@@ -142,7 +152,7 @@ python out/UniXNU/scripts/porting-record.py check --device .
 
 以下为主树从零重建的备用步骤，只有现有缓存无法复用时才需要。原计划的 `$w/native` 与本次内核树的验收目录不同。
 
-在 [hmsjy2017/UniXNU-Q8B 的运行 52473104112](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 查看最新状态、任务和产物。工作流 `.github/workflows/q8b.yml`，参数 `mode=prelink`、`aes_object=true`、`aes_link=true`。如失败，先看首个失败步骤与 Q8B-logs。重建前先确认其他会话没有进行同一工作。
+在 [hmsjy2017/UniXNU-Q8B 的运行 52473104112](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 查看最新状态、任务和产物。工作流 `.github/workflows/q8b.yml`，参数 `mode=prelink`、`aes_object=true`、`aes_link=true`。如失败，先看首个失败步骤与 Q8B-logs。重建前由主会话核对在跑的任务，避免重复构建。
 
 ### 1. 定位临时源码和输出目录
 
