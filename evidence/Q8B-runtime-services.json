@@ -1,6 +1,6 @@
 {
   "schema": "q8b-runtime-services/1",
-  "generated": "2026-12-29",
+  "generated": "2026-12-29 (initial); updated 2026-12-29 with real-board Linux runtime observation",
   "scope": {
     "product": "Radxa Dragon Q8B",
     "soc": "Qualcomm SC8280XP",
@@ -149,10 +149,20 @@
       "dts_node": "firmware/scm compatible = \"qcom,scm-sc8280xp\", \"qcom,scm\" (sc8280xp.dtsi:363-369)",
       "driver": "drivers/firmware/qcom/qcom_scm.c; dt match \"qcom,scm\" (3195-3223); subsys_initcall",
       "public_svc_cmds": {
-        "BOOT": "svc 0x01", "PIL/PAS": "svc 0x02", "IO": "svc 0x05", "INFO": "svc 0x06",
-        "MP": "svc 0x0c", "OCMEM": "svc 0x0f", "ES(ICE)": "svc 0x10 cmds 0x03,0x04,0x07,0x08,0x09,0x0a",
-        "HDCP": "svc 0x11", "LMH": "svc 0x13", "SMMU_PROGRAM": "svc 0x15", "STORAGE": "svc 0x1a cmd 0x01",
-        "TPM_INFO": "svc 0x20 cmd 0x01", "WAITQ": "svc 0x24", "GPU": "svc 0x28",
+        "BOOT": "svc 0x01",
+        "PIL/PAS": "svc 0x02",
+        "IO": "svc 0x05",
+        "INFO": "svc 0x06",
+        "MP": "svc 0x0c",
+        "OCMEM": "svc 0x0f",
+        "ES(ICE)": "svc 0x10 cmds 0x03,0x04,0x07,0x08,0x09,0x0a",
+        "HDCP": "svc 0x11",
+        "LMH": "svc 0x13",
+        "SMMU_PROGRAM": "svc 0x15",
+        "STORAGE": "svc 0x1a cmd 0x01",
+        "TPM_INFO": "svc 0x20 cmd 0x01",
+        "WAITQ": "svc 0x24",
+        "GPU": "svc 0x28",
         "SMCINVOKE(owner TRUSTED_OS 50)": "svc 0x06 invoke 0x02 cb_rsp 0x01"
       },
       "boot_nonce_or_aes_operation_present": false,
@@ -183,11 +193,20 @@
         "qcom.tz.uefisecapp": {
           "aux_name": "qcom_qseecom.uefisecapp",
           "driver": "drivers/firmware/qcom/qcom_qseecom_uefisecapp.c",
-          "commands": ["GetVariable 0x8000", "SetVariable 0x8001", "GetNextVariable 0x8002", "QueryVariableInfo 0x8003"],
+          "commands": [
+            "GetVariable 0x8000",
+            "SetVariable 0x8001",
+            "GetNextVariable 0x8002",
+            "QueryVariableInfo 0x8003"
+          ],
           "semantics": "efivar_operations for EFI variables only"
         }
       },
-      "defconfig_explicit": ["CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y (275)", "CONFIG_QCOM_QSEECOM=y (276)", "CONFIG_QCOM_QSEECOM_UEFISECAPP=y (277)"],
+      "defconfig_explicit": [
+        "CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y (275)",
+        "CONFIG_QCOM_QSEECOM=y (276)",
+        "CONFIG_QCOM_QSEECOM_UEFISECAPP=y (277)"
+      ],
       "boot_nonce_client_present_in_public_table": false,
       "can_serve_0x8a4": false,
       "can_serve_0x8a4_reason": "Public client table has only fTPM and UEFI variable services. Framework can forward opaque app requests, so a private preloaded app cannot be ruled out, but no public request contract, authorization, or key lifecycle for selector 0x8a4 exists."
@@ -198,9 +217,15 @@
       "smc_probe": "qcom_scm_qtee_init: qcom_scm_qtee_invoke_smc(0,0,0,0,...); only -EIO skips; else registers platform device \"qcomtee\" (qcom_scm.c:2621-2643)",
       "driver": "drivers/tee/qcomtee/{call.c,core.c}; tee_device_alloc/register (call.c:699-730); TEE_IOC_OBJECT_INVOKE (tee_core.c:984-985, uapi tee.h:478)",
       "kconfig": "QCOMTEE tristate, selects QCOM_SCM and QCOM_TZMEM_MODE_SHMBRIDGE",
-      "defconfig": ["CONFIG_TEE=y (1857)", "CONFIG_OPTEE=y (1858)", "CONFIG_QCOMTEE=m (1859)"],
+      "defconfig": [
+        "CONFIG_TEE=y (1857)",
+        "CONFIG_OPTEE=y (1858)",
+        "CONFIG_QCOMTEE=m (1859)"
+      ],
       "access_control": "tee_open has no extra capability check; qcomtee root-object ops restricted (call.c:359-384); TEE-side credentials decide authorization",
-      "public_service_names": ["framework-internal only: QCOMTEE_MSG_OBJECT_ROOT(1), QCOMTEE_CLIENT_ENV_OPEN(0), QCOMTEE_FEATURE_VER_UID(2033), QCOMTEE_ROOT_OP_*"],
+      "public_service_names": [
+        "framework-internal only: QCOMTEE_MSG_OBJECT_ROOT(1), QCOMTEE_CLIENT_ENV_OPEN(0), QCOMTEE_FEATURE_VER_UID(2033), QCOMTEE_ROOT_OP_*"
+      ],
       "boot_nonce_or_aes_service_present": false,
       "can_serve_0x8a4": false,
       "can_serve_0x8a4_reason": "No public TA/UUID/operation contract for a boot-nonce AES service. Generic object invocation is not evidence that such a service exists or is authorized."
@@ -251,19 +276,119 @@
     "board_boot_endpoint": "beta.6 physical board stops at Image4 magazine error 7; nonce request only observed in QEMU manifest experiment"
   },
   "read_only_board_observation_plan": [
-    {"id": 1, "cmd": "cat /sys/class/dmi/id/bios_version; cat /proc/device-tree/model", "proves": "board/firmware identity as seen by Linux", "not_proves": "same field semantics as UEFI FirmwareRevision"},
-    {"id": 2, "cmd": "cat /proc/device-tree/firmware/scm/compatible", "proves": "SCM DT node visible to running kernel", "not_proves": "any SCM service available"},
-    {"id": 3, "cmd": "dmesg | grep -iE 'qcom[-_ ]?scm|qseecom|qcomtee|qtee|QTEE|tpm|ice|HWKM'", "proves": "QSEECOM version query result, client registration (setting up client for ...), untested machine skip, QtEE version print, TPM type query failure, ICE SCM interface not found", "not_proves": "any TA implements 0x8a4"},
-    {"id": 4, "cmd": "ls -l /sys/bus/auxiliary/devices/ | grep qcom_qseecom", "proves": "QSEE clients created after app ID lookup succeeded", "not_proves": "non-TPM/EFI request support"},
-    {"id": 5, "cmd": "ls -l /sys/bus/platform/drivers/qcomtee/ /sys/bus/platform/devices/qcomtee", "proves": "qcomtee platform device/driver bound (module loaded)", "not_proves": "any concrete service/TA exists"},
-    {"id": 6, "cmd": "ls -l /sys/class/tee/ /dev/tee* 2>/dev/null", "proves": "generic TEE device registered", "not_proves": "any object/service availability"},
-    {"id": 7, "cmd": "ls -l /dev/tpm* /sys/class/tpm/tpm0/ 2>/dev/null; cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null", "proves": "TPM char device and TPM2 presence", "not_proves": "any AES/nonce capability"},
-    {"id": 8, "cmd": "ls -l /sys/bus/platform/drivers/qcom-ice /sys/bus/platform/devices/*inline-crypto* 2>/dev/null; grep -rl inline-crypto /proc/device-tree 2>/dev/null", "proves": "ICE node/driver binding", "not_proves": "0x8a4 service (semantics differ)"}
+    {
+      "id": 1,
+      "cmd": "cat /sys/class/dmi/id/bios_version; cat /proc/device-tree/model",
+      "proves": "board/firmware identity as seen by Linux",
+      "not_proves": "same field semantics as UEFI FirmwareRevision"
+    },
+    {
+      "id": 2,
+      "cmd": "cat /proc/device-tree/firmware/scm/compatible",
+      "proves": "SCM DT node visible to running kernel",
+      "not_proves": "any SCM service available"
+    },
+    {
+      "id": 3,
+      "cmd": "dmesg | grep -iE 'qcom[-_ ]?scm|qseecom|qcomtee|qtee|QTEE|tpm|ice|HWKM'",
+      "proves": "QSEECOM version query result, client registration (setting up client for ...), untested machine skip, QtEE version print, TPM type query failure, ICE SCM interface not found",
+      "not_proves": "any TA implements 0x8a4"
+    },
+    {
+      "id": 4,
+      "cmd": "ls -l /sys/bus/auxiliary/devices/ | grep qcom_qseecom",
+      "proves": "QSEE clients created after app ID lookup succeeded",
+      "not_proves": "non-TPM/EFI request support"
+    },
+    {
+      "id": 5,
+      "cmd": "ls -l /sys/bus/platform/drivers/qcomtee/ /sys/bus/platform/devices/qcomtee",
+      "proves": "qcomtee platform device/driver bound (module loaded)",
+      "not_proves": "any concrete service/TA exists"
+    },
+    {
+      "id": 6,
+      "cmd": "ls -l /sys/class/tee/ /dev/tee* 2>/dev/null",
+      "proves": "generic TEE device registered",
+      "not_proves": "any object/service availability"
+    },
+    {
+      "id": 7,
+      "cmd": "ls -l /dev/tpm* /sys/class/tpm/tpm0/ 2>/dev/null; cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null",
+      "proves": "TPM char device and TPM2 presence",
+      "not_proves": "any AES/nonce capability"
+    },
+    {
+      "id": 8,
+      "cmd": "ls -l /sys/bus/platform/drivers/qcom-ice /sys/bus/platform/devices/*inline-crypto* 2>/dev/null; grep -rl inline-crypto /proc/device-tree 2>/dev/null",
+      "proves": "ICE node/driver binding",
+      "not_proves": "0x8a4 service (semantics differ)"
+    }
   ],
   "vendor_documents_to_request": [
     "Radxa/Qualcomm release and security documentation for firmware 0x60260825 / BIOS dragon-q8b_flat_build_wp_* / ABL+TZ images",
     "List of preloaded SEE apps / TAs with caller authorization, key source and purpose, key lifecycle, failure semantics",
     "Whether an Image4-equivalent device-root-key + 16-byte-IV AES operation is provided and its public contract",
     "Actual .config of Radxa distribution kernel (CONFIG_QCOM_QSEECOM, CONFIG_QCOMTEE, CONFIG_TCG_QCOM_TPM_QSEE, CONFIG_QCOM_INLINE_CRYPTO_ENGINE)"
-  ]
+  ],
+  "board_runtime_observation": {
+    "source_file": "evidence/Q8B-runtime-linux-20261229.txt",
+    "analysis_file": "evidence/Q8B-runtime-linux-20261229.md",
+    "file_sha256": "8e98467c276a03be738900667c16b89d1606203242381d7b4c7545acc8ed43c7",
+    "origin": "raw text transcript collected by the user on the physical Q8B in Ubuntu 26.04.1 LTS, kernel 7.0.11-5-qcom; read-only commands only; no NVRAM/firmware writes, no module load, no /dev/tpm* or /dev/tee* opens, no SCM/QSEECOM/QTEE requests sent",
+    "environment": {
+      "kernel": "7.0.11-5-qcom (#5 SMP PREEMPT_DYNAMIC Thu Aug 20 08:46:10 UTC 2026 aarch64)",
+      "distro": "Ubuntu 26.04.1 LTS (Resolute Raccoon)",
+      "model": "Radxa Dragon Q8B",
+      "compatible": "radxa,dragon-q8b qcom,sc8280xp",
+      "bios_version_string": "6.0.260825.BOOT.MXF.1.1.c1-00167-MAKENA-1",
+      "bios_date": "08/25/2026"
+    },
+    "firmware_identity_boundary": "DMI bios_version string 6.0.260825... is not the same format as the UEFI probe FirmwareRevision 0x60260825; same revision/component is not proven by this transcript.",
+    "observed": {
+      "scm": "qcom_scm: convention: smc arm 64; qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000; scm storage size 33554432 bytes",
+      "qseecomeclients": [
+        "qcom.tz.tpm (setting up client; aux device qcom_qseecom.tpm.0)",
+        "qcom.tz.uefisecapp (setting up client; aux device qcom_qseecom.uefisecapp.0)"
+      ],
+      "tpm": "/dev/tpm0 and /dev/tpmrm0 present; /sys/class/tpm/tpm0 under qcom_qseecom.tpm.0; tpm_version_major=2; CONFIG_TCG_QCOM_TPM_QSEE=y",
+      "qtee": "qcomtee: QTEE version 0.0.0; qcomtee module loaded and bound to platform device firmware:scm/qcomtee; /sys/class/tee/tee0 and /dev/tee0 listed; CONFIG_QCOMTEE=m",
+      "qtee_version_note": "qcomtee_probe() calls the void qcomtee_get_qtee_feature_list() and then prints the version unconditionally; kzalloc zero output means the FeatureVersions query returned no non-zero version (failed or unimplemented). 0.0.0 does not prove any QTEE object service is usable.",
+      "ice": "CONFIG_QCOM_INLINE_CRYPTO_ENGINE=y and qcom-ice platform driver registered, but no inline-crypto node in DT and no platform device; no ICE instance probed",
+      "kernel_config": {
+        "CONFIG_QCOM_SCM": "y",
+        "CONFIG_QCOM_TZMEM": "y",
+        "CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE": "y",
+        "CONFIG_QCOM_QSEECOM": "y",
+        "CONFIG_QCOM_QSEECOM_UEFISECAPP": "y",
+        "CONFIG_TCG_TPM": "y",
+        "CONFIG_TCG_QCOM_TPM_QSEE": "y",
+        "CONFIG_QCOM_INLINE_CRYPTO_ENGINE": "y",
+        "CONFIG_TEE": "y",
+        "CONFIG_OPTEE": "m",
+        "CONFIG_QCOMTEE": "m"
+      }
+    },
+    "layer_update": {
+      "A_protocol_transport": "observed at runtime (SCM driver init, QSEECOM version query, qcomtee platform device)",
+      "B_driver_framework_binding": "observed (qcom_scm, qcom_qseecom with two aux clients, qcomtee bound with tee0, tpm_qcom_qsee with tpm0; qcom-ice driver registered without device)",
+      "C_specific_app_ta_loaded": "partial: qcom.tz.tpm and qcom.tz.uefisecapp app_id lookup succeeded and clients created; fTPM TPM2 chip registered; no other TA/service name observed; QTEE FeatureVersions returned no non-zero version",
+      "D_supports_selector_0x8a4_semantics": "still no evidence: no output mentions 0x8a4/2212/nonce/performAES/IOAESAccelerator; public QSEECOM clients only do TPM2 command frames and EFI variable Get/Set/GetNext/QueryVariableInfo; QTEE has no service contract; ICE has no instance and is block-only"
+    },
+    "conclusion": "Runtime framework and the two public QSEECOM clients are confirmed bound on Q8B under this Ubuntu kernel, but no evidence shows any trusted service implementing Image4 selector 0x8a4. SoftwareAES key policy is unchanged; P0-1/P0-2 remain blocked on missing trusted service/authorization contract.",
+    "proves": [
+      "QSEECOM version query success on physical board",
+      "qcom.tz.tpm and qcom.tz.uefisecapp preloaded and their app_id resolvable",
+      "fTPM TPM2 chip registered",
+      "qcomtee module bound and generic tee0 registered",
+      "qcom-ice built but no DT node/instance"
+    ],
+    "does_not_prove": [
+      "any trusted service supports selector 0x8a4 or an equivalent protected-key AES operation",
+      "TPM/TCG2/ICE/KMS can substitute for Image4 boot nonce",
+      "the Linux DMI BIOS string equals UEFI FirmwareRevision 0x60260825",
+      "QTEE has any usable TA/service (version printed 0.0.0)",
+      "Q8B XNU boot authorization or Image4 completion"
+    ]
+  }
 }

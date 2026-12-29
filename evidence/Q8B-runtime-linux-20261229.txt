@@ -1,0 +1,417 @@
+=== Q8B runtime observation 2026-12-29T11:41:15Z ===
+--- 0. identities ---
+Linux radxa-dragon-q8b 7.0.11-5-qcom #5 SMP PREEMPT_DYNAMIC Thu Aug 20 08:46:10 UTC 2026 aarch64 GNU/Linux
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+VERSION_CODENAME=resolute
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=resolute
+LOGO=ubuntu-logo
+model: Radxa Dragon Q8B 
+compatible: radxa,dragon-q8b qcom,sc8280xp 
+bios_version: 6.0.260825.BOOT.MXF.1.1.c1-00167-MAKENA-1
+bios_date: 08/25/2026
+cmdline: root=UUID=f08c4b6d-1398-433e-82ba-33f3a59b6f89 console=ttyMSM0,115200n8 clk_ignore_unused quiet splash loglevel=4 rw earlycon consoleblank=0 console=tty1 coherent_pool=2M irqchip.gicv3_pseudo_nmi=0 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory swapaccount=1 kasan=off plymouth.enable=0
+
+--- 1. dmesg filter ---
+[    0.000000] efi: ACPI 2.0=0xffffd000 MEMATTR=0xfbde0018 SMBIOS=0xffed1000 TPMEventLog=0xfffbc018 INITRD=0xf0075c18 RNG=0xfffbb018 MEMRESERVE=0xf0075c98 
+[    0.000000] TPM Final Events table not present
+[    0.000000]   Device   empty
+[    0.000000] ITS@0x0000000017a40000: allocated 8192 Devices @100270000 (indirect, esz 8, psz 64K, shr 1)
+[    0.000354] Console: colour dummy device 80x25
+[    0.003228] Remapping and enabling EFI services.
+[    0.053609] usbcore: registered new device driver usb
+[    0.107923] usbcore: registered new device driver onboard-usb-dev
+[    0.114401] EDAC DEVICE0: Giving out device to module qcom_llcc_edac controller llcc: DEV qcom_llcc_edac (INTERRUPT)
+[    0.119078] simple-framebuffer simple-framebuffer.0: [drm] fb0: simpledrmdrmfb frame buffer device
+[    0.158132] qcom_scm: convention: smc arm 64
+[    0.159287] qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000
+[    0.159515] qcom_qseecom qcom_qseecom: setting up client for qcom.tz.tpm
+[    0.161640] qcom_qseecom qcom_qseecom: setting up client for qcom.tz.uefisecapp
+[    0.162025] qcom_scm firmware:scm: scm storage size 33554432 bytes
+[    0.430225] qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a600000.usb for /pmic-glink/connector@0
+[    0.432390] Console: switching to colour frame buffer device 240x67
+[    0.438477] qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a800000.usb for /pmic-glink/connector@1
+[    0.469250] usb usb1: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 7.00
+[    0.469255] usb usb1: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    0.470851] usb usb2: New USB device found, idVendor=1d6b, idProduct=0003, bcdDevice= 7.00
+[    0.470853] usb usb2: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    0.472146] qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a800000.usb for /pmic-glink/connector@1
+[    0.473540] qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier usb0-sbu-mux for /pmic-glink/connector@0
+[    0.474268] qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier usb1-sbu-mux for /pmic-glink/connector@1
+[    0.478000] qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier 88eb000.phy for /pmic-glink/connector@0
+[    0.620209] usb usb3: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 7.00
+[    0.620213] usb usb3: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    0.637859] usb usb4: New USB device found, idVendor=1d6b, idProduct=0003, bcdDevice= 7.00
+[    0.637866] usb usb4: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    0.667786] usb usb5: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 7.00
+[    0.667790] usb usb5: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    0.669328] usb usb6: New USB device found, idVendor=1d6b, idProduct=0003, bcdDevice= 7.00
+[    0.669330] usb usb6: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+[    0.669937] qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a600000.usb for /pmic-glink/connector@0
+[    0.806036] nvme 0002:01:00.0: enabling device (0000 -> 0002)
+[    0.859545] usb 3-2: new high-speed USB device number 2 using xhci-hcd
+[    0.994029] usb 3-2: New USB device found, idVendor=05e3, idProduct=0610, bcdDevice=32.98
+[    0.994050] usb 3-2: New USB device strings: Mfr=0, Product=1, SerialNumber=0
+[    1.217474] usb 3-3: new high-speed USB device number 3 using xhci-hcd
+[    1.347259] usb 3-3: New USB device found, idVendor=1a86, idProduct=8091, bcdDevice=17.20
+[    1.347286] usb 3-3: New USB device strings: Mfr=0, Product=2, SerialNumber=0
+[    1.411351] usb 3-2.1: new low-speed USB device number 4 using xhci-hcd
+[    1.548378] usb 3-2.1: New USB device found, idVendor=04d9, idProduct=0006, bcdDevice= 1.40
+[    1.548394] usb 3-2.1: New USB device strings: Mfr=1, Product=2, SerialNumber=0
+[    1.555068] qcom-pcie 1c08000.pcie: Device not found
+[    1.658803] input:   RPI Wired Keyboard 4 as /devices/platform/soc@0/a4f8800.usb/a400000.usb/xhci-hcd.1.auto/usb3/3-2/3-2.1/3-2.1:1.0/0003:04D9:0006.0001/input/input0
+[    1.739178] usb 3-3.2: new full-speed USB device number 5 using xhci-hcd
+[    1.746912] input:   RPI Wired Keyboard 4 as /devices/platform/soc@0/a4f8800.usb/a400000.usb/xhci-hcd.1.auto/usb3/3-2/3-2.1/3-2.1:1.1/0003:04D9:0006.0002/input/input1
+[    1.799459] hid-generic 0003:04D9:0006.0002: input,hidraw1: USB HID v1.11 Device [  RPI Wired Keyboard 4] on usb-xhci-hcd.1.auto-2.1/input1
+[    1.828453] usb 3-3.2: New USB device found, idVendor=0489, idProduct=e0e3, bcdDevice= 0.01
+[    1.828469] usb 3-3.2: New USB device strings: Mfr=0, Product=0, SerialNumber=0
+[    2.163708] input: pmic_pwrkey as /devices/platform/soc@0/c440000.spmi/spmi-0/0-00/c440000.spmi:pmic@0:pon@1300/c440000.spmi:pmic@0:pon@1300:pwrkey/input/input2
+[    2.603365] pcieport 0004:01:00.0: enabling device (0000 -> 0002)
+[    2.603577] pcieport 0004:02:03.0: enabling device (0000 -> 0002)
+[    2.610677] tc956x_pci 0004:03:00.1: enabling device (0000 -> 0002)
+[    2.611032] tc956x_pci 0004:03:00.0: enabling device (0000 -> 0002)
+[    2.630351] dwmac_tc956x.dwmac-tc956x tc956x_pci.dwmac-tc956x.0: Using 36/40 bits DMA host/device width
+[    2.724106] Console: switching to colour dummy device 80x25
+[    2.739718] dwmac_tc956x.dwmac-tc956x tc956x_pci.dwmac-tc956x.1: Using 36/40 bits DMA host/device width
+[    2.764870] qcom,apr 3000000.remoteproc:glink-edge.adsp_apps.-1.-1: Adding APR/GPR dev: gprsvc:service:2:1
+[    2.764954] qcom,apr 3000000.remoteproc:glink-edge.adsp_apps.-1.-1: Adding APR/GPR dev: gprsvc:service:2:2
+[    2.886085] rc rc0: HDMI-A-1 as /devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/rc/rc0
+[    2.886241] input: HDMI-A-1 as /devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/rc/rc0/input3
+[    2.971619] Console: switching to colour frame buffer device 240x67
+[    2.992947] msm_dpu ae01000.display-controller: [drm] fb0: msmdrmfb frame buffer device
+[    4.484128] systemd[1]: systemd 259.5-0ubuntu3.4 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +SYSVINIT +LIBARCHIVE)
+[    4.751655] systemd[1]: Created slice system-cups.slice - CUPS Slice.
+[    4.752374] systemd[1]: Created slice system-getty.slice - Slice /system/getty.
+[    4.752981] systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
+[    4.753417] systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+[    4.753559] systemd[1]: Created slice user.slice - User and Session Slice.
+[    4.753764] systemd[1]: Expecting device dev-ttyMSM0.device - /dev/ttyMSM0...
+[    4.753797] systemd[1]: Reached target slices.target - Slice Units.
+[    4.757928] systemd[1]: Listening on systemd-mute-console.socket - Console Output Muting Service Socket.
+[    4.757979] systemd[1]: systemd-pcrextend.socket - TPM PCR Measurements skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.757990] systemd[1]: systemd-pcrlock.socket - Make TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.773904] systemd[1]: Starting systemd-journald.service - Journal Service...
+[    4.775712] systemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+[    4.775760] systemd[1]: modprobe@configfs.service - Load Kernel Module configfs skipped, unmet condition check ConditionKernelModuleLoaded=!configfs
+[    4.776321] systemd[1]: modprobe@drm.service - Load Kernel Module drm skipped, unmet condition check ConditionKernelModuleLoaded=!drm
+[    4.776342] systemd[1]: modprobe@efi_pstore.service - Load Kernel Module efi_pstore skipped, unmet condition check ConditionKernelModuleLoaded=!efi_pstore
+[    4.776905] systemd[1]: Starting modprobe@fuse.service - Load Kernel Module fuse...
+[    4.776971] systemd[1]: systemd-boot-clear-sysfail.service - Clear SysFail Entry If The Boot Is Successful skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/LoaderEntrySysFail-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+[    4.777000] systemd[1]: systemd-fsck-root.service - File System Check on Root Device skipped, unmet condition check ConditionPathExists=!/run/initramfs/fsck-root
+[    4.777017] systemd[1]: systemd-hibernate-clear.service - Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67
+[    4.777911] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+[    4.777943] systemd[1]: systemd-pcrmachine.service - TPM PCR Machine ID Measurement skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.777961] systemd[1]: systemd-pcrproduct.service - TPM NvPCR Product ID Measurement skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.778445] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+[    4.778476] systemd[1]: systemd-tpm2-setup-early.service - Early TPM SRK Setup skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.778914] systemd[1]: Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
+[    4.779435] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+[    4.786984] systemd[1]: Finished kmod-static-nodes.service - Create List of Static Device Nodes.
+[    4.787972] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[    4.805576] systemd[1]: modprobe@fuse.service: Deactivated successfully.
+[    4.805734] systemd[1]: Finished modprobe@fuse.service - Load Kernel Module fuse.
+[    4.827141] systemd[1]: Finished systemd-udev-load-credentials.service - Load udev Rules from Credentials.
+[    4.830976] systemd[1]: Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.
+[    4.831340] systemd[1]: Finished systemd-modules-load.service - Load Kernel Modules.
+[    4.831646] systemd[1]: systemd-hwdb-update.service - Rebuild Hardware Database skipped, unmet condition check ConditionNeedsUpdate=/etc
+[    4.831677] systemd[1]: systemd-pcrlock-file-system.service - Lock File Systems to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.831697] systemd[1]: systemd-pcrlock-machine-id.service - Lock Machine ID to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.831732] systemd[1]: systemd-pstore.service - Platform Persistent Storage Archival skipped, unmet condition check ConditionDirectoryNotEmpty=/sys/fs/pstore
+[    4.832603] systemd[1]: Starting systemd-random-seed.service - Load/Save OS Random Seed...
+[    4.833212] systemd[1]: Starting systemd-sysctl.service - Apply Kernel Variables...
+[    4.833233] systemd[1]: systemd-tpm2-setup.service - TPM SRK Setup skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.833252] systemd[1]: systemd-pcrlock-firmware-code.service - Lock Firmware Code to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.833263] systemd[1]: systemd-pcrlock-firmware-config.service - Lock Firmware Configuration to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.833275] systemd[1]: systemd-pcrlock-secureboot-authority.service - Lock UEFI SecureBoot Authority to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.833286] systemd[1]: systemd-pcrlock-secureboot-policy.service - Lock UEFI SecureBoot Policy to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.833295] systemd[1]: systemd-pcrlock-make-policy.service - Make TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.833305] systemd[1]: systemd-pcrnvdone.service - TPM PCR NvPCR Initialization Separator skipped, unmet condition check ConditionSecurity=measured-uki
+[    4.834131] systemd[1]: Finished systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.
+[    4.834271] systemd[1]: systemd-sysusers.service - Create System Users skipped, no trigger condition checks were met.
+[    4.843399] systemd[1]: Starting systemd-timesyncd.service - Network Time Synchronization...
+[    4.844407] systemd[1]: Starting systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev...
+[    4.853145] systemd[1]: Finished systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev.
+[    4.857144] systemd[1]: Listening on systemd-bootctl.socket - Boot Entries Service Socket.
+[    4.858705] systemd[1]: Starting netplan-configure.service - Netplan Backend Configuration...
+[    4.859719] systemd[1]: Starting plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data...
+[    4.863383] systemd[1]: Starting systemd-binfmt.service - Set Up Additional Binary Formats...
+[    4.863998] systemd[1]: Starting systemd-boot-update.service - Automatic Boot Loader Update...
+[    4.864106] systemd[1]: systemd-confext.service - Merge System Configuration Images into /etc/ skipped, no trigger condition checks were met.
+[    4.864215] systemd[1]: systemd-sysext.service - Merge System Extension Images into /usr/ and /opt/ skipped, no trigger condition checks were met.
+[    4.865104] systemd[1]: Starting systemd-udevd.service - Rule-based Manager for Device Events and Files...
+[    4.865774] systemd[1]: Finished systemd-random-seed.service - Load/Save OS Random Seed.
+[    4.866208] systemd[1]: Finished systemd-sysctl.service - Apply Kernel Variables.
+[    4.866848] systemd[1]: systemd-boot-random-seed.service - Update Boot Loader Random Seed skipped, no trigger condition checks were met.
+[    4.873032] systemd[1]: Created slice system-systemd\x2dfsck.slice - Slice /system/systemd-fsck.
+[    4.873053] systemd[1]: Expecting device dev-disk-by\x2duuid-3555\x2dB28E.device - /dev/disk/by-uuid/3555-B28E...
+[    4.879517] systemd[1]: Finished plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data.
+[    4.908604] systemd[1]: Started systemd-udevd.service - Rule-based Manager for Device Events and Files.
+[    4.915692] systemd[1]: Started systemd-journald.service - Journal Service.
+[    5.529547] qcomtee: QTEE version 0.0.0
+[    5.549996] qcom_scm_storage qcom_scm_storage: scm storage 0x0 registered with size 33554432 bytes
+[    5.781247] ath11k_pci 0006:01:00.0: enabling device (0000 -> 0002)
+[    5.992599] Bluetooth: HCI device and connection manager initialized
+[    6.135202] mhi mhi0: Wait for device to enter SBL or Mission mode
+[    6.444928] zram: Added device: zram0
+[   11.235190] qcom-apm gprsvc:service:2:1: CMD timeout for [1001021] opcode
+[   11.242809] platform 3000000.remoteproc:glink-edge:gpr:service@1:dais: Adding to iommu group 27
+[   11.331249] input: SC8280XP-Radxa-Dragon-Q8B DP0 Jack as /devices/platform/sound/sound/card0/input4
+[   11.331534] input: SC8280XP-Radxa-Dragon-Q8B DP1 Jack as /devices/platform/sound/sound/card0/input5
+[   11.332078] input: SC8280XP-Radxa-Dragon-Q8B DP2 Jack as /devices/platform/sound/sound/card0/input6
+[   11.332138] input: SC8280XP-Radxa-Dragon-Q8B Headset Jack as /devices/platform/sound/sound/card0/input7
+
+--- 1b. journalctl -k fallback (last boot) ---
+12月 28 13:34:28 radxa-dragon-q8b kernel: efi: ACPI 2.0=0xffffd000 MEMATTR=0xfbde0018 SMBIOS=0xffed1000 TPMEventLog=0xfffbc018 INITRD=0xf0075c18 RNG=0xfffbb018 MEMRESERVE=0xf0075c98 
+12月 28 13:34:28 radxa-dragon-q8b kernel: TPM Final Events table not present
+12月 28 13:34:28 radxa-dragon-q8b kernel:   Device   empty
+12月 28 13:34:28 radxa-dragon-q8b kernel: ITS@0x0000000017a40000: allocated 8192 Devices @100270000 (indirect, esz 8, psz 64K, shr 1)
+12月 28 13:34:28 radxa-dragon-q8b kernel: Console: colour dummy device 80x25
+12月 28 13:34:28 radxa-dragon-q8b kernel: Remapping and enabling EFI services.
+12月 28 13:34:28 radxa-dragon-q8b kernel: usbcore: registered new device driver usb
+12月 28 13:34:28 radxa-dragon-q8b kernel: usbcore: registered new device driver onboard-usb-dev
+12月 28 13:34:28 radxa-dragon-q8b kernel: EDAC DEVICE0: Giving out device to module qcom_llcc_edac controller llcc: DEV qcom_llcc_edac (INTERRUPT)
+12月 28 13:34:28 radxa-dragon-q8b kernel: simple-framebuffer simple-framebuffer.0: [drm] fb0: simpledrmdrmfb frame buffer device
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_scm: convention: smc arm 64
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_qseecom qcom_qseecom: setting up client for qcom.tz.tpm
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_qseecom qcom_qseecom: setting up client for qcom.tz.uefisecapp
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_scm firmware:scm: scm storage size 33554432 bytes
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a600000.usb for /pmic-glink/connector@0
+12月 28 13:34:28 radxa-dragon-q8b kernel: Console: switching to colour frame buffer device 240x67
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a800000.usb for /pmic-glink/connector@1
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb1: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 7.00
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb1: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb2: New USB device found, idVendor=1d6b, idProduct=0003, bcdDevice= 7.00
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb2: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a800000.usb for /pmic-glink/connector@1
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier usb0-sbu-mux for /pmic-glink/connector@0
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier usb1-sbu-mux for /pmic-glink/connector@1
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier 88eb000.phy for /pmic-glink/connector@0
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb3: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 7.00
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb3: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb4: New USB device found, idVendor=1d6b, idProduct=0003, bcdDevice= 7.00
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb4: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb5: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 7.00
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb5: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb6: New USB device found, idVendor=1d6b, idProduct=0003, bcdDevice= 7.00
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb usb6: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom_pmic_glink pmic-glink: Failed to create device link (0x180) with supplier a600000.usb for /pmic-glink/connector@0
+12月 28 13:34:28 radxa-dragon-q8b kernel: nvme 0002:01:00.0: enabling device (0000 -> 0002)
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-2: new high-speed USB device number 2 using xhci-hcd
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-2: New USB device found, idVendor=05e3, idProduct=0610, bcdDevice=32.98
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-2: New USB device strings: Mfr=0, Product=1, SerialNumber=0
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-3: new high-speed USB device number 3 using xhci-hcd
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-3: New USB device found, idVendor=1a86, idProduct=8091, bcdDevice=17.20
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-3: New USB device strings: Mfr=0, Product=2, SerialNumber=0
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-2.1: new low-speed USB device number 4 using xhci-hcd
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-2.1: New USB device found, idVendor=04d9, idProduct=0006, bcdDevice= 1.40
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-2.1: New USB device strings: Mfr=1, Product=2, SerialNumber=0
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom-pcie 1c08000.pcie: Device not found
+12月 28 13:34:28 radxa-dragon-q8b kernel: input:   RPI Wired Keyboard 4 as /devices/platform/soc@0/a4f8800.usb/a400000.usb/xhci-hcd.1.auto/usb3/3-2/3-2.1/3-2.1:1.0/0003:04D9:0006.0001/input/input0
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-3.2: new full-speed USB device number 5 using xhci-hcd
+12月 28 13:34:28 radxa-dragon-q8b kernel: input:   RPI Wired Keyboard 4 as /devices/platform/soc@0/a4f8800.usb/a400000.usb/xhci-hcd.1.auto/usb3/3-2/3-2.1/3-2.1:1.1/0003:04D9:0006.0002/input/input1
+12月 28 13:34:28 radxa-dragon-q8b kernel: hid-generic 0003:04D9:0006.0002: input,hidraw1: USB HID v1.11 Device [  RPI Wired Keyboard 4] on usb-xhci-hcd.1.auto-2.1/input1
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-3.2: New USB device found, idVendor=0489, idProduct=e0e3, bcdDevice= 0.01
+12月 28 13:34:28 radxa-dragon-q8b kernel: usb 3-3.2: New USB device strings: Mfr=0, Product=0, SerialNumber=0
+12月 28 13:34:28 radxa-dragon-q8b kernel: input: pmic_pwrkey as /devices/platform/soc@0/c440000.spmi/spmi-0/0-00/c440000.spmi:pmic@0:pon@1300/c440000.spmi:pmic@0:pon@1300:pwrkey/input/input2
+12月 28 13:34:28 radxa-dragon-q8b kernel: pcieport 0004:01:00.0: enabling device (0000 -> 0002)
+12月 28 13:34:28 radxa-dragon-q8b kernel: pcieport 0004:02:03.0: enabling device (0000 -> 0002)
+12月 28 13:34:28 radxa-dragon-q8b kernel: tc956x_pci 0004:03:00.1: enabling device (0000 -> 0002)
+12月 28 13:34:28 radxa-dragon-q8b kernel: tc956x_pci 0004:03:00.0: enabling device (0000 -> 0002)
+12月 28 13:34:28 radxa-dragon-q8b kernel: dwmac_tc956x.dwmac-tc956x tc956x_pci.dwmac-tc956x.0: Using 36/40 bits DMA host/device width
+12月 28 13:34:28 radxa-dragon-q8b kernel: Console: switching to colour dummy device 80x25
+12月 28 13:34:28 radxa-dragon-q8b kernel: dwmac_tc956x.dwmac-tc956x tc956x_pci.dwmac-tc956x.1: Using 36/40 bits DMA host/device width
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom,apr 3000000.remoteproc:glink-edge.adsp_apps.-1.-1: Adding APR/GPR dev: gprsvc:service:2:1
+12月 28 13:34:28 radxa-dragon-q8b kernel: qcom,apr 3000000.remoteproc:glink-edge.adsp_apps.-1.-1: Adding APR/GPR dev: gprsvc:service:2:2
+12月 28 13:34:28 radxa-dragon-q8b kernel: rc rc0: HDMI-A-1 as /devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/rc/rc0
+12月 28 13:34:28 radxa-dragon-q8b kernel: input: HDMI-A-1 as /devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/rc/rc0/input3
+12月 28 13:34:28 radxa-dragon-q8b kernel: Console: switching to colour frame buffer device 240x67
+12月 28 13:34:28 radxa-dragon-q8b kernel: msm_dpu ae01000.display-controller: [drm] fb0: msmdrmfb frame buffer device
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd 259.5-0ubuntu3.4 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +SYSVINIT +LIBARCHIVE)
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Created slice system-cups.slice - CUPS Slice.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Created slice system-getty.slice - Slice /system/getty.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Created slice user.slice - User and Session Slice.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Expecting device dev-ttyMSM0.device - /dev/ttyMSM0...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Reached target slices.target - Slice Units.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Listening on systemd-mute-console.socket - Console Output Muting Service Socket.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrextend.socket - TPM PCR Measurements skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock.socket - Make TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-journald.service - Journal Service...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: modprobe@configfs.service - Load Kernel Module configfs skipped, unmet condition check ConditionKernelModuleLoaded=!configfs
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: modprobe@drm.service - Load Kernel Module drm skipped, unmet condition check ConditionKernelModuleLoaded=!drm
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: modprobe@efi_pstore.service - Load Kernel Module efi_pstore skipped, unmet condition check ConditionKernelModuleLoaded=!efi_pstore
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting modprobe@fuse.service - Load Kernel Module fuse...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-boot-clear-sysfail.service - Clear SysFail Entry If The Boot Is Successful skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/LoaderEntrySysFail-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-fsck-root.service - File System Check on Root Device skipped, unmet condition check ConditionPathExists=!/run/initramfs/fsck-root
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-hibernate-clear.service - Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrmachine.service - TPM PCR Machine ID Measurement skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrproduct.service - TPM NvPCR Product ID Measurement skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-tpm2-setup-early.service - Early TPM SRK Setup skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished kmod-static-nodes.service - Create List of Static Device Nodes.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: modprobe@fuse.service: Deactivated successfully.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished modprobe@fuse.service - Load Kernel Module fuse.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished systemd-udev-load-credentials.service - Load udev Rules from Credentials.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished systemd-modules-load.service - Load Kernel Modules.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-hwdb-update.service - Rebuild Hardware Database skipped, unmet condition check ConditionNeedsUpdate=/etc
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock-file-system.service - Lock File Systems to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock-machine-id.service - Lock Machine ID to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pstore.service - Platform Persistent Storage Archival skipped, unmet condition check ConditionDirectoryNotEmpty=/sys/fs/pstore
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-random-seed.service - Load/Save OS Random Seed...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-sysctl.service - Apply Kernel Variables...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-tpm2-setup.service - TPM SRK Setup skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock-firmware-code.service - Lock Firmware Code to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock-firmware-config.service - Lock Firmware Configuration to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock-secureboot-authority.service - Lock UEFI SecureBoot Authority to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock-secureboot-policy.service - Lock UEFI SecureBoot Policy to TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrlock-make-policy.service - Make TPM PCR Policy skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-pcrnvdone.service - TPM PCR NvPCR Initialization Separator skipped, unmet condition check ConditionSecurity=measured-uki
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-sysusers.service - Create System Users skipped, no trigger condition checks were met.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-timesyncd.service - Network Time Synchronization...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Listening on systemd-bootctl.socket - Boot Entries Service Socket.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting netplan-configure.service - Netplan Backend Configuration...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-binfmt.service - Set Up Additional Binary Formats...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-boot-update.service - Automatic Boot Loader Update...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-confext.service - Merge System Configuration Images into /etc/ skipped, no trigger condition checks were met.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-sysext.service - Merge System Extension Images into /usr/ and /opt/ skipped, no trigger condition checks were met.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Starting systemd-udevd.service - Rule-based Manager for Device Events and Files...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished systemd-random-seed.service - Load/Save OS Random Seed.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished systemd-sysctl.service - Apply Kernel Variables.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: systemd-boot-random-seed.service - Update Boot Loader Random Seed skipped, no trigger condition checks were met.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Created slice system-systemd\x2dfsck.slice - Slice /system/systemd-fsck.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Expecting device dev-disk-by\x2duuid-3555\x2dB28E.device - /dev/disk/by-uuid/3555-B28E...
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Finished plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Started systemd-udevd.service - Rule-based Manager for Device Events and Files.
+12月 28 13:34:28 radxa-dragon-q8b systemd[1]: Started systemd-journald.service - Journal Service.
+12月 28 13:34:29 radxa-dragon-q8b kernel: qcomtee: QTEE version 0.0.0
+12月 28 13:34:29 radxa-dragon-q8b kernel: qcom_scm_storage qcom_scm_storage: scm storage 0x0 registered with size 33554432 bytes
+12月 28 13:34:29 radxa-dragon-q8b kernel: ath11k_pci 0006:01:00.0: enabling device (0000 -> 0002)
+12月 28 13:34:29 radxa-dragon-q8b kernel: Bluetooth: HCI device and connection manager initialized
+12月 28 13:34:29 radxa-dragon-q8b kernel: mhi mhi0: Wait for device to enter SBL or Mission mode
+12月 28 13:34:29 radxa-dragon-q8b kernel: zram: Added device: zram0
+12月 28 13:34:34 radxa-dragon-q8b kernel: qcom-apm gprsvc:service:2:1: CMD timeout for [1001021] opcode
+12月 28 13:34:34 radxa-dragon-q8b kernel: platform 3000000.remoteproc:glink-edge:gpr:service@1:dais: Adding to iommu group 27
+12月 28 13:34:34 radxa-dragon-q8b kernel: input: SC8280XP-Radxa-Dragon-Q8B DP0 Jack as /devices/platform/sound/sound/card0/input4
+12月 28 13:34:34 radxa-dragon-q8b kernel: input: SC8280XP-Radxa-Dragon-Q8B DP1 Jack as /devices/platform/sound/sound/card0/input5
+12月 28 13:34:34 radxa-dragon-q8b kernel: input: SC8280XP-Radxa-Dragon-Q8B DP2 Jack as /devices/platform/sound/sound/card0/input6
+12月 28 13:34:34 radxa-dragon-q8b kernel: input: SC8280XP-Radxa-Dragon-Q8B Headset Jack as /devices/platform/sound/sound/card0/input7
+
+--- 2. /sys/bus/auxiliary/devices ---
+total 0
+lrwxrwxrwx 1 root root 0 Jan  1  1970 aux_bridge.aux_bridge.0 -> ../../../devices/platform/soc@0/8903000.phy/aux_bridge.aux_bridge.0
+lrwxrwxrwx 1 root root 0 Jan  1  1970 aux_bridge.aux_bridge.1 -> ../../../devices/platform/soc@0/88eb000.phy/aux_bridge.aux_bridge.1
+lrwxrwxrwx 1 root root 0 Jan  1  1970 aux_hpd_bridge.dp_hpd_bridge.0 -> ../../../devices/platform/pmic-glink/pmic_glink.altmode.0/aux_hpd_bridge.dp_hpd_bridge.0
+lrwxrwxrwx 1 root root 0 Jan  1  1970 aux_hpd_bridge.dp_hpd_bridge.1 -> ../../../devices/platform/pmic-glink/pmic_glink.altmode.0/aux_hpd_bridge.dp_hpd_bridge.1
+lrwxrwxrwx 1 root root 0 Jan  1  1970 gpiolib_shared.proxy.29 -> ../../../devices/platform/soc@0/c440000.spmi/spmi-0/0-02/c440000.spmi:pmic@2:gpio@8800/gpiolib_shared.proxy.29
+lrwxrwxrwx 1 root root 0 Jan  1  1970 gpiolib_shared.proxy.31 -> ../../../devices/platform/soc@0/c440000.spmi/spmi-0/0-02/c440000.spmi:pmic@2:gpio@8800/gpiolib_shared.proxy.31
+lrwxrwxrwx 1 root root 0 Jan  1  1970 pmic_glink.altmode.0 -> ../../../devices/platform/pmic-glink/pmic_glink.altmode.0
+lrwxrwxrwx 1 root root 0 Jan  1  1970 pmic_glink.ucsi.0 -> ../../../devices/platform/pmic-glink/pmic_glink.ucsi.0
+lrwxrwxrwx 1 root root 0 Dec 28 13:34 qcom_common.pd-mapper.0 -> ../../../devices/platform/soc@0/3000000.remoteproc/remoteproc/remoteproc0/qcom_common.pd-mapper.0
+lrwxrwxrwx 1 root root 0 Dec 28 13:34 qcom_common.pd-mapper.1 -> ../../../devices/platform/soc@0/1b300000.remoteproc/remoteproc/remoteproc1/qcom_common.pd-mapper.1
+lrwxrwxrwx 1 root root 0 Jan  1  1970 qcom_qseecom.tpm.0 -> ../../../devices/platform/firmware:scm/qcom_qseecom/qcom_qseecom.tpm.0
+lrwxrwxrwx 1 root root 0 Jan  1  1970 qcom_qseecom.uefisecapp.0 -> ../../../devices/platform/firmware:scm/qcom_qseecom/qcom_qseecom.uefisecapp.0
+lrwxrwxrwx 1 root root 0 Dec 28 13:34 tc956x_pci.dwmac-tc956x.0 -> ../../../devices/platform/soc@0/1c10000.pcie/pci0004:00/0004:00:00.0/0004:01:00.0/0004:02:03.0/0004:03:00.0/tc956x_pci.dwmac-tc956x.0
+lrwxrwxrwx 1 root root 0 Dec 28 13:34 tc956x_pci.dwmac-tc956x.1 -> ../../../devices/platform/soc@0/1c10000.pcie/pci0004:00/0004:00:00.0/0004:01:00.0/0004:02:03.0/0004:03:00.1/tc956x_pci.dwmac-tc956x.1
+lrwxrwxrwx 1 root root 0 Dec 28 13:34 tc956x_pci.tc9564-gpio.0 -> ../../../devices/platform/soc@0/1c10000.pcie/pci0004:00/0004:00:00.0/0004:01:00.0/0004:02:03.0/0004:03:00.0/tc956x_pci.tc9564-gpio.0
+--- 2b. auxiliary devices matching qsee/qcom/tpm ---
+lrwxrwxrwx 1 root root 0 Dec 28 13:34 qcom_common.pd-mapper.0 -> ../../../devices/platform/soc@0/3000000.remoteproc/remoteproc/remoteproc0/qcom_common.pd-mapper.0
+lrwxrwxrwx 1 root root 0 Dec 28 13:34 qcom_common.pd-mapper.1 -> ../../../devices/platform/soc@0/1b300000.remoteproc/remoteproc/remoteproc1/qcom_common.pd-mapper.1
+lrwxrwxrwx 1 root root 0 Jan  1  1970 qcom_qseecom.tpm.0 -> ../../../devices/platform/firmware:scm/qcom_qseecom/qcom_qseecom.tpm.0
+lrwxrwxrwx 1 root root 0 Jan  1  1970 qcom_qseecom.uefisecapp.0 -> ../../../devices/platform/firmware:scm/qcom_qseecom/qcom_qseecom.uefisecapp.0
+
+--- 3. /sys/class/tee ---
+total 0
+lrwxrwxrwx 1 root root 0 Dec 29 19:41 tee0 -> ../../devices/virtual/tee/tee0
+--- 4. /sys/bus/platform/drivers/qcomtee ---
+total 0
+--w------- 1 root root 4096 Dec 29 19:41 bind
+lrwxrwxrwx 1 root root    0 Dec 29 19:41 module -> ../../../../module/qcomtee
+lrwxrwxrwx 1 root root    0 Dec 29 19:41 qcomtee -> ../../../../devices/platform/firmware:scm/qcomtee
+--w------- 1 root root 4096 Dec 28 13:34 uevent
+--w------- 1 root root 4096 Dec 29 19:41 unbind
+--- 4b. platform devices matching qcomtee/qseecom/qtee ---
+lrwxrwxrwx 1 root root 0 Jan  1  1970 qcom_qseecom -> ../../../devices/platform/firmware:scm/qcom_qseecom
+lrwxrwxrwx 1 root root 0 Jan  1  1970 qcomtee -> ../../../devices/platform/firmware:scm/qcomtee
+--- 4c. /sys/bus/platform/drivers/qcom-ice and inline-crypto ---
+total 0
+--w------- 1 root root 4096 Dec 29 19:41 bind
+--w------- 1 root root 4096 Jan  1  1970 uevent
+--w------- 1 root root 4096 Dec 29 19:41 unbind
+(none)
+(no inline-crypto node in DT)
+
+--- 5. /dev/tpm* /dev/tee* ---
+crw------- 1 root root  10,   224 Dec 28 13:34 /dev/tpm0
+crw------- 1 root root 251, 65536 Dec 28 13:34 /dev/tpmrm0
+crw------- 1 root root 241, 0 Dec 28 13:34 /dev/tee0
+--- 5b. /sys/class/tpm ---
+total 0
+lrwxrwxrwx 1 root root 0 Jan  1  1970 tpm0 -> ../../devices/platform/firmware:scm/qcom_qseecom/qcom_qseecom.tpm.0/tpm/tpm0
+/sys/class/tpm/tpm0: tpm_version_major=2
+
+--- 6. modules (if visible) ---
+qcom_scm_storage       12288  0
+qcomtee                36864  0
+module qcom_scm present (builtin or loaded)
+module qcomtee present (builtin or loaded)
+module tpm_qcom_qsee present (builtin or loaded)
+
+--- 7. SCM device-tree node ---
+qcom,scm-sc8280xp
+qcom,scm
+total 0
+-r--r--r-- 1 root root 27 Dec 29 19:41 compatible
+-r--r--r-- 1 root root 24 Dec 29 19:41 interconnects
+-r--r--r-- 1 root root  4 Dec 29 19:41 name
+-r--r--r-- 1 root root  4 Dec 29 19:41 phandle
+-r--r--r-- 1 root root  8 Dec 29 19:41 qcom,dload-mode
+
+--- 8. kernel config ---
+-rw-r--r-- 1 root root 339933 Aug 20 11:27 /boot/config-7.0.11-5-qcom
+-r--r--r-- 1 root root  77049 Dec 29 19:41 /proc/config.gz
+== /boot/config-7.0.11-5-qcom ==
+CONFIG_QCOM_SCM=y
+CONFIG_QCOM_TZMEM=y
+CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y
+CONFIG_QCOM_QSEECOM=y
+CONFIG_QCOM_QSEECOM_UEFISECAPP=y
+CONFIG_TCG_TPM=y
+CONFIG_TCG_QCOM_TPM_QSEE=y
+CONFIG_QCOM_INLINE_CRYPTO_ENGINE=y
+CONFIG_TEE=y
+CONFIG_OPTEE=m
+CONFIG_QCOMTEE=m
+== /proc/config.gz ==
+CONFIG_QCOM_SCM=y
+CONFIG_QCOM_TZMEM=y
+CONFIG_QCOM_TZMEM_MODE_SHMBRIDGE=y
+CONFIG_QCOM_QSEECOM=y
+CONFIG_QCOM_QSEECOM_UEFISECAPP=y
+CONFIG_TCG_TPM=y
+CONFIG_TCG_QCOM_TPM_QSEE=y
+CONFIG_QCOM_INLINE_CRYPTO_ENGINE=y
+CONFIG_TEE=y
+CONFIG_OPTEE=m
+CONFIG_QCOMTEE=m
+
+=== end; saved to /tmp/q8b-runtime-obs-20261229-194115.txt ===

@@ -4,6 +4,8 @@
 任务：查清固件 0x60260825 上是否存在可公开核验、能承接 Image4 启动 nonce 操作（`IOAESAccelerator` selector 0x8a4 / 2212，128 位，16 字节，op 0，带 IV）的受信任运行时服务。
 
 > **性质**：只读桌面调研。本次没有连接实板、没有执行任何厂商 SCM/QSEECOM/QTEE 调用、没有写 NVRAM/固件、没有读取或派生任何密钥。参考仓库源码只读；新下载的公开源码缓存位于被 Git 忽略的 `out/dev/research-runtime/`。本文未修改任何现有文件、未改 `SHA256SUMS`、未提交。
+>
+> **2026-12-29 晚补充（实板 Linux 运行时只读观测）**：用户从 Q8B 上的 Ubuntu 26.04.1（内核 `7.0.11-5-qcom`）回传了只读采集文本，已归档为 [Q8B-runtime-linux-20261229.txt](Q8B-runtime-linux-20261229.txt) 并分析于 [Q8B-runtime-linux-20261229.md](Q8B-runtime-linux-20261229.md)。要点：SCM 初始化成功，`qseecom: found qseecom with version 0x1402000`，`qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 两个客户端均成功建立（fTPM 注册 TPM2 芯片 `/dev/tpm0`）；`qcomtee` 模块已绑定并注册 `/dev/tee0`，但 `qcomtee: QTEE version 0.0.0`（驱动以 void 方式查询 FeatureVersions，失败或未实现时打印零值，不能证明任何对象服务可用）；`qcom-ice` 驱动已注册但设备树无 `inline-crypto` 节点、未实例化。**这确认了 B 层（驱动/框架绑定）与 C 层的两个公开 QSEECOM 客户端，但 D 层（支持 selector 0x8a4 的受信任操作语义）仍无证据**；SoftwareAES 密钥策略不变，P0-1/P0-2 阻塞判断不变。注意 DMI `bios_version` 字符串 `6.0.260825.BOOT…` 与 UEFI 探针 `FirmwareRevision 0x60260825` 格式不同，不能证明是同一固件修订/组件。
 
 ## 0. 结论（先给）
 

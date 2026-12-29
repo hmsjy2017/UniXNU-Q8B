@@ -1,11 +1,12 @@
 # Q8B 支持状态与 TODO
 
-更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml) · [内核与 SoftwareAES 交接](evidence/Q8B-kernel-handoff.md) · [Image4 nonce 契约](evidence/Q8B-nonce-contract.md) · [运行时服务调研](evidence/Q8B-runtime-services.md) · [系统卷封印核验](evidence/Q8B-installed-volume.md)
+更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml) · [内核与 SoftwareAES 交接](evidence/Q8B-kernel-handoff.md) · [Image4 nonce 契约](evidence/Q8B-nonce-contract.md) · [运行时服务调研](evidence/Q8B-runtime-services.md) · [实板 Linux 运行时观测](evidence/Q8B-runtime-linux-20261229.md) · [系统卷封印核验](evidence/Q8B-installed-volume.md)
 
-**beta.6 实机与诊断包 QEMU 对照均在 IOKit.cpp:45 触发 Image4 magazine panic 7。** Q8B 固件交接前查到 SCM 和 TCG2，未确认交接后的 nonce 服务。独立的 62 和 63 文件卷 QEMU 清单实验在启动 nonce 加密时停止，部分采样已进入 Ignition。实机显示 md0 已挂载，认证待完成。QEMU 修正 md0 卷标识后仍缺少首次读取前的受信启动清单。完整 OS 恢复卷缺少 APFS 封印。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
+**beta.6 实机与诊断包 QEMU 对照均在 IOKit.cpp:45 触发 Image4 magazine panic 7。** 实板 Linux（Ubuntu 26.04.1，7.0.11-5-qcom）只读观测确认 QSEECOM 版本查询成功（0x1402000）、`qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 两个客户端已绑定、fTPM 注册 TPM2 芯片、`qcomtee` 已绑定并出现 `QTEE version 0.0.0`、ICE 无设备树节点未实例化；**仍无任何证据表明存在承接 selector 0x8a4 的受信任服务**。Q8B XNU 交接前查到 SCM 和 TCG2，交接后的 nonce 服务未确认。独立的 62 和 63 文件卷 QEMU 清单实验在启动 nonce 加密时停止，部分采样已进入 Ignition。实机显示 md0 已挂载，认证待完成。QEMU 修正 md0 卷标识后仍缺少首次读取前的受信启动清单。完整 OS 恢复卷缺少 APFS 封印。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
 
 | 最近进展 | 结果 |
 | --- | --- |
+| 实板 Linux 运行时观测 | [只读采集与分析](evidence/Q8B-runtime-linux-20261229.md)。`qcom_scm: convention: smc arm 64`；`qseecom: found qseecom with version 0x1402000`；`setting up client for qcom.tz.tpm` / `qcom.tz.uefisecapp`（两个 aux 设备）；`/dev/tpm0` 为 TPM2；`qcomtee` 已绑定、`/dev/tee0` 存在但 `QTEE version 0.0.0`（FeatureVersions 查询无有效版本）；`CONFIG_QCOM_INLINE_CRYPTO_ENGINE=y` 但无 `inline-crypto` 节点、未实例化；`CONFIG_QCOM_QSEECOM=y`、`CONFIG_TCG_QCOM_TPM_QSEE=y`、`CONFIG_QCOMTEE=m`。**确认框架与两个公开客户端真实绑定，D 层（0x8a4 操作语义）仍无证据**。DMI 版本字符串与 UEFI 探针 `FirmwareRevision 0x60260825` 格式不同，不视为同一修订证明。 |
 | 静态契约 · Image4 nonce | [只读反汇编](evidence/Q8B-nonce-contract.md)。`_darwin_el2_entangle_nonce` 构造 `IOAESKeyData{bits=128, selector=0x8a4}`、op 0、16 字节零 IV，经 vtable+0x890 调 `performAES`；`query_nonce` 不使用同一 selector；`_magazineEntangleSlots` 经 `_encryptInit` 的 `/chosen/gid-aes-key` 门控连接 IOAESAccelerator。未改驱动策略。 |
 | 运行时服务调研 | [公开资料核对](evidence/Q8B-runtime-services.md)。对照 Radxa 7.3.6 内核源码与 UEFI/QTEE 文档：SCM/QSEECOM/QTEE 只是通道，公开 QSEECOM 客户端仅 fTPM 与 EFI 变量，ICE 仅块 I/O，KMS/TPM 语义不符。**没有公开可核验的受信任服务能承接 selector 0x8a4**；给出实机只读观测方案。 |
 | 系统卷只读核验 | [APFS 封印元数据增量校验与三卷复核](evidence/Q8B-installed-volume.md)。OS 恢复卷未封印；SystemOS/App 封印与票据根匹配；缓存中未发现同版已安装系统卷。这不证明整机启动认证。 |
@@ -51,6 +52,7 @@
 | 本地开发工具 | 已验证 | [项目上下文、回归、日志诊断和对比](evidence/Q8B-dev.md)。只记录本机运行，不自动认定实机通过。 |
 | 参考库与系统观测 | 已接入 | [三个参考项目、九项实现差异](references.toml)。支持入口验证和进程采样，完整系统环境仍待建立。 |
 | 交接前的固件状态 | 实机通过 | [独立探针](evidence/Q8B-ignition.md#固件探针实机与内核交接)显示四个变量和四个协议的查询结果。未验证实机 nonce 服务或启动授权。 |
+| 实板 Linux 运行时服务 | 实机观测（Ubuntu 26.04.1 + 7.0.11-5-qcom） | [Q8B-runtime-linux-20261229.md](evidence/Q8B-runtime-linux-20261229.md)：QSEECOM 0x1402000、两个公开客户端已绑定、fTPM TPM2 已注册、qcomtee 已绑定（version 0.0.0）、ICE 未实例化。**不证明存在 selector 0x8a4 的受信任服务**，也不改变 XNU 侧认证结论。 |
 | 原厂 UEFI、DarwinBoot | 实机通过 | [板型识别、报告保存、退出固件并交接 EL1](evidence/Q8B-v02.md)。 |
 | CPU0、GICv3、定时器 | 实机通过 | [19.2 MHz、INTID 27、PAC 指令往返](evidence/Q8B-v03.md)。 |
 | 多核、PSCI | 未验证 | 仅启用 CPU0。八核合成设备树通过格式检查，尚未启动副核。 |
@@ -91,6 +93,7 @@
 - [x] 实机完整报告已核对。版本与早期报告一致，交接前查到 SCM 和 TCG2。
 - [x] QEMU 直接启动时从 XNU 入口回读映射后的内核、完整启动参数、ADT、md0 及静态缓存，复测四组驱动和 beta.6。
 - [ ] 核实目标平台是否提供受信任的启动 nonce 操作，验证其授权范围及失败行为。保持 SoftwareAES 对非软件密钥的拒绝。
+- [x] [实板 Linux 只读运行时观测](evidence/Q8B-runtime-linux-20261229.md)：QSEECOM 版本查询成功（0x1402000），`qcom.tz.tpm`/`qcom.tz.uefisecapp` 两个客户端已绑定，fTPM 注册 TPM2 芯片，qcomtee 已绑定（`QTEE version 0.0.0`），ICE 驱动已注册但无设备树节点/实例；内核配置 `QCOM_QSEECOM=y`、`TCG_QCOM_TPM_QSEE=y`、`QCOMTEE=m`、`QCOM_INLINE_CRYPTO_ENGINE=y`。仅确认框架与公开客户端绑定，**未发现支持 0x8a4 语义的服务**，不改变下一项待办的阻塞判断。
 - [x] [只读反汇编固定内核](evidence/Q8B-nonce-contract.md)核对 `_darwin_el2_entangle_nonce` 的 `bits=128`、`selector=0x8a4`、op 0、16 字节零 IV 与 `panic: encryption failed` 路径；确认 `query_nonce` 不用同一 selector，`_magazineEntangleSlots` 经 `/chosen/gid-aes-key` 门控接入 `IOAESAccelerator`。工具 26 项单测在本机执行通过，无依赖宿主 CI 按预期 skip。
 - [x] [对照 Radxa 7.3.6 内核源码与公开文档](evidence/Q8B-runtime-services.md)核查 QSEECOM/QTEE/ICE/TPM/KMS 候选：SCM 仅通信通道，公开 QSEECOM 客户端仅 fTPM 与 EFI 变量，QTEE 无公开服务清单，ICE 仅块 I/O，KMS/TPM 语义不符。无公开可核验的受信任服务承接 selector 0x8a4，给出只读实机观测方案。
 - [x] [增量校验并只读复核](evidence/Q8B-installed-volume.md) OS/SystemOS/App 的 APFS 物理 B 树根（extentref/snapmeta/fext）、快照计数与 volume role；确认 OS 恢复卷未封印、SystemOS/App 匹配票据根，缓存中无同版已安装系统卷。
@@ -127,6 +130,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | 实板 Linux 运行时观测 | [用户回传的只读采集](evidence/Q8B-runtime-linux-20261229.md)归档并分析：QSEECOM 0x1402000、两个公开客户端绑定、fTPM TPM2、qcomtee 绑定但 version 0.0.0、ICE 未实例化；运行时服务调研证据与 JSON 同步补充。无代码/驱动策略改动。 | 0x8a4 受信任服务仍无证据；不改变 P0-1/P0-2 阻塞 |
 | 2026-12-29 | 认证边界与工具 | [nonce 静态契约](evidence/Q8B-nonce-contract.md)、[运行时服务调研](evidence/Q8B-runtime-services.md)、[系统卷封印核验](evidence/Q8B-installed-volume.md)落地；128 项单测与 7 组 QEMU 回归通过；[Actions 52504272423](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52504272423) 宿主/固件通过。 | 实际启动集合授权与受信任 nonce 服务仍未确认，无实机结论 |
 | 2026-12-29 | SoftwareAES 整合 | [主树 AES 改动带入内核分支](https://github.com/hmsjy2017/UniXNU-Q8B/commit/2f056b3)，公开向量与正负 KAT 测试通过；[Actions 52493631656](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52493631656) 通过。 | 受保护 nonce selector 仍拒绝 |
 | 2026-12-29 | [SoftwareAES #9 验收](evidence/Q8B-ignition.md#第-9-次原生构建) | 预链接与四组直启模拟符合预期，无新实机包。 | 未到达 nonce 请求 |

@@ -16,6 +16,7 @@
 | 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。[小米的清单发布位置](evidence/Q8B-ignition.md#小米同版清单交接时序)晚于 Q8B 模拟中首次读取。内核包暂不重测。[交接前后对照](evidence/Q8B-ignition.md#固件探针实机与内核交接)未找到兼容的受信任 nonce 操作。[查看待办](STATUS.md#todo) |
 | 认证契约 · 静态 | [nonce 静态契约](evidence/Q8B-nonce-contract.md)：`_darwin_el2_entangle_nonce` 构造 `bits=128, selector=0x8a4`、op 0、16 字节零 IV 并调 `performAES`；`_magazineEntangleSlots` 经 `/chosen/gid-aes-key` 门控。只读反汇编，不代表实机行为。`python scripts/image4_nonce_contract.py --json`。 |
 | 运行时服务调研 | [公开资料核对](evidence/Q8B-runtime-services.md)：SCM/QSEECOM/QTEE 只是通道，公开 QSEECOM 客户端仅 fTPM/EFI 变量，ICE 仅块 I/O，KMS/TPM 语义不符；无公开可核验的服务承接 `0x8a4`。 |
+| 实板 Linux 运行时观测 | [只读采集与分析](evidence/Q8B-runtime-linux-20261229.md)（Ubuntu 26.04.1，7.0.11-5-qcom）：`qseecom: found qseecom with version 0x1402000`，`qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 两个客户端已绑定，fTPM 注册 TPM2 芯片；`qcomtee` 已绑定但 `QTEE version 0.0.0`；ICE 驱动已注册但设备树无节点、未实例化。确认框架与公开客户端绑定，**未发现支持 `0x8a4` 语义的服务**。 |
 | 系统卷封印核验 | [增量校验与三卷复核](evidence/Q8B-installed-volume.md)：OS 恢复卷未封印，SystemOS/App 封印与票据根匹配，缓存无同版已安装系统卷。 |
 
 <details>
@@ -29,7 +30,7 @@ v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器
 
 ## 独立固件检查
 
-Q8B 已完成本轮检查，无需重测。固件版本 `0x60260825`，SecureBoot 为 0，SetupMode 为 1。UEFI 变量和协议查询不能代替 Image4 验证。[QEMU 入口回读](evidence/Q8B-ignition.md#完整载荷回读)核对映射后的内核、完整 boot_args、重定位后的 ADT、128 MiB 内存盘和静态信任缓存。测量只在直启模拟中执行，未验证实机载荷或启动授权。
+Q8B 已完成本轮检查，无需重测。固件版本 `0x60260825`，SecureBoot 为 0，SetupMode 为 1。UEFI 变量和协议查询不能代替 Image4 验证。2026-12-29 晚的实板 Linux 运行时只读观测（Ubuntu 26.04.1 + 7.0.11-5-qcom）见 [Q8B-runtime-linux-20261229.md](evidence/Q8B-runtime-linux-20261229.md)：QSEECOM 0x1402000、两个公开客户端已绑定、fTPM TPM2 已注册、qcomtee 已绑定（version 0.0.0）、ICE 未实例化；该观测的 DMI `bios_version` 字符串与探针 `FirmwareRevision 0x60260825` 格式不同，不视为同一固件修订的证明，也不证明存在 `0x8a4` 受信任服务。[QEMU 入口回读](evidence/Q8B-ignition.md#完整载荷回读)核对映射后的内核、完整 boot_args、重定位后的 ADT、128 MiB 内存盘和静态信任缓存。测量只在直启模拟中执行，未验证实机载荷或启动授权。
 
 执行 `python scripts/dev.py firmware-probe --json` 编译单独的 ARM64 EFI，检查 PE 头并用 QEMU 启动。只有收到完整串口报告并回读 ZIP 成功才返回 `archive`。使用 clang、lld-link、qemu-system-aarch64 和 EDK2 固件，可通过 QEMU_EFI 指定固件路径。若同时指定 QEMU_EFI_VARS，则使用 pflash 和模板的临时副本。CI 单独使用 AAVMF_CODE.secboot.fd 与 AAVMF_VARS.fd。Windows 下在 Debian WSL 编译，在 Windows 运行 QEMU。Mu 头文件使用与 scripts/checkout.sh 相同的固定提交，首次准备可执行下列命令。
 
