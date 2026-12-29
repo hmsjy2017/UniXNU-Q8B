@@ -1,6 +1,6 @@
 # Q8B 支持状态与 TODO
 
-更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml) · [内核会话交接](evidence/Q8B-kernel-handoff.md)
+更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml) · [内核与 SoftwareAES 交接](evidence/Q8B-kernel-handoff.md)
 
 **beta.6 实机与诊断包 QEMU 对照均在 IOKit.cpp:45 触发 Image4 magazine panic 7。** Q8B 固件交接前查到 SCM 和 TCG2，未确认交接后的 nonce 服务。独立的 62 和 63 文件卷 QEMU 清单实验在启动 nonce 加密时停止，部分采样已进入 Ignition。实机显示 md0 已挂载，认证待完成。QEMU 修正 md0 卷标识后仍缺少首次读取前的受信启动清单。完整 OS 恢复卷缺少 APFS 封印。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
 

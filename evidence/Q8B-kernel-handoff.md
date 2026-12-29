@@ -1,12 +1,16 @@
-# Q8B 内核会话交接
+# Q8B 内核与 SoftwareAES 交接
 
 2026-12-29 快照 · 代码基线 `9b45426` · `port/q8b-kernel` · Dragon Q8B / SC8280XP · macOS 27.3 / 26C5035r / arm64e / 16 KiB
+
+**先查 [SoftwareAES 原生构建 #9](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112)，不要重复触发。** 2026-12-29 08:02 UTC 查询时，唯一的原生任务正在运行，产物数为 0。由主线 AES 会话跟进。若该会话已结束，接手人按[第 9 次构建验收](#第-9-次构建验收)继续。
 
 **暂不需要重复上板。** beta.6 实机停在 Image4 magazine 7。选择器 2212 的失败只见于主线独立清单实验。要推进认证，先核实实际启动集合的授权来源和受信任的运行期 nonce 服务。保留缺失输入、错误自检和不支持密钥的对照。
 
 ## 发给接手会话
 
-> 请接手 UniXNU-Q8B 内核方向，使用已有的 UniXNU-Q8B-kernel 工作树和 port/q8b-kernel 分支。Windows 用 pwsh 7+，先确认版本，读该树 AGENTS.md 和 evidence/Q8B-kernel-handoff.md，再运行 python scripts/dev.py context --json 和本文的 doctor。先检查三个工作树的新提交与未提交改动，避免重复 AES、清单和用户态工作。负责内核、Image4、启动认证、驱动和 Actions，优先解决实际启动集合授权与 nonce 服务。保留认证与拒绝机制，复用缓存，按阶段测试、diff、回归、更新记录并提交。允许推送内核分支和按需触发 Actions。自主推进到需要新资料或新实机证据时，说明缺什么以及验证标准。不要重测同一终点。
+> 请接手 UniXNU-Q8B 内核与 SoftwareAES 方向，使用已有的 UniXNU-Q8B-kernel 工作树和 port/q8b-kernel 分支。Windows 用 pwsh 7+，先确认版本，读该树 AGENTS.md 和 evidence/Q8B-kernel-handoff.md，再运行 python scripts/dev.py context --json 和内核树的 doctor。先检查三个工作树的新提交与未提交改动，核对 Actions 52473104112 和主线 AES 会话的进度，避免重复构建、清单和用户态工作。负责内核、Image4、启动认证、驱动和 Actions，优先解决实际启动集合授权与 nonce 服务。保留认证与拒绝机制，复用缓存，按阶段测试、diff、回归、更新记录并提交。内核分支允许推送和按需触发 Actions。普通 AES 遵守下文的临时分支范围，保留 main 的本地改动。自主推进到需要新资料或新实机证据时，说明缺什么以及验证标准。不要重测同一终点。
+
+[工作树](#开始前核对) · [启动证据](#证据与判断) · [认证待办](#下一步与验收) · [内核复现](#内核复现与缓存) · [普通 AES](#普通-softwareaes) · [构建验收](#第-9-次构建验收)
 
 ## 开始前核对
 
@@ -33,11 +37,11 @@ python scripts/dev.py doctor --usb static=out/strict/usb --usb ignition=out/stri
 | --- | --- |
 | `UniXNU-Q8B-kernel` · `9b45426` | 在这里修改内核、驱动、认证、交接和构建。先看 [P0](../STATUS.md#todo) 和 [验证记录](Q8B-ignition.md)。 |
 | `UniXNU-Q8B` · `main` · `e1f96ed` | 主线维护独立清单实验、Ignition、62/63 文件卷与 xpcproxy。快照时领先本地 origin/main 三个提交，另有未提交的 `scripts/q8b_aes.py`、`scripts/q8b_aes_link.py` 和向量测试。动这些文件前先只读核对主线最新差异。其本地 HANDOFF.md 仍停在 beta.5。 |
-| `UniXNU-Q8B-userspace` · `port/q8b-userspace` · `5c97863` | 负责 launchd、syslogd、依赖与挂载验证。读该树 `evidence/Q8B-userspace.md`。五次采样只见只读 md0 和 devfs，后续需内核侧提供独立可写挂载候选。 |
+| `UniXNU-Q8B-userspace` · `port/q8b-userspace` · `5c97863` | 负责 launchd、syslogd、依赖与挂载验证。读该树 `evidence/Q8B-userspace.md`。五次采样只见只读 md0 和 devfs，独立可写挂载待核实，归用户态协作事项，普通 AES 不涉及。 |
 
 快照只用于定位。以当前 Git 状态和各自工作树内的报告为准，其他树的本地改动不要重置、暂存或代为推送。不要让两个会话同时编辑同一工作树。
 
-**普通 SoftwareAES 的并行工作**。主树本地 `HANDOFF-AES.md` 记录了临时分支 `7d99ae4` 和[原生构建 #9](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112)。交接时仍为 queued，未见 job。接手先查询该运行，由主线会话跟进，避免重复触发。临时提交只涵盖该组改动，不能代表完整 main。下列四组驱动基线使用 #8 的 `965cdd9`，不能据此认定 #9 通过或 nonce 问题已解决。
+本文合并内核交接 `84b6915` 与主树本地 `HANDOFF-AES.md`（07:54 UTC 版）。内核和 AES 使用各自工作树的脚本与缓存。主树的小写 `handoff/` 是启动代码目录。内核交接记录与普通 AES 的授权范围分开，本文未把临时提交合入任一分支。
 
 ## 证据与判断
 
@@ -55,7 +59,7 @@ python scripts/dev.py doctor --usb static=out/strict/usb --usb ignition=out/stri
 2. **nonce**。读 [运行时服务范围](Q8B-ignition.md#运行时服务范围)、[驱动](../ci/Q8BSoftwareAES.cpp) 和 [观测点](../tests/qemu_provider.py)。需要固件 0x60260825 对应的服务文档、调用方授权、密钥用途、生命周期和错误语义，确认能否承接该操作。QTEE 通信能力和 QSEECOM 的 TPM、EFI 变量客户端都不足以证明兼容。保留 SoftwareAES 拒绝非软件密钥，不用本地密钥替代。仅改能力声明无法解决当前调用。
 3. **后续交接**。保持 Image4、AMFI、CSR、签名与卷认证检查。分别记录首次查询、Image4 完成、nonce 操作结果和 ignition_blob 返回。若出现新终点，保存旧对照并复核调用顺序，再交给用户态会话验证 main 和服务。只有新包可区分新的实机假设时才请用户上板，附摘要、操作和观察点。不要分发 Apple 载荷、照片或参考源码。
 
-## 本机复现与缓存
+## 内核复现与缓存
 
 `out/` 不随 Git 同步。先检查路径和摘要，避免重复下载或重编。内核树 `out/UniXNU` 是指向主树缓存的目录联接，只读复用。参考源码限本地静态阅读。下列命令按需要选择。
 
@@ -80,9 +84,110 @@ python out/UniXNU/scripts/porting-record.py check --device .
 | 原实机诊断包记录 / UUID 修正版记录 | `out/dev/20261229T043446.474125Z/board.json` 和 `out/dev/20261229T051511.683869Z/board.json`。包摘要各异，重新生成的 ADT 也会变化。 |
 | 离线核对所需原厂输入 | `out/ipsw/26C5035r`、`out/v07/ipsw/26C5035r`、`out/v09/beta4/ipsw/26C5035r`。三卷缓存在 `D:\UniXNU-Q8B-kernel\ipsw\26C5035r`，OS、SystemOS 解包文件在其 `extracted`，App 在上一级。已按需下载成员。 |
 | 96 项单测和七组启动回归 | `out/dev/20261229T074149.139878Z/summary.json`，七组 unchanged。 |
-| 四组驱动和 beta.6 | `out/dev/20261229T074142.584829Z/provider.json`、`out/trust-dev/board-full-entry.log`。与前轮比对只新增内核、参数和 md0 摘要。上述两份 JSON 报告均在提交前生成，记录的是 `5371f62` 加工作区改动。 |
+| 四组驱动和 beta.6 | `out/dev/20261229T074142.584829Z/provider.json`、`out/trust-dev/board-full-entry.log`。与前轮比对只新增内核、参数和 md0 摘要。本表的内核 summary.json 和 provider.json 均在提交前生成，记录的是 `5371f62` 加工作区改动。 |
 | 主线清单对照 | 主树 `out/dev/20261229T*/system.json`。62 文件卷对照 `062829.313706Z`、`062840.369252Z`，63 文件卷对照 `062854.103119Z`、`062903.660339Z`。每对前者无清单，后者有参考清单。 |
 
 **PASS 允许预期 panic。** 先看报告的 git、输入摘要和用例终点，再用 `python scripts/dev.py diff 旧日志 新日志` 比较同类记录。更新 STATUS.md、README.md、porting.toml 和 evidence。按 `git ls-files -z` 顺序对跟踪文件原始字节生成 SHA256SUMS，排除自身，使用 LF。不要提交缓存。
 
 [9b45426 的 Actions](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52475828177) 中 host 和 firmware 通过。[内核分支检查](../.github/workflows/kernel-check.yml)按路径触发，纯文档提交不触发。[原生构建](../.github/workflows/q8b.yml)单独运行，按需选择 prelink、aes_object、aes_link。首次阅读本记录无需重建。
+
+## 普通 SoftwareAES
+
+**以下相对路径均从主工作树 `UniXNU-Q8B` 计算。** 该任务只处理普通软件密钥、正负自检、构建隔离和向量验证。继续保留认证、签名、完整性、权限判定、指针认证、源码摘要、非软件密钥拒绝和失败自检。若需要更改这些行为，先停下说明原因。保留测试阈值，不加无依据的等待或重试。存储、用户态、时钟、电源、DMA、MMIO 均不在普通 AES 任务范围。
+
+### 源码和分支
+
+- 主树 `main` 为 `e1f96ed4d6e77c6744d0d8a5b5bf75ed735f04df`。临时分支 [verify/q8b-software-aes-20261229-152755](https://github.com/hmsjy2017/UniXNU-Q8B/commit/7d99ae4468ab3c7286ca09ea7a4c455d14083127) 基于当时的 `origin/main`（`603f31b1a3f6202a3b5698d1fda2117243b14998`）。仅授权把下表三个文件推送至临时分支，运行已有 macOS 工作流。该提交未包含本地领先的三个提交，未新建工作流、PR 或合并，未推送 main。
+- 已逐字节核对主树三个文件与临时副本 `7d99ae4` 一致。主树改动仍未提交。补丁 `out/dev/20261229T072337.046049Z/SoftwareAES-Q8B.diff` 已体现在工作区，勿重复应用。主树的 SHA256SUMS 尚未同步这三个文件，发布前需单独处理。
+- 上游 [UniXNU/SoftwareAES f0a7489](https://github.com/UniXNU/SoftwareAES/tree/f0a748968973a1eb865d431e358cf1be902dbb11) 使用 BSD-2-Clause-Patent。已核对的两份源文件在 `out/v09/beta5/SoftwareAES/`。沿用上游算法，生成的普通版源码 SHA-256 为 `bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e`。
+
+| 临时提交中的文件 | 已完成的调整 |
+| --- | --- |
+| `scripts/q8b_aes.py` | `prepare_variants` 分别准备普通版和故意使用错误已知答案的 bad-kat 版源文件、头文件，保留各自固定摘要。 |
+| `scripts/q8b_aes_link.py` | 两组分别保留 NativeAES.cpp、NativeAES.o、late.o，复用公共适配器，避免 bad-kat 覆盖普通组中间文件。 |
+| `tests/test_q8b_aes_vectors.py` | 对照上游标准模式和两个 performAES 重载，覆盖公开向量、分块、原地解密、IV、错误码和正负自检。CBC 和描述符由主机提供，原生 corecrypto 与 IOKit 仍需单独验证。 |
+
+### 已有结果
+
+主树复核目录 `$w` 为 `out/dev/aes-recheck-20261229-152755`。这里的编译输入、主机测试和内核树的 96 项单测各有独立记录，测试数量不能相加。
+
+| 环境 | 结果和证据 |
+| --- | --- |
+| 主工作树 | `out/dev/20261229T072720.697463Z/summary.json` 通过 73 项测试，旧包七组快速回归均 unchanged。 |
+| 临时提交的干净副本 | `$w/source/out/dev/20261229T074325.276845Z/unit.log` 补齐已有 dtc 路径后通过 62 项。两树均执行了四项新增测试。 |
+| #7 对象 | 历史 NativeAES.o 通过 285 个虚表槽及 11 个重载检查。对象摘要仅适用于本次构建。 |
+| [#8 输入](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52345175600) | `out/v09/beta6/52345175600/Q8B-{software,bad-kat}.zip` 对应 `965cdd9575c3420f4a4f9c9c6826a81316272ba7`。在 `$w` 重建的四份集合均与历史摘要一致，未解析引用和占位函数均为 0。 |
+| #8 驱动对照 | `out/dev/20261229T073117.920622Z/provider.json` 四组符合预期。software 自检 1、注册 1、服务等待返回。bad-kat 自检 2、注册 0、等待未返回。缺清单的 software-service 复现 magazine 7。 |
+| #8 独立清单实验 | `out/dev/20261229T075201.604715Z/system.json` 的 62 文件卷系统目标失败。提供者已注册，硬件密钥使用 0，nonce 请求返回不支持后 panic。未见 Image4 完成、ignition_blob 返回、launchd main 或 syslogd。 |
+
+`$w/Q8B-trusted-services.md` 补充瑞莎打包分支、内核配置及存储加密适用范围。其配套 `$w/Q8B-firmware-v1.txt` 与[内核树实机转录](Q8B-firmware-v1.txt)字节一致，来源为 `5371f62` 的同一次实测。还需实机启动后的实际设备树、内核配置、驱动绑定记录和厂商授权说明。旧资料包 `$w/Q8B-AES-handoff-20261229.zip` 含合并前的交接稿。
+
+## 第 9 次构建验收
+
+在 [hmsjy2017/UniXNU-Q8B 的运行 52473104112](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 查看最新状态、任务和产物。工作流 `.github/workflows/q8b.yml`，参数 `mode=prelink`、`aes_object=true`、`aes_link=true`。如失败，先看首个失败步骤与 Q8B-logs。只在运行成功且确认没有另一会话跟进后开展下列验收。
+
+### 1. 定位临时源码和输出目录
+
+另开 pwsh 7 终端，避免混用内核树的环境变量。新输入按脚本所在仓库 HEAD 校验，使用 `$src` 的 prelink.py，保留修订检查及固定摘要。旧 #8 输入有专用摘要匹配逻辑。
+
+```powershell
+$PSVersionTable.PSVersion
+if ($PSVersionTable.PSVersion.Major -lt 7) { throw '需要 pwsh 7+' }
+Set-Location -LiteralPath "$HOME\Documents\GitHub\UniXNU-Q8B" -ErrorAction Stop
+if ((git branch --show-current) -ne 'main') { throw '请核对主工作树' }
+Get-Content AGENTS.md
+Get-Content STATUS.md -Head 16
+$env:PYTHONUTF8 = '1'
+$env:PATH = "$(Resolve-Path out/ucrt64/bin);$(Resolve-Path out/dev/aes-tools/ziglang);$env:PATH"
+$env:PYTHONPATH = (Resolve-Path out/dev/inspect-lib).Path
+$env:UNIXNU = (Resolve-Path out/UniXNU).Path
+$env:Q8B_AES_SOURCE = (Resolve-Path out/v09/beta5/SoftwareAES).Path
+$w = (Resolve-Path out/dev/aes-recheck-20261229-152755).Path
+$src = Join-Path $w source
+$target = Join-Path $w native
+$kit = (Resolve-Path out/XnuPrelink-0ac4483f0ae82dda136c6fb831e43ddeb7924c30).Path
+$cache = (Resolve-Path out/v07/ipsw/26C5035r/kernelcache.decompressed).Path
+python scripts/dev.py context --json
+python scripts/dev.py doctor
+if ($LASTEXITCODE) { throw 'doctor failed' }
+if ((git -C $src rev-parse HEAD) -ne '7d99ae4468ab3c7286ca09ea7a4c455d14083127' -or (git -C $src status --porcelain)) { throw 'check source checkout' }
+if (Test-Path -LiteralPath $target) {
+    Get-ChildItem -LiteralPath $target
+} else {
+    New-Item -ItemType Directory -Path $target -ErrorAction Stop
+}
+```
+
+### 2. 核对同一次构建的产物
+
+确认运行的 head_sha 为 `7d99ae4468ab3c7286ca09ea7a4c455d14083127`。检查 `$target` 已有内容，缺少时再从该运行下载 `Q8B-SoftwareAES-object.zip`、`Q8B-software.zip`、`Q8B-bad-kat.zip`。逐个核对 GitHub 产物摘要和 ZIP 内容，不混用 #7、#8、#9。核对对象的 report.json 和两份输入的 input.json，用临时副本的 `q8b_aes.audit` 复核 NativeAES.o。普通组的 `provider.object_sha256` 必须与本次普通对象的 SHA-256 一致。
+
+### 3. 预链接与回归
+
+仅在上一步核验通过后，于同一主树终端执行。若已有部分结果，先复核日志，再为缺失项选择新输出路径。不要覆盖原目录。
+
+```powershell
+foreach ($name in 'software','bad-kat','software-service','bad-kat-service') {
+    if ((Test-Path "$target/$name") -or (Test-Path "$target/$name-assembly.log")) {
+        throw "已存在 $name 的输出或日志，请先复核"
+    }
+}
+foreach ($variant in 'software','bad-kat') {
+    $common = @("$src/scripts/prelink.py",'assemble',"$target/Q8B-$variant.zip",'--kit',$kit,'--cache',$cache,'--md0-probe','--provider',$variant)
+    foreach ($suffix in '','-service') {
+        $flags = @()
+        if ($suffix) { $flags += '--image4-service' }
+        $name = "$variant$suffix"
+        python -B @common @flags --output "$target/$name" *> "$target/$name-assembly.log"
+        if ($LASTEXITCODE) { throw "check $target/$name-assembly.log" }
+    }
+}
+python -B scripts/dev.py provider $target --json
+if ($LASTEXITCODE) { throw 'provider comparison failed' }
+python -B scripts/dev.py regress --json
+if ($LASTEXITCODE) { throw 'regression failed' }
+```
+
+### 4. 判读新结果
+
+先查新 provider.json 与 summary.json。只有 provider 显式采用上述四份新集合，快速回归仍用历史包。按同名用例与 #8 日志做 diff。系统采样还固定了集合摘要和观测位置，新摘要有变化时先记录并重新核验，勿直接替换常量。主树 `evidence/Q8B-manifest.md` 与 `evidence/Q8B-syslogd.md` 记录独立清单和服务卷条件。单独报告原生编译、对象审计、预链接、QEMU 和实机结论。普通 AES 成功不能证明受保护的 nonce 操作可用。

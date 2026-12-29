@@ -1,6 +1,6 @@
 # 瑞莎 Dragon Q8B · UniXNU v0.9.0-beta.6
 
-**[支持状态与 TODO](STATUS.md)** · [内核会话交接](evidence/Q8B-kernel-handoff.md) · [启动进度](STATUS.md#启动进度) · [beta.6 实机诊断](ci/APFS-image4.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
+**[支持状态与 TODO](STATUS.md)** · [内核与 SoftwareAES 交接](evidence/Q8B-kernel-handoff.md) · [启动进度](STATUS.md#启动进度) · [beta.6 实机诊断](ci/APFS-image4.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
 
 目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**beta.6 已在实机复现 Image4 magazine panic 7，文件名和行号与 QEMU 一致。** 启动卷认证尚未完成，无需重复测试同一包。
 

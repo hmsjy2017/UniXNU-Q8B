@@ -2,7 +2,7 @@
 
 **Windows 下必须使用新版 PowerShell（`pwsh.exe`，7.x 或更高版本）。** 首次执行命令时用 `$PSVersionTable.PSVersion` 确认版本。若默认终端为 Windows PowerShell 5.1，请先切换到 `pwsh.exe`。若 PATH 中找不到可用版本，可直接使用 `$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\native\powershell\pwsh.exe`。禁止回退到旧版 `powershell.exe` 执行项目命令。
 
-接手内核分支先看[内核会话交接](evidence/Q8B-kernel-handoff.md)，核对工作树分工、诊断包版本和本地缓存。
+接手内核分支先看[内核与 SoftwareAES 交接](evidence/Q8B-kernel-handoff.md)，核对工作树分工、诊断包版本和本地缓存。
 
 新会话可从仓库根目录运行 `python scripts/dev.py context --json`。先看 `goal`、`todo.P0` 和 `git`。用 `documented.hardware`、`documented.qemu` 对照 [STATUS.md](STATUS.md) 的实机和模拟记录。`last_local_runs` 按用例列出各自最近一次测试，可能来自不同提交或有未提交改动的工作区。
 
