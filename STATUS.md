@@ -2,18 +2,19 @@
 
 更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
 
-**beta.6 实机与诊断包 QEMU 对照均在 IOKit.cpp:45 触发 Image4 magazine panic 7。** 独立的 62 文件卷 QEMU 清单实验在启动 nonce 加密时停止，部分采样已进入 Ignition。 实机显示 md0 已挂载，认证待完成。QEMU 修正 md0 卷标识后仍缺少首次读取前的受信启动清单。完整 OS 恢复卷缺少 APFS 封印。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
+**beta.6 实机与诊断包 QEMU 对照均在 IOKit.cpp:45 触发 Image4 magazine panic 7。** 独立的 62 和 63 文件卷 QEMU 清单实验在启动 nonce 加密时停止，部分采样已进入 Ignition。实机显示 md0 已挂载，认证待完成。QEMU 修正 md0 卷标识后仍缺少首次读取前的受信启动清单。完整 OS 恢复卷缺少 APFS 封印。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
 
 | 最近进展 | 结果 |
 | --- | --- |
 | 最新实机 · beta.6 | [实机照片记录](evidence/Q8B-ignition.md#beta6-实机验证)显示 Image4、AMFI 已注册，md0 挂载后出现 `Image4: unable to initialize magazine: 7`。 |
-| 最新测试包 · beta.6 | [Image4 实机诊断](ci/APFS-image4.txt)。菜单 `v0.9.0-beta.6 \| Image4 probe \| 965cdd9`，绿色内核标识仍为 v0.8。禁止混用旧包 EFI。 |
+| 最新测试包 · 独立固件探针 v1 | [只读检查](ci/FirmwareProbe.txt)在 ARM64 QEMU 中返回完整报告，实机待测。独立 EFI，不含内核或系统卷。 |
+| 内核测试包 · beta.6 | [Image4 实机诊断](ci/APFS-image4.txt)。菜单 `v0.9.0-beta.6 \| Image4 probe \| 965cdd9`，绿色内核标识仍为 v0.8。禁止混用旧包 EFI。 |
 | 主机核验 · 同版策略 | [三卷及独立块表回读](evidence/Q8B-ignition.md#三卷回读与封印核对)通过。OS 恢复卷未封印，SystemOS、App 元数据树匹配票据中的根摘要。未验证 Q8B 启动授权。 |
 | 独立模拟 · 日志复核 | [两轮清单实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)中，带清单组进入 dyld EL0，驱动记录一次不支持的密钥请求。后续六次跟踪有四次观察到 Ignition 入口，均未见读取返回。该实验没有证明 Q8B 获得启动授权。 |
 | 最新模拟 · beta.6 诊断包 | [新旧卷 UUID 对照](evidence/Q8B-ignition.md#恢复盘卷标识与挂载后的认证分支)均为 magazine 7。SecureRootName 返回不支持。md0 进入 RAM disk 分支，未执行 bsd_init 的系统卷封印检查。 |
 | 历史模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [独立 62 文件卷，两组各 120 秒](evidence/Q8B-syslogd.md)。自检失败组停在 gate，正常组进入 Ignition 轮询，结束时均仅见 kernel_task 与 launchd。 |
-| 回归 | [一键回归](README.md#一键开发与回归)通过 87 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
+| 回归 | [一键回归](README.md#一键开发与回归)通过 92 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
 | 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
 
 ## 启动进度
@@ -42,6 +43,7 @@
 | 构建、预链接、打包 | 已验证 | [Actions 内核输入](evidence/Q8B-v08.md)与本地预链接可用。beta.6 复用第 8 次构建的正常软件密钥集合，实机到达 Image4 panic。 |
 | 本地开发工具 | 已验证 | [项目上下文、回归、日志诊断和对比](evidence/Q8B-dev.md)。只记录本机运行，不自动认定实机通过。 |
 | 参考库与系统观测 | 已接入 | [三个参考项目、九项实现差异](references.toml)。支持入口验证和进程采样，完整系统环境仍待建立。 |
+| 交接前的固件状态 | 仅模拟 | [独立探针](evidence/Q8B-ignition.md#只读固件检查)可报告变量和协议。未验证实机 nonce 服务或启动授权。 |
 | 原厂 UEFI、DarwinBoot | 实机通过 | [板型识别、报告保存、退出固件并交接 EL1](evidence/Q8B-v02.md)。 |
 | CPU0、GICv3、定时器 | 实机通过 | [19.2 MHz、INTID 27、PAC 指令往返](evidence/Q8B-v03.md)。 |
 | 多核、PSCI | 未验证 | 仅启用 CPU0。八核合成设备树通过格式检查，尚未启动副核。 |
@@ -78,6 +80,8 @@
 - [x] 核对小米三个签名头与同版 profile。修正新诊断包的 md0 卷标识，在 QEMU 跟踪平台服务及 RAM disk 分支。
 - [x] 核对三卷的 BuildManifest 摘要与小米块表，复核两棵封印元数据树及 OS 缺少封印时的拒绝结果。重链接集合和重定位前的 ADT 均与原厂不同。
 - [x] 独立复核清单实验，两轮共同观测一致。诊断包拒绝预置清单和非空 NVRAM 代理，四组驱动对照均核对密钥使用计数。
+- [x] 用主机模拟接口和 ARM64 QEMU 验证只读固件探针，检查异常值和报告完整性。
+- [ ] 在原安全设置下记录 Q8B 探针整屏或固件拒绝提示。核对固件版本和交接前的协议。
 - [ ] 核实目标平台是否提供受信任的启动 nonce 操作，验证其授权范围及失败行为。保持 SoftwareAES 对非软件密钥的拒绝。
 - [ ] 取得能在保留根认证的条件下验证的同版已安装系统卷，核对签名根、卷和快照的对应关系。
 - [ ] 确定能认证 Q8B 实际内核、ADT 和启动卷的受信启动路径，在 Image4 首次查询前验证交接。缺少该证据时不发布 boot-manifest-hash。
@@ -112,6 +116,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | 固件探针 v1 | [单独的 ARM64 EFI](evidence/Q8B-ignition.md#只读固件检查)已通过 QEMU。七组内核和四组驱动对照无变化。 | 实机协议、启动集合授权与受信任 nonce 操作未确认 |
 | 2026-12-29 | 卷标识 | 固定恢复盘两个超级块的 UUID 一致。修正 ADT 三处卷标识后，QEMU 首次清单查询仍返回 7。 | 无系统卷认证或新实机结果 |
 | 2026-12-29 | 清单时序 | [四组 QEMU 及原包交叉验证](evidence/Q8B-ignition.md#小米同版清单交接时序)，原始匹配组在小米发布位置之前查询清单。 | 缺少可在首次读取前交接的受信结果 |
 | 2026-12-29 | beta.6 实机 | [实机与 QEMU 对齐到 IOKit.cpp:45](evidence/Q8B-ignition.md#beta6-实机验证)，新增对实际诊断包的离线核对。 | 尚无实际启动集合的认证证据 |

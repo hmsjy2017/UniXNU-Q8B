@@ -22,16 +22,16 @@ evidence = [{kind = "source", reference = "board.toml", result = "Kernel branch 
 [[area]]
 id = "firmware"
 status = "implemented"
-paths = ["Q8bPkg/**", "scripts/build-efi.sh"]
+paths = ["Q8bPkg/**", "scripts/build-efi.sh", "scripts/firmware_probe.py", "ci/FirmwareProbe.txt", "tests/firmware_mock.c", "tests/test_firmware_probe.py"]
 components = ["DarwinBoot"]
 inputs = ["Stock ARM64 UEFI and a clean FAT32 volume."]
 configuration = ["UEFI removable path with a payload driver, no firmware replacement."]
-procedure = ["scripts/build-efi.sh and scripts/smoke.sh"]
-findings = ["Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
+procedure = ["scripts/build-efi.sh and scripts/smoke.sh", "Run python scripts/dev.py firmware-probe --json separately with the pinned Mu headers."]
+findings = ["QEMU AAVMF with a fresh variable store reported SecureBoot 0 and SetupMode 1. The enrolled template refused the unsigned probe before entry.", "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
 completion = ["Obtain a report on Q8B."]
-limits = ["The board mounted a temporary APFS RAM disk. No bootable system volume."]
-next_action = ["Keep keyboard confirmation instructions consistent with the firmware menu."]
-evidence = [{kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
+limits = ["The standalone probe is untested on hardware. Protocol presence cannot establish runtime availability, nonce support or Image4 authorization.", "The board mounted a temporary APFS RAM disk. No bootable system volume."]
+next_action = ["Record the full Q8B firmware report or refusal under unchanged security settings. Check vendor documentation before considering a runtime service."]
+evidence = [{kind = "source", reference = "evidence/Q8B-ignition.md", result = "UEFI inventory tested in ARM64 QEMU only. No key operation or boot handoff."}, {kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
 
 [[area]]
 id = "cpu"

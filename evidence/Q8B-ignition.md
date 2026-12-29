@@ -324,3 +324,38 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 **后续时序复核。** 主工作树新增记录中，从 `20261229T061621.771807Z` 到 `20261229T062100.989089Z` 有六份含 nonce_request 的报告。逐份核对 system.log 与 system.json，六次的内核、服务卷、参考清单摘要相同。六次均记录 nonce 操作返回 0xe00002c7、不支持的密钥请求计数为 1，均未见 Image4 完成或 launchd main。其中 `061753.015420Z` 和 `061826.625822Z` 在 panic 前未观察到 Ignition 处理函数入口，其余四次观察到入口。采样方式有变化，无法从先后顺序认定 Ignition 读取触发了加密错误。该差异不影响前述两轮对照。核对当前板级配置、固件探针和内核组件后，尚未找到能提供此受信任操作的已接入服务。未探测设备内部能力。
 
 内核分支 [Actions 52463541361](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52463541361) 已通过提交 `9094a48` 的主机检查。该工作流不执行实机或带原厂镜像的启动测试。
+
+### 只读固件检查
+
+2026-12-29 · 内核工作树。复用原内核、驱动、ADT 和恢复盘，仅新增 [Q8bTrust.c](../Q8bPkg/Q8bTrust.c) 生成的独立 EFI。[操作说明](../ci/FirmwareProbe.txt)要求保持原有安全设置，不覆盖原诊断盘。
+
+**为什么需要新的观测**
+
+- 重新运行 `dev.py image4` 核对本地 051511 轮 beta.6 的 usb 目录。md0 和 ADT 卷 UUID 一致，静态信任缓存匹配，lp-sip1 为 0，NVRAM 代理为空，未预装 boot-manifest-hash。重链接集合与原厂不同，报告的 image4_policy_evaluated、boot_authenticated、handoff_written 均为 false。
+- 只读复核主工作树提交 e1f96ed 对应的四份 system.json。两种服务卷分别为 62 文件和多出 xpcproxy 的 63 文件。无清单组 062829、062854 轮均未进入 dyld，未见 nonce 请求。独立清单组 062840、062903 轮进入 dyld，两份 nonce_request 完全一致，选择器 2212、128 位、16 字节，返回 0xe00002c7。两轮从 Ignition 入口到 panic 的 unsupported_key 均从 0 增至 1，密钥查询、硬件密钥使用、nonce 密钥使用和非法请求均为 0。没有观察到 Image4 完成。保持驱动拒绝行为。
+- 现有实机照片只覆盖更早的 magazine 7。尚未找到与启动 nonce 操作对应的 Q8B 厂商接口或覆盖实际重链接集合的授权证据。[瑞莎资源页](https://docs.radxa.com/en/dragon/q8b/download)未提供这项接口说明。不能从模拟器上的驱动拒绝推断板载固件的能力。
+
+**检查范围**
+
+调用 GetVariable 读取四个[标准状态变量](https://uefi.org/sites/default/files/resources/UEFI%20Spec%202.8B%20May%202020.pdf#page=154)，只有长度为 1、属性为 BS 和 RT 且取值为 0 或 1 时才显示数值。未找到为 missing，异常为 unknown。用 LocateProtocol 检查 [SCM](https://github.com/edk2-porting/edk2-msm/blob/master/Silicon/Qualcomm/QcomPkg/QcomPkg.dec)、[QSEECom](https://github.com/Android-Boot-Manager/droidboot_generic_uefi/blob/master/Abm.dec)、Mu 头文件中的 KMS 和 TCG2 标识，不解引用接口，不请求密钥或 nonce，不写磁盘或变量，不退出启动服务。屏幕只显示 FirmwareRevision 和以上八项观测。
+
+**验证结果**
+
+| 环境 | 结果 |
+| --- | --- |
+| 静态和主机模拟 | LLVM 确认为 ARM64 PE32+ EFI 应用，4096 字节，导入和证书目录为空。模拟接口覆盖 0、1、缺失、错误、短值、非法值、错误属性和空协议指针。 |
+| Windows QEMU 11.0.50，EDK2 202408 | 063457 和 064132 轮的串口输出完全一致。四个变量均 missing，四项协议均 absent。两包内三个文件内容逐字节相同，ZIP 条目时间不同。 |
+| 同一 QEMU，Debian AAVMF 2025.02 | 064740 轮使用 AAVMF_CODE.secboot.fd 和临时 AAVMF_VARS.fd 副本，SecureBoot 为 0，SetupMode 为 1，另两项 missing，协议均 absent。 |
+| 同一 AAVMF，预装信任数据库 | 仅替换为 AAVMF_VARS.ms.fd 的临时副本。两次同一 EFI 均在加载 Boot0001 时显示 Access Denied，未显示探针标题。两次日志对比无差异，解析器拒绝将其作为报告。 |
+| [Actions 52467859790](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52467859790) | ec9d74b 上主机与固件任务均通过。Ubuntu 24.04 的 QEMU 8.2.2 与 AAVMF 2024.02 报告同 064740 轮。 |
+| Q8B 实机 | 待测。没有改变已验证的 beta.6 终点。 |
+
+[第一次](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52466313827)和[第二次](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52467404681)使用 Ubuntu 26.04 时，QEMU 10.2.1 与 AAVMF 2025.11 只输出固件版本后超时。改用 pflash、独立变量副本和虚拟随机数设备后仍未见加载提示。尚未定位该组合的问题。仅固件任务固定到 Ubuntu 24.04，主机任务仍在 ubuntu-latest 上执行。
+
+本地 out/dev/20261229T064852.802273Z/summary.json 通过 92 项单测及 7 组启动回归。063935 轮的 4 组驱动对照与 061354 轮逐组 diff 均为 unchanged，原始 Image4 匹配与正常软件驱动组合仍在进程签名之前触发 magazine 7。以上没有新增 XNU 实机结果。
+
+**交付与下一步**
+
+本地交付包为 `out/dev/20261229T064132.607101Z/Q8B-FirmwareProbe-v1-USB.zip`，由干净的 ba2b8e6 工作树生成，后续 CI 调整没有更改 EFI。ZIP 的 SHA-256 为 `fd9e6f1712ab252748dc49bd5d346e2ef55afdaae071a85b9e0ec96ed74f67c8`。EFI 的 SHA-256 为 `1e310e754c7480901e77c36e996b54ddca6bb1e0ab4368b853b515b28ef35c49`。
+
+实机先对照早期记录中的 FirmwareRevision 0x60260825，保留完整报告或固件拒绝提示。present 仅说明在 ExitBootServices 前找到了对应接口，absent 也不能排除其他调用路径。若查到接口，下一步需要核对厂商支持的生命周期、操作语义、授权范围和失败行为。若固件拒绝加载，保留原策略并查证受支持的签名与部署方式。两种结果都不能单独证明 Q8B 启动集合已经获得 Image4 授权。
