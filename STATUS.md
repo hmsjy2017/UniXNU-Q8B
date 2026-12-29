@@ -2,14 +2,14 @@
 
 更新于 2026-12-29 · Dragon Q8B / SC8280XP · macOS 27.3（26C5035r）· [构建与测试](README.md) · [移植记录](porting.toml)
 
-**beta.6 实机与诊断包 QEMU 对照均在 IOKit.cpp:45 触发 Image4 magazine panic 7。** 独立的 62 文件卷 QEMU 清单实验进入 Ignition 后在启动 nonce 加密时停止。 实机显示 md0 已挂载，认证待完成。QEMU 修正 md0 卷标识后仍缺少首次读取前的受信启动清单。完整 OS 恢复卷缺少 APFS 封印。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
+**beta.6 实机与诊断包 QEMU 对照均在 IOKit.cpp:45 触发 Image4 magazine panic 7。** 独立的 62 文件卷 QEMU 清单实验在启动 nonce 加密时停止，部分采样已进入 Ignition。 实机显示 md0 已挂载，认证待完成。QEMU 修正 md0 卷标识后仍缺少首次读取前的受信启动清单。完整 OS 恢复卷缺少 APFS 封印。尚未确认 ignition_blob 返回、launchd main 或 syslogd。
 
 | 最近进展 | 结果 |
 | --- | --- |
 | 最新实机 · beta.6 | [实机照片记录](evidence/Q8B-ignition.md#beta6-实机验证)显示 Image4、AMFI 已注册，md0 挂载后出现 `Image4: unable to initialize magazine: 7`。 |
 | 最新测试包 · beta.6 | [Image4 实机诊断](ci/APFS-image4.txt)。菜单 `v0.9.0-beta.6 \| Image4 probe \| 965cdd9`，绿色内核标识仍为 v0.8。禁止混用旧包 EFI。 |
 | 主机核验 · 同版策略 | [三卷及独立块表回读](evidence/Q8B-ignition.md#三卷回读与封印核对)通过。OS 恢复卷未封印，SystemOS、App 元数据树匹配票据中的根摘要。未验证 Q8B 启动授权。 |
-| 独立模拟 · 日志复核 | [两轮清单实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)中，带清单组进入 dyld EL0，驱动记录一次不支持的密钥请求，未见 Ignition 读取返回。该实验没有证明 Q8B 获得启动授权。 |
+| 独立模拟 · 日志复核 | [两轮清单实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)中，带清单组进入 dyld EL0，驱动记录一次不支持的密钥请求。后续六次跟踪有四次观察到 Ignition 入口，均未见读取返回。该实验没有证明 Q8B 获得启动授权。 |
 | 最新模拟 · beta.6 诊断包 | [新旧卷 UUID 对照](evidence/Q8B-ignition.md#恢复盘卷标识与挂载后的认证分支)均为 magazine 7。SecureRootName 返回不支持。md0 进入 RAM disk 分支，未执行 bsd_init 的系统卷封印检查。 |
 | 历史模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [独立 62 文件卷，两组各 120 秒](evidence/Q8B-syslogd.md)。自检失败组停在 gate，正常组进入 Ignition 轮询，结束时均仅见 kernel_task 与 launchd。 |

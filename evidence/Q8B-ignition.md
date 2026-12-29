@@ -320,3 +320,7 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 - 内核分支的 doctor 对照 build.json 核验设备树，打包和启动前检查共享诊断策略。拒绝预置清单、所有者域、非空 manifest-properties 和与已固定空 CHRP 区不符的 NVRAM 代理。仅在旧包内存副本收紧 CSR。此限制适用于当前固定诊断包。
 - 独立运行 `python scripts/dev.py provider out/v09/beta6/52345175600 --usb out/strict/usb`。四组日志 `out/dev/20261229T061354.958337Z/` 对比 051306 轮，仅新增 nonce_key_uses 和 bad_requests，两项均为 0。诊断对照中不支持的密钥请求、异常请求、nonce 或本地硬件密钥使用计数任一非零均会使测试失败。
 - 内核分支 `out/dev/20261229T061659.219151Z/` 保存 pairs.json、board-audit.json 和 board.log。直接复测修正 UUID 的 60 文件 beta.6 诊断包，未见清单，CSR 为 0，仍为 magazine 7。与 054017 轮相比仅新增上述两项计数。完整回归 `out/dev/20261229T061718.251786Z/summary.json` 通过 87 项单测和七组 QEMU，对照终点均未变化。没有新增实机结论。
+
+**后续时序复核。** 主工作树新增记录中，从 `20261229T061621.771807Z` 到 `20261229T062100.989089Z` 有六份含 nonce_request 的报告。逐份核对 system.log 与 system.json，六次的内核、服务卷、参考清单摘要相同。六次均记录 nonce 操作返回 0xe00002c7、不支持的密钥请求计数为 1，均未见 Image4 完成或 launchd main。其中 `061753.015420Z` 和 `061826.625822Z` 在 panic 前未观察到 Ignition 处理函数入口，其余四次观察到入口。采样方式有变化，无法从先后顺序认定 Ignition 读取触发了加密错误。该差异不影响前述两轮对照。核对当前板级配置、固件探针和内核组件后，尚未找到能提供此受信任操作的已接入服务。未探测设备内部能力。
+
+内核分支 [Actions 52463541361](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52463541361) 已通过提交 `9094a48` 的主机检查。该工作流不执行实机或带原厂镜像的启动测试。
