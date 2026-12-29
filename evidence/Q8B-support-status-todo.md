@@ -1,6 +1,6 @@
 # Q8B 支持状态与 TODO（SoftwareAES / macOS 27.3 26C5035r）
 
-最后更新：2026-12-29 23:01 +08（Asia/Shanghai）
+最后更新：2026-12-30 00:30 +08（Asia/Shanghai）
 工作树：`D:\GitHub\UniXNU-Q8B-kernel`（`port/q8b-kernel`，HEAD `f764f75`）
 目标配置：macOS 27.3 / 26C5035r / arm64e / 16 KiB；设备 SC8280XP Q8B。
 
@@ -152,6 +152,13 @@
 3. **确认可信启动路径**：实机不能使用伪造的 `boot-manifest-hash`。请确认你是否能提供合法可信的原厂/owner 启动清单路径；若没有，实机将仍更早卡在 Image4 magazine 7，无法进入 SoftwareAES 实测。
 4. **保留现有证据**：不要覆盖 `out/v09/beta6/*`、`out/strict/usb`、`out/dev/p0`；新的构建/QEMU 产物统一放到 `out/v09/beta7/52534619450/` 或新的时间戳目录。
 5. **等待进度更新**：当前由我继续 P0-6；阶段结果会更新到本文件，并在本会话汇报。
+
+### 4.1 用户已决定：实机路线采用 OnePlus Pad 2 Pro 方案
+
+- 用户指示（2026-12-30）：**用 OnePlus Pad 2 Pro 方案**。
+- 参考仓库已克隆：`out/references/onepluspad-2pro-macos`（commit `8ed68e3`）；详细对照、Q8B 差距、内核补丁/board/卷组移植清单见 `evidence/Q8B-owner-route-pad2pro.md`。
+- 路线性质：owner 根策略验证 + 开发启动策略（`lp-sip0=2`、`lp-sip1=1`）+ 全零 `boot-manifest-hash` 占位 + `XNU_OWNER_BOOT_MANIFEST` 在卷授权后替换；不是 Apple 安全启动/密封启动。
+- 对实机时间的影响：该方案需要新增 Q8B owner 内核补丁、ADT 开发策略、owner 卷组（Preboot/OS/SystemOS/Data 或 Q8B 对应角色）和根策略；本轮只完成参考分析与移植清单，尚未完成这些改动。旧 beta.6 包直接上实机仍会在 Image4 magazine 7 失败。
 
 ## 5. 相关产物
 
