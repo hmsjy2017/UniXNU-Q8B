@@ -1,5 +1,6 @@
 """Compare Q8B software provider registration and its failing self-test under QEMU."""
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -9,7 +10,48 @@ import tempfile
 import threading
 
 from qemu_ignition import (AES, CRYPTO, FAMILY, WAIT, Monitor, check_layout, live_family, trace)
-from qemu_md0 import IMAGE4, KERNEL, STATIC, prepare, require, select_kit, vm_command
+from qemu_md0 import (IMAGE4, KERNEL, PA, PAGE, STATIC, WINDOW, align, prepare, require,
+                      select_kit, vm_command)
+from collection import BASE
+from report import decode, root_policy
+from restore_probe import STATIC_SHA
+
+
+def check_entry(cpu, meta, image):
+    """Read the QEMU direct boot inputs at XNU entry, before the first instruction."""
+    entry = PA + int(meta['entry'], 16) - BASE
+    args_pa = align(PA + meta['span'])
+    tree_pa = args_pa + PAGE
+    require(PA <= entry < args_pa and tree_pa + PAGE < PA + WINDOW, 'invalid kernel layout')
+    regs = cpu.resume(entry)
+    require(regs[0] == args_pa, 'unexpected boot_args pointer')
+    args = cpu.memory(args_pa, 108)
+    revision, pad, base, phys, window, top = struct.unpack_from('<II4Q', args)
+    tree_va, size = struct.unpack_from('<QI', args, 96)
+    require((revision, pad, base, phys, window) == (0x20002, 0, BASE, PA, WINDOW)
+            and tree_va == BASE + tree_pa - PA and 0 < size <= PAGE,
+            'unexpected boot_args ADT mapping')
+
+    def read(addr, size):
+        return b''.join(cpu.memory(addr+i, min(512, size-i)) for i in range(0, size, 512))
+
+    tree = read(tree_pa, size)
+    image.seek(tree_pa - PA)
+    require(len(tree) == size and tree == image.read(size), 'relocated ADT readback mismatch')
+    chosen = decode(root_policy(tree))['chosen']
+    disk_pa = align(tree_pa + size)
+    cache_pa = align(disk_pa + STATIC.size)
+    # These controls all use the same pinned 26C5035r v2 static cache.
+    cache_size = 445664
+    require(STATIC.size == IMAGE4.size and top == align(cache_pa + cache_size)
+            and top <= PA + WINDOW and chosen['memory-map'] == {
+                'RAMDisk': struct.pack('<QQ', disk_pa, STATIC.size),
+                'TrustCache': struct.pack('<QQ', cache_pa, cache_size)},
+            'unexpected entry memory map')
+    digest = hashlib.sha256(read(cache_pa, cache_size)).hexdigest()
+    require(digest == STATIC_SHA, 'entry static trust cache mismatch')
+    print('Image4 entry_adt_sha256='+hashlib.sha256(tree).hexdigest(), flush=True)
+    print('Image4 entry_cache_sha256='+digest, flush=True)
 
 
 def state(cpu, sym):
@@ -272,7 +314,10 @@ def run(usb, candidate, work, *, bind_md0=False):
         timer = threading.Timer(90, vm.kill)
         timer.start()
         try:
-            observe(Monitor(vm), sym, text, variant == 'software', magazine, poll)
+            cpu = Monitor(vm)
+            with (work/'img').open('rb') as image:
+                check_entry(cpu, meta, image)
+            observe(cpu, sym, text, variant == 'software', magazine, poll)
         finally:
             timer.cancel()
             if vm.poll() is None:

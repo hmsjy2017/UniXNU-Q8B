@@ -1,0 +1,16 @@
+Q8B | Firmware trust probe v1 | read only
+
+FirmwareRevision = 0x60260825
+SecureBoot = 0
+SetupMode = 1
+AuditMode = missing
+DeployedMode = missing
+
+UEFI protocols before ExitBootServices
+SCM = present
+QSEECom = absent
+KMS = absent
+TCG2 = present
+
+Image4 authorization and nonce service unverified.
+Q8B PROBE END | Take a photo. Press a key to return.

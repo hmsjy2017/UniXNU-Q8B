@@ -12,8 +12,8 @@
 | ARM64 QEMU · beta.5 | [两次签名检查通过](evidence/Q8B-md0.md#beta5-用户态入口)，dyld 进入 EL0。[PID 1 写出 292 字节后读取 ignition_blob](evidence/Q8B-ignition.md)。 |
 | ARM64 QEMU · beta.6 | [直接复测诊断包的载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)。保留原始 Image4 匹配，CSR 为 0，在进程签名检查前触发 magazine 7。 |
 | ARM64 QEMU · 独立清单实验 | [复核两轮实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)。使用 62 文件服务卷和另含 xpcproxy 的 63 文件卷时均观察到启动 nonce 加密错误。尚无实际 Q8B 启动集合授权，实验输入不进入 USB 包。 |
-| 独立 UEFI 探针 v1 | [只读固件检查](ci/FirmwareProbe.txt)已在 ARM64 QEMU 中显示完整报告。待 Q8B 实测。不会启动 XNU 或调用密钥服务。 |
-| 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。[小米的清单发布位置](evidence/Q8B-ignition.md#小米同版清单交接时序)晚于 Q8B 模拟中首次读取。内核包暂不重测。先对照 Q8B 固件的启动状态和协议注册情况。[查看待办](STATUS.md#todo) |
+| 独立 UEFI 探针 v1 | [Q8B 实机报告](evidence/Q8B-firmware-v1.txt)显示 SCM、TCG2 已注册，QSEECom、KMS 未找到。交接后的服务能力待验证。 |
+| 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。[小米的清单发布位置](evidence/Q8B-ignition.md#小米同版清单交接时序)晚于 Q8B 模拟中首次读取。内核包暂不重测。[交接前后对照](evidence/Q8B-ignition.md#固件探针实机与内核交接)未找到兼容的受信任 nonce 操作。[查看待办](STATUS.md#todo) |
 
 <details>
 <summary>v0.1 至 beta.2 的实机里程碑</summary>
@@ -25,6 +25,8 @@ v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器
 **旧包提示**　当前六份历史对照的 ADT 均继承了允许未认证根卷的设置。请保留作离线对照，暂缓上板。新生成的 Q8B ADT 关闭这项例外，QEMU 只收紧内存副本。[CSR 实测与范围](evidence/Q8B-ignition.md#根卷策略复测)
 
 ## 独立固件检查
+
+Q8B 已完成本轮检查，无需重测。固件版本 `0x60260825`，SecureBoot 为 0，SetupMode 为 1。UEFI 变量和协议查询不能代替 Image4 验证。内核驱动对照在模拟入口另行核对 boot_args、重定位后的整棵 ADT 和静态信任缓存。
 
 执行 `python scripts/dev.py firmware-probe --json` 编译单独的 ARM64 EFI，检查 PE 头并用 QEMU 启动。只有收到完整串口报告并回读 ZIP 成功才返回 `archive`。使用 clang、lld-link、qemu-system-aarch64 和 EDK2 固件，可通过 QEMU_EFI 指定固件路径。若同时指定 QEMU_EFI_VARS，则使用 pflash 和模板的临时副本。CI 单独使用 AAVMF_CODE.secboot.fd 与 AAVMF_VARS.fd。Windows 下在 Debian WSL 编译，在 Windows 运行 QEMU。Mu 头文件使用与 scripts/checkout.sh 相同的固定提交，首次准备可执行下列命令。
 

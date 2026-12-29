@@ -3,7 +3,7 @@ schema_version = 1
 name = "q8b"
 soc = "SC8280XP"
 os_profile = "macos-27.3-26C5035r"
-summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. Both Q8B and QEMU reported beta.3 init SIGKILL with exec reason 9/0x1. QEMU beta.4 loaded dyld and recorded a policy denial (9/0x8). All 3482 code slots verified. QEMU beta.5 reached dyld at EL0 with the matching static cache. PID 1 wrote 292 console bytes and entered the AppleImage4 ignition gate wait in QEMU. At that stop the IOAESAccelerator metaclass had zero instances. The beta.6 local diagnostic with original Image4 service matching reproduced magazine panic 7 in QEMU before process_signature. Q8B reproduced Image4 magazine panic 7 at IOKit.cpp:45 after the md0 mount with authentication pending."
+summary = "Q8B000.TXT confirms v0.1 on Q8B. v0.2 EL1 handoff passed on Q8B. Physical v0.3 passed with GICR 0x17a60000 and INTID 27. Physical v0.7 registered Image4 and AMFI, then asserted on an uninitialized kernel text protection status. Physical v0.8 reached the IOFindBSDRoot waitForService marker. The board retried a blank md0 after ENODEV. Q8B mounted an empty APFS md0 and reported ENOENT for launchd. Both Q8B and QEMU reported ENOEXEC for the beta.2 text marker. Both Q8B and QEMU reported beta.3 init SIGKILL with exec reason 9/0x1. QEMU beta.4 loaded dyld and recorded a policy denial (9/0x8). All 3482 code slots verified. QEMU beta.5 reached dyld at EL0 with the matching static cache. PID 1 wrote 292 console bytes and entered the AppleImage4 ignition gate wait in QEMU. At that stop the IOAESAccelerator metaclass had zero instances. The beta.6 local diagnostic with original Image4 service matching reproduced magazine panic 7 in QEMU before process_signature. Q8B reproduced Image4 magazine panic 7 at IOKit.cpp:45 after the md0 mount with authentication pending. The separate firmware probe found SCM and TCG2 on Q8B before handoff."
 
 [[area]]
 id = "configuration"
@@ -22,16 +22,16 @@ evidence = [{kind = "source", reference = "board.toml", result = "Kernel branch 
 [[area]]
 id = "firmware"
 status = "implemented"
-paths = ["Q8bPkg/**", "scripts/build-efi.sh", "scripts/firmware_probe.py", "ci/FirmwareProbe.txt", "tests/firmware_mock.c", "tests/test_firmware_probe.py"]
+paths = ["Q8bPkg/**", "scripts/build-efi.sh", "scripts/firmware_probe.py", "ci/FirmwareProbe.txt", "tests/firmware_mock.c", "tests/test_firmware_probe.py", "evidence/Q8B-firmware-v1.txt"]
 components = ["DarwinBoot"]
 inputs = ["Stock ARM64 UEFI and a clean FAT32 volume."]
 configuration = ["UEFI removable path with a payload driver, no firmware replacement."]
 procedure = ["scripts/build-efi.sh and scripts/smoke.sh", "Run python scripts/dev.py firmware-probe --json separately with the pinned Mu headers."]
-findings = ["QEMU AAVMF with a fresh variable store reported SecureBoot 0 and SetupMode 1. The enrolled template refused the unsigned probe before entry.", "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
+findings = ["Q8B firmware 0x60260825 reported SecureBoot 0 and SetupMode 1. SCM and TCG2 were present before ExitBootServices. QSEECom and KMS were absent.", "QEMU AAVMF with a fresh variable store reported SecureBoot 0 and SetupMode 1. The enrolled template refused the unsigned probe before entry.", "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."]
 completion = ["Obtain a report on Q8B."]
-limits = ["The standalone probe is untested on hardware. Protocol presence cannot establish runtime availability, nonce support or Image4 authorization.", "The board mounted a temporary APFS RAM disk. No bootable system volume."]
-next_action = ["Record the full Q8B firmware report or refusal under unchanged security settings. Check vendor documentation before considering a runtime service."]
-evidence = [{kind = "source", reference = "evidence/Q8B-ignition.md", result = "UEFI inventory tested in ARM64 QEMU only. No key operation or boot handoff."}, {kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
+limits = ["The probe did not invoke a vendor service. Protocol presence cannot establish runtime availability, nonce support or Image4 authorization.", "The board mounted a temporary APFS RAM disk. No bootable system volume."]
+next_action = ["Verify a documented runtime service, its authorization scope and its support for the requested boot nonce operation."]
+evidence = [{kind = "source", reference = "evidence/Q8B-ignition.md", result = "The Q8B screen reached the end of the read-only inventory. QEMU separately verified the relocated ADT and static trust cache at XNU entry."}, {kind = "source", reference = "Q8bPkg/unixnu.toml", result = "Q8B000.TXT reports board=1, loader=1, firmware 0x60260825 and EL1."}]
 
 [[area]]
 id = "cpu"

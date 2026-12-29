@@ -31,6 +31,13 @@ Q8B PROBE END | Take a photo. Press a key to return.
 
 
 class FirmwareTests(unittest.TestCase):
+    def test_board_transcript(self):
+        path = Path(__file__).resolve().parents[1]/'evidence/Q8B-firmware-v1.txt'
+        row = probe.parse(path.read_text(encoding='ascii'))
+        self.assertEqual(row, dict(FirmwareRevision='0x60260825', SecureBoot='0', SetupMode='1',
+                                   AuditMode='missing', DeployedMode='missing', SCM='present',
+                                   QSEECom='absent', KMS='absent', TCG2='present'))
+
     def test_serial(self):
         row = probe.parse('BdsDxe\r\n\x1b[2J\x1b[01;01H'+REPORT.replace('\n', '\r\n'))
         self.assertEqual(list(row.values()), ['0x60260825', '1', '0', 'missing', 'unknown',

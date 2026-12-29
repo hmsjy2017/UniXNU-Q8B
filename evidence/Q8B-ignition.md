@@ -348,7 +348,7 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 | 同一 QEMU，Debian AAVMF 2025.02 | 064740 轮使用 AAVMF_CODE.secboot.fd 和临时 AAVMF_VARS.fd 副本，SecureBoot 为 0，SetupMode 为 1，另两项 missing，协议均 absent。 |
 | 同一 AAVMF，预装信任数据库 | 仅替换为 AAVMF_VARS.ms.fd 的临时副本。两次同一 EFI 均在加载 Boot0001 时显示 Access Denied，未显示探针标题。两次日志对比无差异，解析器拒绝将其作为报告。 |
 | [Actions 52467859790](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52467859790) | ec9d74b 上主机与固件任务均通过。Ubuntu 24.04 的 QEMU 8.2.2 与 AAVMF 2024.02 报告同 064740 轮。 |
-| Q8B 实机 | 待测。没有改变已验证的 beta.6 终点。 |
+| Q8B 实机 | 已收到完整报告，见下节。内核终点仍为 beta.6 的 magazine 7。 |
 
 [第一次](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52466313827)和[第二次](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52467404681)使用 Ubuntu 26.04 时，QEMU 10.2.1 与 AAVMF 2025.11 只输出固件版本后超时。改用 pflash、独立变量副本和虚拟随机数设备后仍未见加载提示。尚未定位该组合的问题。仅固件任务固定到 Ubuntu 24.04，主机任务仍在 ubuntu-latest 上执行。
 
@@ -358,4 +358,34 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 
 本地交付包为 `out/dev/20261229T064132.607101Z/Q8B-FirmwareProbe-v1-USB.zip`，由干净的 ba2b8e6 工作树生成，后续 CI 调整没有更改 EFI。ZIP 的 SHA-256 为 `fd9e6f1712ab252748dc49bd5d346e2ef55afdaae071a85b9e0ec96ed74f67c8`。EFI 的 SHA-256 为 `1e310e754c7480901e77c36e996b54ddca6bb1e0ab4368b853b515b28ef35c49`。
 
-实机先对照早期记录中的 FirmwareRevision 0x60260825，保留完整报告或固件拒绝提示。present 仅说明在 ExitBootServices 前找到了对应接口，absent 也不能排除其他调用路径。若查到接口，下一步需要核对厂商支持的生命周期、操作语义、授权范围和失败行为。若固件拒绝加载，保留原策略并查证受支持的签名与部署方式。两种结果都不能单独证明 Q8B 启动集合已经获得 Image4 授权。
+### 固件探针实机与内核交接
+
+2026-12-29 · [实机屏幕转录](Q8B-firmware-v1.txt)经 firmware_probe.parse 解析，标题、九个字段、未验证声明及结束标记齐全。照片 SHA-256 为 `763e9897f3d08d55e3cf32a76fc8670ab81f410f670df4c849e9bb6a140c9a6c`。仅提交转录。屏幕未测量 EFI 文件摘要，无法据此确认 ZIP 或设备配置历史。
+
+| 观测 | Q8B | 本地 AAVMF 064740 轮 |
+| --- | --- | --- |
+| FirmwareRevision | 0x60260825，与 Q8B000.TXT 一致 | 0x00010000 |
+| SecureBoot / SetupMode | 0 / 1 | 0 / 1 |
+| AuditMode / DeployedMode | 均 missing | 均 missing |
+| SCM / TCG2 | 均 present | 均 absent |
+| QSEECom / KMS | 均 absent | 均 absent |
+
+**交接边界**
+
+- 本次 UEFI 报告安全启动未启用，处于设置模式。missing 保留为缺失。未操作 NVRAM 或密钥，未请求 TPM 命令。TCG2 注册不能证明 TPM 状态、测量结果或 Image4 授权。
+- 本地 DarwinBoot e27fa7b 的 DarwinBootPkg/Driver/DarwinBoot.c 在 ExitBootServices 成功后才进入 DarwinEnter。按 [UEFI 2.10 §7.4.6](https://uefi.org/specs/UEFI/2.10/07_Services_Boot_Services.html#efi-boot-services-exitbootservices)，交接后不能继续调用启动服务。当前没有已验证的运行时协议交接。ci/Q8BSoftwareAES.cpp 在 IOBSD 发布后初始化，不能直接依赖探针查到的 UEFI 接口指针。
+- [瑞莎提交的 Q8B 补丁讨论](https://lore-kernel.gnuweeb.org/linux-gpio/p3kffrgkkxa2gzszqa73rro6vcxtc3aho4srjvinq4cxfbierh@xm3esomojnns/T/)说明了 EFI 变量的用途。linux-radxa-qcom 的 linux-7.3.6 分支 [SCM 驱动](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2266)列出 radxa,dragon-q8b。[客户端列表](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_qseecom.c#L76-L84)包含 qcom.tz.tpm 和 qcom.tz.uefisecapp，能否注册还取决于固件加载和查询结果。UEFI 未查到 QSEECom 协议不排除内核通过 SCM 使用 QSEECOM。以上仅为静态对照，没有证明本机运行了这些客户端，也未找到选择器 2212 的受信任启动 nonce 操作。
+- 下一步需取得对应固件支持的运行期服务说明及授权范围，独立核对实际 Q8B 重链接内核、设备树和启动卷的授权。现有材料不足以用 TPM、EFI 变量或软件密钥替代该操作。保持原有拒绝行为，不发布参考清单，无需再次拍摄 v1。
+
+**QEMU 入口回验**
+
+tests/qemu_provider.py 在直启 XNU 首条指令执行前核对 x0、boot_args、内存窗口、树指针和长度。从来宾内存回读重定位后的 ADT 与装载镜像比较，重新检查根策略、空代理、未预置清单及 RAMDisk 和 TrustCache 范围。回读 445664 字节静态信任缓存，与固定版摘要比对。仅记录摘要，未转储 ADT 或内存内容。这条路径不运行 UEFI，不代表实机的交接结果，也没有对内存盘内容做运行时回读。
+
+| 本地对照 | 入口 ADT SHA-256 |
+| --- | --- |
+| out/dev/20261229T051511.683869Z/usb 的 beta.6，日志 out/trust-dev/board-entry.log | `ecc9c73aeab69cbc855bbf7e0c93104569550bfd1dba93ccaa979f1ecd07c90f` |
+| out/strict/usb 配合四组驱动 | `9fc3306a6174f40aded0a2f8475cfb41850fe114915600d75e4393932fd8c054` |
+
+静态缓存均为 `e2bf2eefdb07257df40fea944201080a69503aa940f67713339555a3b605afe6`。两种树使用不同的卷选择信息。beta.6 与 software-service 都报告 CSR 0、首次清单查询 7 和 IOKit.cpp:45，尚未发起 nonce 请求。与主工作树的实验清单路径分开验收。
+
+out/dev/20261229T071913.557632Z/summary.json 通过 94 项单测和七组回归，全部同名启动对照 unchanged。四组驱动 071423.737611Z 与 063935.565264Z 比较仅多出两个入口摘要，072112.567204Z 复测四组均 unchanged。

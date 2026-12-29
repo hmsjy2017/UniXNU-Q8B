@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
+import qemu_provider as provider
 from q8b_aes_link import adapters
 from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, state, check_events, check_handoff, check_panic_site, check_root_path, trace_inputs
 from devlog import analyze
@@ -38,6 +39,65 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_entry_readback(self):
+        base, phys, page = provider.BASE, provider.PA, provider.PAGE
+        meta = dict(entry=hex(base+4), span=page)
+        args_pa, tree_pa, disk_pa = phys+page, phys+2*page, phys+3*page
+        cache_pa = disk_pa+provider.STATIC.size
+        cache = bytes(445664)
+        tree = b'fixture'
+        args = bytearray(108)
+        struct.pack_into('<II4Q', args, 0, 0x20002, 0, base, phys, provider.WINDOW,
+                         provider.align(cache_pa+len(cache)))
+        struct.pack_into('<QI', args, 96, base+2*page, len(tree))
+        slots = {'RAMDisk': struct.pack('<QQ', disk_pa, provider.STATIC.size),
+                 'TrustCache': struct.pack('<QQ', cache_pa, len(cache))}
+        image = io.BytesIO(bytes(2*page)+tree)
+        reads = []
+
+        class CPU:
+            pointer = args_pa
+            def resume(self, pc):
+                if pc != phys+4:
+                    raise AssertionError('wrong entry')
+                return (self.pointer,)
+
+            def memory(self, addr, size):
+                reads.append(addr)
+                if addr == args_pa:
+                    return args
+                if addr == tree_pa:
+                    return tree
+                if not (cache_pa <= addr < cache_pa+len(cache) and 0 < size <= 512):
+                    raise AssertionError('unexpected memory read')
+                return cache[addr-cache_pa:addr-cache_pa+size]
+
+        cpu = CPU()
+        digest = hashlib.sha256(cache).hexdigest()
+        with patch.object(provider, 'root_policy', side_effect=lambda data: data), \
+                patch.object(provider, 'decode', return_value={'chosen': {'memory-map': slots}}), \
+                patch.object(provider, 'STATIC_SHA', digest), redirect_stdout(io.StringIO()) as out:
+            provider.check_entry(cpu, meta, image)
+            seen = analyze(out.getvalue())['observations']
+            self.assertEqual(seen['image4_entry_cache_sha256'], digest)
+            self.assertEqual(seen['image4_entry_adt_sha256'], hashlib.sha256(tree).hexdigest())
+            reads.clear()
+            with patch.object(cpu, 'pointer', 0), self.assertRaisesRegex(ValueError, 'pointer'):
+                provider.check_entry(cpu, meta, image)
+            self.assertEqual(reads, [])
+            for offset in (0, 8, 16, 24, 32, 96, 104):
+                args[offset] ^= 1
+                with self.subTest(offset=offset), self.assertRaises(ValueError):
+                    provider.check_entry(cpu, meta, image)
+                args[offset] ^= 1
+            with self.assertRaisesRegex(ValueError, 'readback'):
+                provider.check_entry(cpu, meta, io.BytesIO(bytes(3*page)))
+            with patch.dict(slots, TrustCache=bytes(16)), self.assertRaisesRegex(ValueError, 'memory map'):
+                provider.check_entry(cpu, meta, image)
+            self.assertNotIn(cache_pa, reads)
+            with patch.object(provider, 'STATIC_SHA', 'wrong'), self.assertRaisesRegex(ValueError, 'cache'):
+                provider.check_entry(cpu, meta, image)
+
     def test_provider_rejects_unexpected_key_counters(self):
         names = ['q8b_aes_state', 'q8b_aes_family_result', 'native_aes_kat_status', 'native_aes_registered',
                  'native_aes_completed', 'native_aes_unsupported_key', 'native_aes_local_hw_key_uses',
