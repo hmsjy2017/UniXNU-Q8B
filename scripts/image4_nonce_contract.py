@@ -3,26 +3,71 @@
 
 The tool verifies the exact kernel cache SHA-256, the two Image4 kext entries and
 the pinned symbol addresses before disassembling anything.  Anything that cannot
-be established from the pinned bytes is reported as "unknown".
+be established from the pinned bytes is reported as "unknown".  kc_image and
+capstone are imported lazily on first use so host-only CI can skip the tests
+when the pinned kit or capstone is unavailable.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
+import os
 import re
 import struct
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-for _p in (ROOT / 'out' / 'tools',
-           ROOT / 'out' / 'XnuPrelink-0ac4483f0ae82dda136c6fb831e43ddeb7924c30'):
-    if _p.is_dir() and str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
+KIT_DIR_NAME = 'XnuPrelink-0ac4483f0ae82dda136c6fb831e43ddeb7924c30'
 
-import kc_image  # noqa: E402
-from capstone import CS_ARCH_ARM64, CS_MODE_ARM, Cs  # noqa: E402
+# kc_image and capstone are imported lazily so the host-only test suite can be
+# discovered on machines without the pinned kit or capstone (they skip there).
+kc_image = None
+Cs = None
+CS_ARCH_ARM64 = None
+CS_MODE_ARM = None
+
+
+def _candidate_dirs():
+    dirs = [ROOT / 'out' / 'tools', ROOT / 'out' / KIT_DIR_NAME]
+    unixnu = os.environ.get('UNIXNU')
+    if unixnu:
+        dirs.append(Path(unixnu) / 'kits' / 'XnuPrelink')
+    dirs.append(ROOT.parent / 'UniXNU' / 'kits' / 'XnuPrelink')
+    dirs.extend(sorted((ROOT / 'out').glob('XnuPrelink-*')))
+    seen = []
+    for path in dirs:
+        if path.is_dir() and str(path) not in seen:
+            seen.append(str(path))
+    return seen
+
+
+def _import_dependency(name, candidates=None):
+    """Import *name* from the caller's environment or a pinned local cache."""
+    for path in (candidates if candidates is not None else _candidate_dirs()):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    try:
+        return importlib.import_module(name)
+    except ModuleNotFoundError as exc:
+        if exc.name not in (name, name.split('.')[0]):
+            raise
+        raise ContractError(
+            f'missing dependency {name!r}; set PYTHONPATH to out/tools and the pinned '
+            f'XnuPrelink kit (expected under out/{KIT_DIR_NAME})') from exc
+
+
+def _load_dependencies():
+    """Resolve kc_image and capstone on first use; never at module import."""
+    global kc_image, Cs, CS_ARCH_ARM64, CS_MODE_ARM
+    if kc_image is None:
+        kc_image = _import_dependency('kc_image')
+    if Cs is None:
+        capstone = _import_dependency('capstone')
+        Cs, CS_ARCH_ARM64, CS_MODE_ARM = capstone.Cs, capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM
+    return kc_image, Cs
 
 DEFAULT_CACHE = ROOT / 'out/v07/ipsw/26C5035r/kernelcache.decompressed'
 CACHE_SHA256 = 'd1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9'
@@ -112,8 +157,9 @@ def _load(cache, expected_sha256, expected_size, expected_entries, expected_symb
             detail += f' (size mismatch: {len(data)} != {expected_size})'
         raise ContractError(detail)
     try:
-        kc = kc_image.Image(data, 0)
-    except Exception as exc:  # malformed / truncated Mach-O header
+        kc_module, _ = _load_dependencies()
+        kc = kc_module.Image(data, 0)
+    except Exception as exc:  # malformed / truncated Mach-O header, missing dependency
         raise ContractError(f'failed to parse kernel cache: {exc}') from exc
     if kc.base != KERNEL_BASE:
         raise ContractError(f'kernel cache base mismatch: expected {KERNEL_BASE:#x}, got {kc.base:#x}')
@@ -124,7 +170,7 @@ def _load(cache, expected_sha256, expected_size, expected_entries, expected_symb
             raise ContractError(
                 f'kext entry mismatch for {name}: expected va={pinned[0]:#x} off={pinned[1]:#x}, got {actual}')
         try:
-            images[name] = kc_image.Image(data, pinned[1])
+            images[name] = kc_module.Image(data, pinned[1])
         except Exception as exc:
             raise ContractError(f'truncated or malformed Mach-O for {name}: {exc}') from exc
     validated = {}
@@ -1123,6 +1169,7 @@ def _analyze_boot_manifest(ctx, md, resolver, pins):
 def analyze(cache=DEFAULT_CACHE, *, expected_sha256=CACHE_SHA256, expected_size=CACHE_SIZE,
             expected_entries=ENTRIES, expected_symbols=PINS):
     ctx = _load(cache, expected_sha256, expected_size, expected_entries, expected_symbols)
+    _, Cs = _load_dependencies()
     md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
     resolver = Resolver(ctx, md)
     pins = ctx['pins']

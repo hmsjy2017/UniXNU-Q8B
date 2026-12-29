@@ -119,4 +119,5 @@ python scripts/dev.py test
 - `python -m unittest tests.test_image4_nonce_contract -v`：`Ran 26 tests ... OK`。
 - 覆盖：真实内核缓存的确定性 JSON/摘要、全部关键地址与立即数；拒绝路径（错误 SHA-256、错误长度、错误符号地址、错误 kext entry、内存/磁盘截断镜像、缺失文件、CLI 退出码 2、完整长度但改动指令字节的篡改副本仍被摘要门拒绝）。真实缓存不存在时整个测试类 skip。
 - `python scripts/dev.py test`：`unit PASS 128 tests`（本任务开始前基线为 97；新增 26 项后为 123，当前 128 含并行任务改动）。
+- 首轮推送（提交 `02349dd`，Actions 52502852824）在 Ubuntu 宿主 CI 失败：宿主任务没有 `out/tools` 和固定 `XnuPrelink-0ac4483…`，`tests/test_image4_nonce_contract.py` 顶层导入工具时立即 `import kc_image` 抛出 `ModuleNotFoundError`。修复：工具改为首次使用时才延迟导入 `kc_image` 与 `capstone`（`_load_dependencies`），测试 `setUpClass` 在缺少依赖时 `skipTest`（缺少内核缓存同样 skip；缓存存在但畸形仍报错）。本机使用 `out/tools` 的 capstone 与内核树 `out/XnuPrelink-0ac4483f0ae82dda136c6fb831e43ddeb7924c30`，真实缓存上 26 项仍全部执行通过；无依赖的宿主 CI 上该模块整体 skip 而其余单测继续执行。
 - 工具对缓存只 `read_bytes()`；测试结束校验缓存 SHA-256 未变。

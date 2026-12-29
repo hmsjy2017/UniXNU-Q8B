@@ -22,6 +22,12 @@ class Image4NonceContractTest(unittest.TestCase):
         cls.cache_path = Path(contract.DEFAULT_CACHE)
         if not cls.cache_path.is_file():
             raise unittest.SkipTest(f'pinned kernel cache missing: {cls.cache_path}')
+        # The tool imports kc_image/capstone lazily. Skip (not error) on hosts
+        # without the pinned kit or capstone (e.g. the Ubuntu host CI job).
+        try:
+            contract._load_dependencies()
+        except contract.ContractError as exc:
+            raise unittest.SkipTest(str(exc)) from exc
         # Fail loudly (not skip) if the cache is truncated/malformed.
         cls.raw = cls.cache_path.read_bytes()
         cls.result = contract.analyze(cls.cache_path)
