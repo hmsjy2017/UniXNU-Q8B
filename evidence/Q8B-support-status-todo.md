@@ -90,6 +90,7 @@
   - 通过 `_posix_spawn`/`_execve` 跟踪确认：launchd PID 1 调用 `posix_spawn(path="/usr/libexec/rc.temporaryDataVolume")`；该 helper 不在 62 文件卷、63 文件 xpcproxy 卷或 Restore DMG 中，属于完整 macOS 系统卷；子进程 exec 失败后 exit 1，comm 仍为 launchd。额外加入原厂 `sbin/mount` 不能解决。
 - [!] **P0-5 获取原始 26C5035r 系统卷中的 `rc.temporaryDataVolume` 及依赖（外部输入阻塞）**
   - 需要用户/资产提供原始 macOS 27.3 26C5035r 完整系统卷或 IPSW（含 `/usr/libexec/rc.temporaryDataVolume` 及其直接/间接依赖和对应原厂信任缓存条目）。
+  - 本地资产核对：`out/v09/beta4/verified/sbin` 只有 `launchd`；`out` 全树搜索无 `rc.temporaryDataVolume`；本地仅有 Restore DMG `141-22079-021.dmg`（385,875,995 字节），没有完整 macOS IPSW/系统卷。
   - 不得用不同版本/伪造 helper 替代；不得关闭 AMFI/代码签名。取得后以 QEMU-only 附加文件方式加入服务卷并重新跟踪 launchd 的下一步 spawn。
 - [~] **P0-6 在取得 helper 后推进到 `services/syslogd`（下一项）**
   - 验收：新的 QEMU 结果解释退出原因；若推进成功，记录服务进程、持续运行与日志可用性。

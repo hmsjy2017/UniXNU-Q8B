@@ -124,6 +124,7 @@ path=/usr/libexec/rc.temporaryDataVolume
 补充对照：
 
 - 已检查原厂 Restore DMG（`141-22079-021.dmg`）目录；其中没有 `usr/libexec/rc.temporaryDataVolume`（该 helper 属于完整 macOS 系统卷，而不是 Restore 60 文件集）。
+- 本地资产核对：`out/v09/beta4/verified` 的 `sbin` 只有 `launchd`（无 `mount`/`shutdown` 等）；在 `D:\GitHub\UniXNU-Q8B` 与内核树的 `out` 目录递归搜索 `rc.temporaryDataVolume` 均未找到；本地可用的 macOS 镜像只有 Restore DMG `141-22079-021.dmg`（385,875,995 字节），没有完整 macOS 27.3 26C5035r IPSW/系统卷。
 - 在 QEMU-only 服务卷中额外加入原厂 `sbin/mount`（从 Restore DMG 提取，SHA-256 `0d6429c5…`）后，`/usr/libexec/rc.temporaryDataVolume` 仍缺失，PID 2 仍以 rv=1 退出一次，`service_processes=[]`；`sbin/mount` 本身还依赖 CoreFoundation/APFS/IOKit/Foundation，这些也不在 62 文件卷内。该对照排除“仅缺 mount”作为当前唯一原因，进一步支持 rc helper 缺失是当前直接阻塞。
 
 下一步需要从**原始 26C5035r 完整 macOS 系统卷/IPSW**取得 `/usr/libexec/rc.temporaryDataVolume` 及其运行期依赖（以及对应的原厂信任缓存条目），以 QEMU-only 附加文件的方式加入测试卷；不得用不同版本/伪造文件替代，不得修改 AMFI/代码签名检查。
