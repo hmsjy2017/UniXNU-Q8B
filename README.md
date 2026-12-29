@@ -143,7 +143,7 @@ python scripts/dev.py system --goal services --seconds 120 --json
 
 ### v0.8 本地预链接
 
-运行 `python scripts/dev.py provider out/v09/beta6/52345175600 --json` 可复测[四组独立候选](evidence/Q8B-ignition.md#复测)，包括预期 panic。
+[第 9 次构建](evidence/Q8B-ignition.md#第-9-次原生构建)已完成本地核验，复测用 `python scripts/dev.py provider out/v09/beta6/52473104112 --usb out/strict/usb --json`。第 8 次构建仍用于 beta.6 诊断包。运行 `python scripts/dev.py provider out/v09/beta6/52345175600 --json` 可复测[四组独立候选](evidence/Q8B-ignition.md#复测)，包括预期 panic。
 
 可选的 `aes_object` 默认关闭。启用后会在 `prelink` 成功后复用本次 IOKit 编译参数，单独检查 SoftwareAES 对象。检查通过才生成 `Q8B-SoftwareAES-object`。此对象未链接，不能启动。已有完整预链接构建树和同版 SoftwareAES 子模块时，可用 `python scripts/q8b_aes.py --compile` 单独复测。可选的 `aes_link` 复用该对象并增量链接两份非启动输入。推送到 main 时，仅工作流列出的驱动接入文件会触发这项构建。正常输入与自检错误对照均需在本地核验。详见[验证边界](evidence/Q8B-ignition.md#独立驱动对象)。
 

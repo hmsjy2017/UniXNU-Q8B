@@ -411,3 +411,30 @@ out/dev/20261229T071913.557632Z/summary.json 通过 94 项单测和七组回归�
 对照 linux-radxa-qcom 固定提交 d0f5deb35f581653130cb379ce594798941cd289 的 [SCM 初始化](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L3166-L3178)。QSEECOM、QTEE 和 SCM 存储分开初始化。[QSEECOM](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2423-L2469)先查询版本再匹配板型。其客户端分别接入 [TPM 子系统](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/char/tpm/tpm_qcom_qsee.c#L370)和 [EFI 变量操作](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_qseecom_uefisecapp.c#L794)。[SCM 存储](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2724-L2779)另有板型列表，覆盖 SPI NOR。没有在板上发起这些调用。
 
 [QTEE 驱动说明](https://docs.kernel.org/tee/qtee.html)描述的是访问服务对象的通信机制。QSEECOM 静态客户端表无法枚举所有 QTEE 服务。上述资料没有给出固件 0x60260825 可供 XNU 使用的受信任启动 nonce 服务契约，也没有建立其与选择器 2212 的对应关系。仍需可核验的操作语义、调用方授权和失败约定，以及覆盖 Q8B 实际重链接载荷的签名与验证路径。维持原始拒绝行为。
+
+### 第 9 次原生构建
+
+2026-12-29 · [Actions 52473104112](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 第一次运行成功。核对五份 GitHub 产物的提交、大小、SHA-256 和 ZIP 完整性。日志 run.txt 与三份 input.json 均指向临时提交 `7d99ae4468ab3c7286ca09ea7a4c455d14083127`。工作流跳过 USB 步骤。本地目录为内核树 `out/v09/beta6/52473104112/`，摘要汇总见 audit.json。
+
+| 产物 | GitHub ID | ZIP SHA-256 |
+| --- | --- | --- |
+| Q8B-software.zip | 18127085908 | `d27e0c5416ef08ebea4f48bee3f3d38ced8a4204f48ee1ee4e57febb906ed677` |
+| Q8B-bad-kat.zip | 18126716642 | `e7352870576aaf8a9c86009bc086cd86f203ab9120de49e57d93692584b875eb` |
+| Q8B-logs.zip | 18126586895 | `a33469cecb109c19048408e62cfff4341038bab8e294589358950a83d69b92f5` |
+| Q8B-v0.8-Input.zip | 18126447313 | `168368a554d661a27b9229c73cf99ca81a98632c568b9faa4634733564e0dc4f` |
+| Q8B-SoftwareAES-object.zip | 18126367602 | `92aefbbedbd548ef711b57730845b2c0d71fd0c9686ef76dade7d827c449a1e1` |
+
+**静态检查**。用临时提交的干净副本复核预链接输入和对象。原始输入无提供者。普通组与 bad-kat 分别满足固定源码摘要，两个对象摘要不同。普通组 input.json 的 provider.object_sha256、对象报告和 NativeAES.o 实际 SHA-256 三者一致，为 `54c287be650e8cc396abb12410986d8ff5fde9400c956c85bf9a43b6f64db68b`。q8b_aes.audit 核对了 285 个虚表槽、11 个重载位置和家族导入，报告共 317 个导入。bad-kat 仅有链接输入，未单独发布其对象。
+
+逐组比较 #8 与 #9 的 native.noctf，__TEXT_EXEC 的 __text 相同。两组均观察到构建时间、UUID、调试路径和链接元数据差异。未沿用 #8 的产物摘要。用临时提交的 prelink.py 和原有同版工具、本地内核缓存分别生成四组集合，未解析引用与占位函数均为 0。以下为文件摘要，和入口映射摘要分开记录。
+
+| 集合 | kernel.macho SHA-256 |
+| --- | --- |
+| bad-kat | `e3ab535d81783600e11587b738b75f0f9c130183e5cc1aba2471199b137c8d14` |
+| software | `bccf2b15f718edfc80ccbf245a6f4418ca6f32f1bfef11afe6bc4a7cf4c3b332` |
+| bad-kat-service | `17b3f83f6c64a3b58979344d16daa76e887a94d7f71495c70680537f73847768` |
+| software-service | `4d62d1ebb3f6e9b7b28be22c78e7609fa53b29d1f8494dc08850566c4a4e2712` |
+
+**QEMU 直启**。在内核树 `6efa956` 使用 `python scripts/dev.py provider out/v09/beta6/52473104112 --usb out/strict/usb --json`。报告 `out/dev/20261229T081546.328393Z/provider.json` 四组符合预期。与 #8 的 `out/dev/20261229T074142.584829Z` 逐组比较，原始日志均只变了一行映射内核摘要，dev.py diff 仅报告 image4_entry_kernel_sha256 变化，见验收目录 diff-vs-8.json。正常组自检成功、注册并解除等待。两个 bad-kat 组均拒绝注册。software-service 在 IOKit.cpp:45 复现 magazine 7。四组均保持 CSR 0，未观察到 nonce 请求。
+
+**回归与范围**。`out/dev/20261229T081258.837421Z/summary.json` 通过 96 项单测和七组历史包回归，七组均 unchanged。仅四组 provider 使用 #9 的集合。没有复跑主线独立清单实验，没有上板，没有更换 beta.6 实机输入或放宽任何固定摘要。尚未验证 nonce 加密或实际载荷授权。

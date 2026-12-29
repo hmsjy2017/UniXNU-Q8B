@@ -16,7 +16,8 @@
 | 历史模拟 · beta.5 | 签名通过，dyld 进入 EL0。PID 1 写出 292 字节。IOAESAccelerator 在采样点的实例计数为 0，见 [Ignition 读取等待](evidence/Q8B-ignition.md)。 |
 | 系统观测 | [独立 62 文件卷，两组各 120 秒](evidence/Q8B-syslogd.md)。自检失败组停在 gate，正常组进入 Ignition 轮询，结束时均仅见 kernel_task 与 launchd。 |
 | 回归 | [一键回归](README.md#一键开发与回归)通过 96 项单元测试和 7 组 ARM64 QEMU 对照，组内比较无差异。beta.4 仍复现 9/0x8。 |
-| 驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
+| 驱动对象 | [第 9 次构建](evidence/Q8B-ignition.md#第-9-次原生构建)的 5 个 ZIP 校验通过。四组 QEMU 与 #8 同组日志仅映射内核摘要变化，software-service 仍为 magazine 7。 |
+| 历史驱动对象 | [Actions #7 与本地复核](evidence/Q8B-ignition.md#独立驱动对象)通过 285 个认证槽与 11 个家族导入检查。[第 8 次构建的四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)已复测，软件密钥正常组解除服务等待。 |
 
 ## 启动进度
 
@@ -118,6 +119,7 @@
 
 | 日期 | 版本 | 本次变化 | 剩余问题 |
 | --- | --- | --- | --- |
+| 2026-12-29 | [SoftwareAES #9 验收](evidence/Q8B-ignition.md#第-9-次原生构建) | 预链接与四组直启模拟符合预期，无新实机包。 | 未到达 nonce 请求 |
 | 2026-12-29 | 固件实测与入口回验 | [实机和模拟分开核对](evidence/Q8B-ignition.md#固件探针实机与内核交接)。Q8B 的 Linux 分支有 QSEECOM 客户端，未见启动 nonce 接口。 | 缺受信服务及实际启动集合的授权依据 |
 | 2026-12-29 | 固件探针 v1 | [单独的 ARM64 EFI](evidence/Q8B-ignition.md#只读固件检查)已通过 QEMU。七组内核和四组驱动对照无变化。 | 实机协议、启动集合授权与受信任 nonce 操作未确认 |
 | 2026-12-29 | 卷标识 | 固定恢复盘两个超级块的 UUID 一致。修正 ADT 三处卷标识后，QEMU 首次清单查询仍返回 7。 | 无系统卷认证或新实机结果 |

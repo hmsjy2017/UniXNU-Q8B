@@ -2,13 +2,13 @@
 
 2026-12-29 快照 · 代码基线 `9b45426` · `port/q8b-kernel` · Dragon Q8B / SC8280XP · macOS 27.3 / 26C5035r / arm64e / 16 KiB
 
-**先查 [SoftwareAES 原生构建 #9](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112)，不要重复触发。** 2026-12-29 08:02 UTC 查询时，唯一的原生任务正在运行，产物数为 0。由主线 AES 会话跟进。若该会话已结束，接手人按[第 9 次构建验收](#第-9-次构建验收)继续。
+**[SoftwareAES 原生构建 #9](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 已成功，五份产物和四组 QEMU 对照均已核验。** [验收记录](Q8B-ignition.md#第-9-次原生构建)包含本地目录和逐组差异。直接复用内核树的 `out/v09/beta6/52473104112`，无需重新触发或下载。普通组解除服务等待，保留 Image4 匹配时仍为 magazine 7。#9 没有生成 USB 包。
 
 **暂不需要重复上板。** beta.6 实机停在 Image4 magazine 7。选择器 2212 的失败只见于主线独立清单实验。要推进认证，先核实实际启动集合的授权来源和受信任的运行期 nonce 服务。保留缺失输入、错误自检和不支持密钥的对照。
 
 ## 发给接手会话
 
-> 请接手 UniXNU-Q8B 内核与 SoftwareAES 方向，使用已有的 UniXNU-Q8B-kernel 工作树和 port/q8b-kernel 分支。Windows 用 pwsh 7+，先确认版本，读该树 AGENTS.md 和 evidence/Q8B-kernel-handoff.md，再运行 python scripts/dev.py context --json 和内核树的 doctor。先检查三个工作树的新提交与未提交改动，核对 Actions 52473104112 和主线 AES 会话的进度，避免重复构建、清单和用户态工作。负责内核、Image4、启动认证、驱动和 Actions，优先解决实际启动集合授权与 nonce 服务。保留认证与拒绝机制，复用缓存，按阶段测试、diff、回归、更新记录并提交。内核分支允许推送和按需触发 Actions。普通 AES 遵守下文的临时分支范围，保留 main 的本地改动。自主推进到需要新资料或新实机证据时，说明缺什么以及验证标准。不要重测同一终点。
+> 请接手 UniXNU-Q8B 内核与 SoftwareAES 方向，使用已有的 UniXNU-Q8B-kernel 工作树和 port/q8b-kernel 分支。Windows 用 pwsh 7+，先确认版本，读该树 AGENTS.md 和 evidence/Q8B-kernel-handoff.md，再运行 python scripts/dev.py context --json 和内核树的 doctor。先检查三个工作树的新提交与未提交改动，复用已核验的 Actions 52473104112 并核对主线 AES 会话的进度，避免重复构建、清单和用户态工作。负责内核、Image4、启动认证、驱动和 Actions，优先解决实际启动集合授权与 nonce 服务。保留认证与拒绝机制，复用缓存，按阶段测试、diff、回归、更新记录并提交。内核分支允许推送和按需触发 Actions。普通 AES 遵守下文的临时分支范围，保留 main 的本地改动。自主推进到需要新资料或新实机证据时，说明缺什么以及验证标准。不要重测同一终点。
 
 [工作树](#开始前核对) · [启动证据](#证据与判断) · [认证待办](#下一步与验收) · [内核复现](#内核复现与缓存) · [普通 AES](#普通-softwareaes) · [构建验收](#第-9-次构建验收)
 
@@ -124,7 +124,11 @@ python out/UniXNU/scripts/porting-record.py check --device .
 
 ## 第 9 次构建验收
 
-在 [hmsjy2017/UniXNU-Q8B 的运行 52473104112](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 查看最新状态、任务和产物。工作流 `.github/workflows/q8b.yml`，参数 `mode=prelink`、`aes_object=true`、`aes_link=true`。如失败，先看首个失败步骤与 Q8B-logs。只在运行成功且确认没有另一会话跟进后开展下列验收。
+**已完成。** 内核树 `out/v09/beta6/52473104112/audit.json` 记录下载摘要和对象复核，`diff-vs-8.json` 记录相对 #8 的变化。新集合的实测报告在内核树 `out/dev/20261229T081546.328393Z/provider.json`。如需复测，在内核树运行 `python scripts/dev.py provider out/v09/beta6/52473104112 --usb out/strict/usb --json`。保留 #8 的实机包固定摘要和两个版本的独立目录。
+
+以下为主树从零重建的备用步骤，只有现有缓存无法复用时才需要。原计划的 `$w/native` 与本次内核树的验收目录不同。
+
+在 [hmsjy2017/UniXNU-Q8B 的运行 52473104112](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 查看最新状态、任务和产物。工作流 `.github/workflows/q8b.yml`，参数 `mode=prelink`、`aes_object=true`、`aes_link=true`。如失败，先看首个失败步骤与 Q8B-logs。重建前先确认其他会话没有进行同一工作。
 
 ### 1. 定位临时源码和输出目录
 
