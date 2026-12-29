@@ -119,3 +119,20 @@ Q8B 目前只有：
 - 本轮仅完成参考仓库克隆、方案核对与移植清单，尚未修改 Q8B kernel/board/volume；因此明天实机若直接使用旧 beta.6 包，仍会在 Image4 magazine 7 失败，需先完成 owner 内核补丁、board/ADT 策略、owner 卷组和新实机包。
 - Pad 2 Pro 方案的 Q8B 移植是新一层工作，不是仅配置 `boot-manifest-hash`；需要内核补丁构建与完整卷组准备。
 - 参考路径：`out/references/onepluspad-2pro-macos`；状态/TODO 更新见 `evidence/Q8B-support-status-todo.md`。
+
+## 7. 2026-12-30 落地评估（用户已确认硬件/启动模型后）
+
+- 固定版本 UniXNU（32f40716）已自带以下可复用资产：
+  - `patches/xnu-12377/offline-owner-{boot-manifest,cache-carrier,root-binding-audit,root-crypto-probe,systemos-mount,z-air-init}.patch`；
+  - `components.toml` 中的 `VerifiedRoot`、`RamBlock`、`VirtioMmioBlock` 组件定义；
+  - arm64e profile 已包含 `native-4k-shared-region-slide.patch` 与 `shared-region-size.patch`，无需重复添加 shared-region-size。
+- Q8B 当前差距（仍需修改）：
+  - `board.toml` `[components] include` 只有 `ArmDTPlatform/ArmCpu/XnuPrelink/DarwinBoot`，未包含 `VerifiedRoot/RamBlock/VirtioMmioBlock`；
+  - `configs/q8b_*_defconfig` 没有 `CONFIG_XNU_OWNER_CACHE_MOUNT` / `CONFIG_XNU_OWNER_BOOT_MANIFEST` / `CONFIG_XNU_OWNER_DATA_MOUNT` 等开关；
+  - `board.toml` §ADT 仍是 `lp-sip1=0` 且无 `lp-sip0=2`、无 48 字节全零 `boot-manifest-hash`、无 `owner-preboot-uuid` / `boot-uuid`；
+  - `scripts/report.py` 当前显式断言 `lp-sip0 == bytes(8)`、`lp-sip1 == 0`，`tests` 也有对应旧断言，改为 owner 开发策略时必须同步更新；
+  - Q8B 没有 Pad 2 Pro 的 `NativeRamBlock` 数据种子和 Preboot/OS/SystemOS/Data owner 卷组 builder。
+- 两条可执行路线：
+  - **A（按用户选择，Pad 2 Pro 风格）**：移植 `0032`（零占位替换）、`0044`（卷 UUID 来自 boot-args/board）、`0008`（owner 链 scratch/UUID/开发 stub）、`0002` 中 owner root/cache/data/manifest 与 Preboot 挂载相关 hunk，启用 board/ADT 开发策略和 owner 配置；Pad 2 Pro 的 0008 在没有真实 verified block driver 时用 `native_verified_block_root_authorized()=1` / `sha384(UUID)` 的开发 stub，并在文档中明确这是开发策略，不属于 Apple 个人化/安全启动。需要同步 `report.py`/测试并准备卷组。
+  - **B（sheng-core VerifiedRoot 风格）**：把六个 `offline-owner-*` patch 加入 Q8B device patch 序列，并引入 `VerifiedRoot` + 块设备驱动组件、真实 owner 签名 VROOT 策略与卷 UUID；Q8B 当前没有真实 UFS/块设备驱动，`RamBlock/VirtioMmioBlock` 只能覆盖 QEMU/内存卷，实机仍缺持久存储驱动。
+- 下一步优先级：先按路线 A 形成 Q8B 最小 owner 补丁集（先不覆盖 current beta.6/旧 QEMU 输入），在 `configs/q8b_prelink_defconfig` 打开 owner 开关并更新 `board.toml`/`report.py`/相关测试；用 `scripts/check-xnu.py` 检查补丁可应用后触发 macOS arm64e 构建；同时准备 Q8B owner 卷组镜像/ADT 字段和新实机包。未完成构建与 QEMU/实板验证前，不把任何开发 stub 结果当作安全启动或实机通过。
