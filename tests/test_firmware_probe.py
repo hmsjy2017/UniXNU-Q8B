@@ -63,6 +63,21 @@ class FirmwareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.check_pe(image[:300])
 
+    def test_firmware_template_is_private(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            bios = folder/'a,b.fd'
+            src = folder/'template.fd'
+            src.write_bytes(b'original')
+            self.assertEqual(probe.firmware_args(folder, bios, None), ['-bios', str(bios)])
+            cmd = probe.firmware_args(folder, bios, src)
+            self.assertIn('readonly=on,file=', cmd[1])
+            self.assertTrue(cmd[1].endswith('a,,b.fd'))
+            self.assertNotIn(str(src), ' '.join(cmd))
+            self.assertEqual((folder/'vars.fd').read_bytes(), b'original')
+            (folder/'vars.fd').write_bytes(b'changed')
+            self.assertEqual(src.read_bytes(), b'original')
+
     def test_package(self):
         def build(root, folder):
             app = folder/'usb'/probe.EFI

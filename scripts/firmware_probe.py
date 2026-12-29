@@ -81,6 +81,15 @@ def build(root, folder):
     return hashlib.sha256(app.read_bytes()).hexdigest()
 
 
+def firmware_args(folder, bios, variables):
+    if not variables:
+        return ['-bios', str(bios)]
+    # Only a fresh copy of the AAVMF template may receive writes from QEMU.
+    shutil.copyfile(variables, folder/'vars.fd')
+    return ['-drive', 'if=pflash,format=raw,readonly=on,file='+bios.as_posix().replace(',', ',,'),
+            '-drive', 'if=pflash,format=raw,file=vars.fd']
+
+
 def boot(folder):
     qemu = shutil.which('qemu-system-aarch64')
     if not qemu:
@@ -89,12 +98,22 @@ def boot(folder):
                else Path('/usr/share/qemu-efi-aarch64/QEMU_EFI.fd'))
     bios = Path(os.environ.get('QEMU_EFI', default)).resolve(strict=True)
     log = folder/'firmware.log'
-    cmd = [qemu, '-machine', 'virt,gic-version=3', '-cpu', 'max', '-accel', 'tcg', '-m', '768',
-           '-bios', str(bios), '-nodefaults', '-display', 'none', '-serial', 'file:firmware.log',
+    variables = os.environ.get('QEMU_EFI_VARS')
+    cmd = [qemu, '-machine', 'virt,gic-version=3', '-cpu', 'max', '-accel', 'tcg', '-m', '1024',
+           '-device', 'virtio-rng-pci', '-nodefaults', '-display', 'none', '-serial', 'file:firmware.log',
            '-nic', 'none', '-no-reboot', '-monitor', 'none',
            '-drive', 'if=none,file=fat:usb,format=raw,readonly=on,id=disk',
            '-device', 'virtio-blk-pci,drive=disk']
+    cmd.extend(firmware_args(folder, bios, variables))
     # The probe waits for user input. A timeout alone never counts as success.
+    try:
+        return run_vm(folder, cmd, log)
+    finally:
+        if variables:
+            (folder/'vars.fd').unlink(missing_ok=True)
+
+
+def run_vm(folder, cmd, log):
     with subprocess.Popen(cmd, cwd=folder, stdin=subprocess.DEVNULL) as vm:
         try:
             deadline = time.monotonic()+60

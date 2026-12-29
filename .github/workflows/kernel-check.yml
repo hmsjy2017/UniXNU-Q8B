@@ -65,6 +65,9 @@ jobs:
           persist-credentials: false
           sparse-checkout: MdePkg/Include
       - name: Test UEFI status handling and boot the standalone probe
+        env:
+          QEMU_EFI: /usr/share/AAVMF/AAVMF_CODE.secboot.fd
+          QEMU_EFI_VARS: /usr/share/AAVMF/AAVMF_VARS.fd
         run: |
           include=out/mu-6500085/MdePkg/Include
           clang -fshort-wchar -Wall -Wextra -Werror -isystem "$include" -isystem "$include/X64" tests/firmware_mock.c -o out/firmware-mock
