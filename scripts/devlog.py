@@ -77,6 +77,10 @@ def analyze(text):
         if line.startswith(('Image4 IODTNVRAM=', 'Image4 krn.zine=', 'Image4 chosen=', 'Image4 csr_config=')):
             for key, value in re.findall(r'([\w.-]+)=(\w+)', line):
                 facts['image4_'+key] = int(value) if value.isdecimal() else value
+        if identity := re.fullmatch(r'Image4 adt_volume_uuid=([A-F0-9-]{36})', line):
+            facts['image4_adt_volume_uuid'] = identity[1]
+        if root := re.fullmatch(r'Image4 root_path=([A-Za-z0-9_:,]+)', line):
+            facts['image4_root_path'] = root[1].split(',')
         if order := re.fullmatch(r'Image4 handoff_order=([A-Za-z0-9_,]+)', line):
             facts['image4_handoff_order'] = order[1].split(',')
         if site := re.fullmatch(r'Image4 panic_site=(IOKit\.cpp:\d+)', line):

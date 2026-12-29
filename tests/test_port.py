@@ -3,14 +3,58 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from uuid import UUID
 from fixture import fixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import report
 from report import decode
+import md0_identity as md0
 
 
 class Port(unittest.TestCase):
+    def test_volume_superblocks(self):
+        def block(xid, uid=None):
+            sb = bytearray(4096)
+            struct.pack_into('<QQII', sb, 8, 1026, xid, 13, 0)
+            if uid is None:
+                struct.pack_into('<4sIQ', sb, 32, b'NXSB', 4096, 3)
+            else:
+                sb[32:36] = b'APSB'
+                sb[240:256] = UUID(int=uid).bytes
+                sb[704:715] = b'Q8BRestore\0'
+            sb[:8] = md0.checksum(sb)
+            return sb
+
+        nx, latest, old = block(5), block(5, 1), block(4, 1)
+        disk = nx + latest + old
+        self.assertEqual(md0.single_volume(disk), str(UUID(int=1)))
+        with self.assertRaisesRegex(ValueError, 'unexpected md0'):
+            md0.disk_uuid(disk)
+        for invalid in (disk[:-1], nx+latest+block(4, 2), nx+old+old, nx+block(5, 0)+old,
+                        nx+latest+old[:-1]+b'x', bytes(4096)+latest+old):
+            with self.assertRaises(ValueError):
+                md0.single_volume(invalid)
+
+    def test_volume_binding(self):
+        with tempfile.TemporaryDirectory() as out:
+            report.generate(report.parse(fixture()), Path(out), False, '1', trust=True)
+            tree = (Path(out)/'kernel.macho.adt').read_bytes()
+        uid = str(UUID(int=123)).upper()
+        with patch.object(md0, 'disk_uuid', return_value=uid):
+            self.assertFalse(md0.audit(tree, b'', {})['md0_uuid_matches'])
+            bound, volume = md0.bind(tree, b'')
+            self.assertEqual(volume, uid)
+            self.assertTrue(md0.audit(bound, b'', dict(md0_volume_uuid=uid))['md0_uuid_matches'])
+            self.assertEqual(bound.replace(uid.encode(), md0.PROFILE_UUID.encode()), tree)
+            with self.assertRaisesRegex(ValueError, 'metadata'):
+                md0.audit(bound, b'', {})
+            for invalid in [bound, tree.replace(md0.PROFILE_UUID.encode(), uid.encode(), 1),
+                            tree.replace(b'manifest-properties', b'boot-manifest-hash\0')]:
+                with self.assertRaises(ValueError):
+                    md0.bind(invalid, b'')
+
     def test_adt(self):
         for smp in (False, True):
             with self.subTest(smp=smp), tempfile.TemporaryDirectory() as out:

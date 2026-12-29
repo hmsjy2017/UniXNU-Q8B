@@ -151,11 +151,13 @@ def board_inputs(usb, meta, actual, original_cache):
     require(bundle == static_bundle(original_cache) and meta['static_trust_cache_sha256'] == STATIC_SHA,
             'wrong beta.6 static trust cache')
     tree = root_policy(pinned(kernel.with_suffix('.macho.adt').read_bytes(), meta['adt_sha256'], 'beta.6 ADT'))
+    import md0_identity
+    identity = md0_identity.audit(tree, (base/entry['initrd']).read_bytes(), meta)
     chosen = decode(tree)['chosen']
     proxy = pinned(chosen['nvram-proxy-data'], EMPTY_CHRP, 'empty CHRP bank')
     require(chosen['memory-map'] == {'RAMDisk': bytes(16), 'TrustCache': bytes(16)},
             'unexpected beta.6 handoff slots')
-    return dict(version=IMAGE4.version, adt_before_relocation_sha256=meta['adt_sha256'],
+    return dict(**identity, version=IMAGE4.version, adt_before_relocation_sha256=meta['adt_sha256'],
                 disk_sha256=disk, static_cache_matches_original_bundle=True,
                 lp_sip1=0, empty_nvram_proxy_bytes=len(proxy),
                 boot_manifest_hash_present='boot-manifest-hash' in chosen,

@@ -30,9 +30,11 @@ v0.1 至 v0.3 已在 Q8B 上完成固件探测、EL1 交接和启动核定时器
 python scripts/dev.py board-probe out/v09/beta6/52345175600/software-service --json
 ```
 
+新包名含 `md0-UUID`。[卷标识对照](evidence/Q8B-ignition.md#恢复盘卷标识与挂载后的认证分支)修正了 ADT 与恢复盘不一致的问题，QEMU 终点未变。原包保持不变，两个版本的菜单相同，使用文件名和摘要区分。现阶段无需重测。
+
 成功后按返回的 `archive` 查找 ZIP，或使用同一目录的 `usb/EFI`。此命令只写本地输出，未写入物理测试盘。按[实机说明](ci/APFS-image4.txt)操作。QEMU 直接启动内核，不覆盖 UEFI 交接。该诊断与 beta.5 的 dyld 对照分开验收。
 
-[离线票据核对](evidence/Q8B-ignition.md#beta6-实机验证)也可直接接收该包的 `usb` 根目录。使用 `python scripts/dev.py image4 <USB目录> --json` 检查部署前载荷，结果中的 `staged_usb` 不依赖旧 beta.5 ADT。核对通过仅表示输入符合诊断预期，授权状态另见 `boot_authenticated`。
+[离线票据核对](evidence/Q8B-ignition.md#beta6-实机验证)也可直接接收该包的 `usb` 根目录。使用 `python scripts/dev.py image4 <USB目录> --json` 检查部署前载荷，结果中的 `staged_usb.md0_uuid_matches` 比对实际 APFS 卷与设备树，原包为 false，修正包为 true。核对通过仅表示输入符合诊断预期，授权状态另见 `boot_authenticated`。
 
 ## 一键开发与回归
 

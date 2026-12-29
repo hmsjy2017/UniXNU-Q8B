@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import q8b_aes as aes
 from q8b_aes_link import adapters
-from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, check_handoff, check_panic_site, trace_inputs
+from qemu_provider import MAGAZINE_KEY, NODE_GET, NVRAM_GET, WAIT, check_events, check_handoff, check_panic_site, check_root_path, trace_inputs
 from devlog import analyze
 
 
@@ -38,6 +38,21 @@ def example():
 
 
 class Provider(unittest.TestCase):
+    def test_ramdisk_policy_branch(self):
+        sites = dict(enumerate(['SecureRootName', 'ramdisk', 'root_branch_end', 'rootauth_result']))
+        def trace(*pairs):
+            return ''.join(f'PC={pc:016x} X00={val:016x}\n' for pc, val in pairs)
+
+        platform = (0, 0xe00002c7)
+        with redirect_stdout(io.StringIO()) as out:
+            check_root_path(trace(platform, (1, 1), (2, 1)), sites)
+            self.assertEqual(analyze(out.getvalue())['observations']['image4_root_path'][0],
+                             'SecureRootName:0xe00002c7')
+            for invalid in [trace((0, 0), (1, 1), (2, 1)), trace(platform, (1, 0), (2, 1)),
+                            trace(platform, (1, 1), (3, 0), (2, 1)), trace(platform, (1, 1))]:
+                with self.assertRaises(ValueError):
+                    check_root_path(invalid, sites)
+
     def test_init_boundary(self):
         names = ('mount', 'mount_return', 'IOSecureBSDRoot', 'bsd_utaskbootstrap',
                  'load_init_program', 'load_init_program_at_path', 'Image4_start', 'manifest_lookup')

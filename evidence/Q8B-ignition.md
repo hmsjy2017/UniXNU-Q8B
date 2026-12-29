@@ -250,3 +250,30 @@ python scripts/dev.py volumes --userdata userdata-root.img --json
 - 不挂载、不刷写。单卷检查连续的逻辑字节，重算整卷 SHA-256 和逐块摘要表的 SHA-256。组合文件只接受参考工具生成的规范 SHNGROOT v1 卷布局或 v2 卷加 .vroot 表布局，拒绝未知对象和无所属卷的表。App 可选。
 - `os_systemos_verified` 表示两份卷内容均符合参考头。`os_systemos_tables_verified` 还要求在组合文件内读到两份匹配的独立表。只有头时两项均为 false。即使两项均通过，也无法证明运行中的设备、重链接内核、ADT 和 Image4 启动授权。工具始终不发布交接数据。
 - 实际记录见 `out/dev/20261229T050629.126599Z/volumes.json`。以 beta.6 的 restore-md0.apfs 作 OS 输入返回 wrong logical image size。v1/v2 的正向及损坏测试使用合成数据。同目录 summary.json 通过 75 项单测和七组 QEMU，逐组 diff 均为 unchanged。未新增实机结论。
+
+### 恢复盘卷标识与挂载后的认证分支
+
+2026-12-29 · **仅主机和 QEMU。** 固定 beta.6 恢复盘的 SHA-256 未变。对 4096 字节 APFS 块核验 NXSB 和 APSB 校验和。两份 Q8BRestore 超级块的对象号均为 1026，事务号为 4 和 5，最大值与容器一致。只对已固定整盘摘要的单卷测试镜像使用该检查，不用于通用 APFS 挂载或封印验证。
+
+| 输入 | ADT 中三处卷标识 | 与实际 md0 相符 | QEMU |
+| --- | --- | --- | --- |
+| 原包 | 84581E99-85BE-4957-AC53-2947E887B3E4 | 否，来自完整 OS 配置 | magazine 7 |
+| 原包仅内存中修正 | BB0CE89F-BF9C-4E60-962F-8BE836A8F08B | 是 | magazine 7 |
+| 新打包 | BB0CE89F-BF9C-4E60-962F-8BE836A8F08B | 是 | magazine 7 |
+
+沿用同版 profile 的单卷命名约定，修正 /chosen 的 boot-uuid、apfs-preboot-uuid 及 root-matching 中的 IOMedia UUID。未建立 Preboot 卷。没有修改 APFS、内核、CSR、清单或信任缓存。重新解析 ADT 后要求除此之外每个字段与输入相同。实机照片对应旧诊断阶段，不能用于验证修正包。
+
+```powershell
+$kit = (Get-Item out/XnuPrelink-0ac4483f0ae82dda136c6fb831e43ddeb7924c30).FullName
+$usb = 'out/dev/20261229T043446.474125Z/usb'
+python tests/qemu_provider.py --board --usb $usb --kit $kit > original.log
+python tests/qemu_provider.py --board --usb $usb --kit $kit --bind-md0 > bound.log
+python scripts/dev.py diff original.log bound.log
+```
+
+- `out/dev/20261229T051330.075406Z/` 的 original 与 bound 使用同一原包，diff 仅改变 image4_adt_volume_uuid。bound 和 restaged 日志一致。独立重新打包会刷新随机输入，因此保留同一原包的内存对照。
+- 在 [IOSecureBSDRoot](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/bsddev/IOKitBSDInit.cpp#L1042-L1065) 内，平台调用 SecureRootName 返回 [kIOReturnUnsupported](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/iokit/IOKit/IOReturn.h#L154)（0xe00002c7）。IOSecureBSDRoot 自身没有返回值。核对当前指令和调用目标后，QEMU 记录 [bsd_init](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/bsd_init.c#L934-L954) 的 bsd_rooted_ramdisk 返回 1，直接到分支汇合处。未进入此处的系统卷封印检查。没有观测到 FSIOC_KERNEL_ROOTAUTH 成功或失败。此结果限于 md0，不能外推到真实系统盘。
+- 四组驱动对照 `out/dev/20261229T051306.203581Z/provider.json` 与 045524 轮逐组 diff 只增加 image4_root_path。完成缓冲区类型修复后，`out/dev/20261229T051508.599473Z/summary.json` 通过 78 项单测及 7 组 QEMU，组内比较均为 unchanged。
+- 最终本地包及离线报告在 `out/dev/20261229T051511.683869Z/`，ZIP SHA-256 为 `3a0c3c738254879dd853a3705cb46f2c4f71e45bb153987aa0552f39aad420cb`。已回读 ZIP 和复核载荷。与 bound 对比 unchanged，boot_authenticated、handoff_written、hardware_verified 均为 false。无需再测同一终点。
+
+**剩余阻塞**　实际启动集合需要受支持的验证方，在首次查询前对本机内核、ADT 及启动介质给出可验证的授权结果。完整的同版 OS 和 SystemOS 可独立推进卷核对，不能单独满足此前提。保留原始认证路径和失败行为。

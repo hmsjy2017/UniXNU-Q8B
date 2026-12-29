@@ -314,7 +314,7 @@ def board_probe(args, env):
             raise ValueError('unexpected QEMU outcome, see '+display(log))
         if 'Image4 csr_config=0' not in log.read_text().splitlines():
             raise ValueError('expected CSR zero')
-        package = Path(tmp)/'Q8B-v0.9.0-beta.6-Image4-965cdd9-USB.zip'
+        package = Path(tmp)/'Q8B-v0.9.0-beta.6-Image4-965cdd9-md0-UUID-USB.zip'
         digest = archive(usb, package)
         usb.rename(folder/'usb')
         package.rename(folder/package.name)

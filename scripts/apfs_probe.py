@@ -135,6 +135,10 @@ def stage(source, dest, image, probe=EMPTY, *, static_cache=None):
             if probe in (STATIC, IMAGE4):
                 cache.write_bytes(static_bundle(static_cache))
                 tree.write_bytes(add_static_slot(tree.read_bytes()))
+                if probe == IMAGE4:
+                    from md0_identity import bind
+                    bound, info['md0_volume_uuid'] = bind(tree.read_bytes(), (target/probe.path).read_bytes())
+                    tree.write_bytes(bound)
                 info.update(static_trust_cache_sha256=STATIC_SHA)
         info.update(adt_sha256=sha(tree), lp_sip1=0,
                     package_version=probe.version, kernel_version='0.8', ramdisk_bytes=probe.size,

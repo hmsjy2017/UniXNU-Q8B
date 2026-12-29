@@ -64,6 +64,37 @@ def check_events(log, sym, call, positive, magazine=False):
 INIT_STOPS = ('_load_init_program', '_load_init_program_at_path')
 
 
+def root_sites(kc, sym):
+    # Pinned Q8B 26C5035r call sites. The platform call returns IOReturn,
+    # IOSecureBSDRoot itself is void. Observe the ramdisk branch separately.
+    secure = sym['_IOSecureBSDRoot'] + 0xb8
+    bsd = sym['_bsd_init']
+    require(kc.read(secure-4, 8) == bytes.fromhex('10093fd7f40300aa') and
+            kc.read(bsd+0xa2c, 48) == bytes.fromhex(
+                '4bfdff97600100374611049420010037a00240f961068d528100b072'
+                '020080d203008052e40313aa8e69f697000a0035'), 'revalidate root policy call sites')
+    for offset, name in [(0xa2c, '_bsd_rooted_ramdisk'), (0xa34, '_imageboot_desired'), (0xa54, '_VNOP_IOCTL')]:
+        target = bsd + offset
+        require(kc.read(target, 4) == struct.pack('<I', 0x94000000 | (((sym[name]-target)//4) & 0x3ffffff)),
+                'unexpected root call to '+name)
+    return {secure: 'SecureRootName', bsd+0xa30: 'ramdisk', bsd+0xa38: 'imageboot',
+            bsd+0xa58: 'rootauth_result', bsd+0xa5c: 'root_branch_end'}
+
+
+def check_root_path(log, sites):
+    events = []
+    for block in log.split('PC=')[1:]:
+        name = sites.get(int(block[:16], 16))
+        if name is None:
+            continue
+        reg = re.search(r'X00=([0-9a-f]{16})', block)
+        require(reg, 'missing root policy register')
+        events.append((name, int(reg[1], 16) & 0xffffffff))
+    print('Image4 root_path=' + ','.join(f'{name}:{v:#x}' for name, v in events), flush=True)
+    require(events == [('SecureRootName', 0xe00002c7), ('ramdisk', 1), ('root_branch_end', 1)],
+            'unexpected md0 root authentication path')
+
+
 def check_handoff(log, watch, magazine):
     """Compare the first Image4 lookup with the init-program boundary."""
     order = []
@@ -183,12 +214,13 @@ def observe(cpu, sym, text, positive, magazine, poll):
     require(state(cpu, sym)[-1] == 0, 'unexpected hardware key use')
 
 
-def run(usb, candidate, work):
+def run(usb, candidate, work, *, bind_md0=False):
     from kc_image import Image
     from fileset_emit import prelink_info
     meta = json.loads(((candidate or usb)/'build.json').read_text())
     variant = meta['provider']
-    checkpoints, kc = prepare(usb, work, STATIC if candidate else IMAGE4, candidate=candidate)
+    checkpoints, kc = prepare(usb, work, STATIC if candidate else IMAGE4,
+                              candidate=candidate, bind_md0=bind_md0)
     entries = prelink_info(kc)[1]['_PrelinkInfoDictionary']
     service_metadata = next(e for e in entries if e['CFBundleIdentifier'] == 'com.apple.security.Image4')
     matching = 'Image4' in service_metadata.get('IOKitPersonalities', {})
@@ -226,7 +258,8 @@ def run(usb, candidate, work):
     handoff.update({sym['_vfs_mountroot']: 'mount', sym['image4_start']: 'Image4_start',
                     sym['_image4DeviceGetBootManifestHash']: 'manifest_lookup'})
     handoff.update({pc: 'mount_return' for pc, name in checkpoints.items() if name == '_vfs_mountroot returned'})
-    watch = sorted(set(watch).union(handoff))
+    roots = root_sites(kc, sym)
+    watch = sorted(set(watch).union(handoff, roots))
     log = work/'service.log'
     cmd = vm_command() + ['-monitor', 'none', '-gdb', 'stdio', '-S', '-d', 'cpu', '-D', log.name,
                           '-dfilter', ','.join(f'{pc:#x}+4' for pc in watch)]
@@ -240,6 +273,7 @@ def run(usb, candidate, work):
             if vm.poll() is None:
                 vm.kill()
     trace_log = log.read_text()
+    check_root_path(trace_log, roots)
     check_handoff(trace_log, handoff, magazine)
     check_events(trace_log, sym, call, variant == 'software', magazine)
     print('PASS  expected provider outcome', variant, 'Image4 matching:', matching)
@@ -250,9 +284,10 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('candidate', nargs='?', type=Path)
     mode.add_argument('--board', action='store_true', help='boot the staged beta.6 payloads as supplied')
+    parser.add_argument('--bind-md0', action='store_true', help='compare original beta.6 with only ADT volume selectors updated in memory')
     parser.add_argument('--usb', type=Path, default=Path('out/v09/beta5/usb'))
     parser.add_argument('--kit', type=Path, required=True)
     args = parser.parse_args()
     select_kit(args.kit)
     with tempfile.TemporaryDirectory() as tmp:
-        run(args.usb, args.candidate, Path(tmp))
+        run(args.usb, args.candidate, Path(tmp), bind_md0=args.bind_md0)

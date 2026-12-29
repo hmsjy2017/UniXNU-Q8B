@@ -63,7 +63,7 @@ def handoff(tree, disk_pa, disk_size=MD0_SIZE, cache_size=0):
     return tree
 
 
-def prepare(usb, work, probe=None, *, candidate=None, service_image=None):
+def prepare(usb, work, probe=None, *, candidate=None, service_image=None, bind_md0=False):
     from kc_image import Image
     meta = json.loads((usb/'build.json').read_text())
     base = usb/'EFI/UniXNU'
@@ -71,9 +71,10 @@ def prepare(usb, work, probe=None, *, candidate=None, service_image=None):
     disk_path = probe.path if probe else MD0_PATH
     cache = b''
     cache_path = base/'Payloads/kernel.macho.trustcache'
+    tree = (base/'Payloads/kernel.macho.adt').read_bytes()
+    require(not bind_md0 or probe == IMAGE4, 'UUID comparison requires the original board probe')
     if probe == IMAGE4:
         require(candidate is None and service_image is None, 'board probe cannot substitute payloads')
-        tree = (base/'Payloads/kernel.macho.adt').read_bytes()
         require(hashlib.sha256(root_policy(tree)).hexdigest() == meta['adt_sha256']
                 and meta['lp_sip1'] == 0, 'board ADT mismatch')
     if probe in (STATIC, IMAGE4):
@@ -117,10 +118,15 @@ def prepare(usb, work, probe=None, *, candidate=None, service_image=None):
             STORAGE.union(ROOTS) <= set(meta['members']), 'wrong md0 collection')
     if probe == IMAGE4:
         check_board_input(meta, meta['sha256'], meta['ramdisk_sha256'])
+        import md0_identity
+        identity = md0_identity.audit(tree, disk, meta)
+        volume = identity['adt_volume_uuid']
+        if bind_md0:
+            tree, volume = md0_identity.bind(tree, disk)
+        print('Image4 adt_volume_uuid=' + volume, flush=True)
     info = check_collection(data, meta['members'])
     kc = Image(data)
     kernel = Image(data, kc.entries[KERNEL][1])
-    tree = (base/'Payloads/kernel.macho.adt').read_bytes()
     args_pa = align(PA + info['span'])
     tree_pa = args_pa + PAGE
     disk_pa = align(tree_pa + len(tree))
