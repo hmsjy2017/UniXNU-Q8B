@@ -126,8 +126,9 @@
 
 ### P2 — 实机验证准备
 
-- [!] **P2-1 可信启动前置条件**
+- [~] **P2-1 可信启动前置条件**
   - 现状：Q8B 实板 ADT 缺 `boot-manifest-hash`、`/chosen/gid-aes-key`、`/chosen/entangle-nonce`、`manifest-properties` 为空；无 NVRAM `krn.zine`；旧 beta.6 实机/QEMU 在 Image4 magazine 首次读取返回 7。
+  - **用户确认（2026-12-30）**：Q8B 没有 bootloader 锁；接受 OnePlus Pad 2 Pro 式 owner/开发启动模型（非 Apple 安全启动）；实板可刷写、可采集日志。当前剩余工作是把 owner 内核补丁、board/ADT 开发策略（`lp-sip0=2`、`lp-sip1=1`、全零 `boot-manifest-hash`、owner UUID）和 owner 卷组实际落到 Q8B 并完成构建/QEMU 验证。
   - 需要：合法可信的启动清单/策略/NVRAM 路径（原厂签名清单或 owner 密钥策略），不得伪造身份、签名、摘要或 `boot-manifest-hash`。
   - 参考 1（sheng）：owner 私钥签名 VROOT01 策略（OS/SystemOS），内核 owner 公钥锚点验证后发布 `/chosen/boot-manifest-hash` 与 `/chosen/owner-boot-manifest-domain`。
   - 参考 2（OnePlus Pad 2 Pro，已克隆到 `out/references/onepluspad-2pro-macos`，commit `8ed68e3`）：
