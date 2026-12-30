@@ -45,11 +45,15 @@ def main():
     parser.add_argument('--virtio-archive', type=Path,
                         default=ROOT / 'out/q8b-root/drivers/virtio-mmio-block-verified-bundle/'
                                         'libVirtioMmioBlock.a')
+    parser.add_argument('--ramblock-archive', type=Path,
+                        default=ROOT / 'out/q8b-root/drivers/ram-block/libRamBlock.a')
     args = parser.parse_args()
     tree, probe, virtio = args.tree.resolve(), args.probe_archive.resolve(), args.virtio_archive.resolve()
+    ramblock = args.ramblock_archive.resolve()
     require(tree.is_dir(), 'host build tree missing')
     require(probe.is_file(), 'VerifiedRoot probe archive missing')
     require(virtio.is_file(), 'VirtioMmioBlock archive missing')
+    require(ramblock.is_file(), 'RamBlock archive missing')
 
     # 1) Q8BSoftwareAES provider objects from the host-tree compile recipe.
     work = ROOT / 'out/aes-link-root'
@@ -92,9 +96,10 @@ def main():
     require(flags and 'XNU_EXTRA_LD_ARCHIVES' in baseline, 'unexpected upstream build flags')
     env = dict(os.environ)
     env.update(
-        XNU_EXTRA_CFLAGS=flags[1] + ' -DQ8B_SOFTWARE_AES=1 -DXNU_NATIVE_VIRTIO_BLOCK=1',
+        XNU_EXTRA_CFLAGS=flags[1] + ' -DQ8B_SOFTWARE_AES=1 -DXNU_NATIVE_VIRTIO_BLOCK=1 -DXNU_NATIVE_RAM_BLOCK=1',
         XNU_EXTRA_LD_ARCHIVES=' '.join([
             '-Wl,-force_load,' + str(virtio),
+            str(ramblock),
             str(work / 'Q8BSoftwareAES.o'), str(late),
             str(work / 'methods.o'), str(work / 'addresses.o'),
             str(work / 'Q8BRamBlockStubs.o')]),
@@ -105,7 +110,7 @@ def main():
         # compile time and satisfy the trust gate with XNU_SOURCE_STORAGE; no XNU
         # source patch consumes XNU_SOURCE_STORAGE as a compile-time macro.
         XNU_SOURCE_STORAGE='1',
-        XNU_NATIVE_AES='0', XNU_NATIVE_VIRTIO_BLOCK='0', XNU_NATIVE_RAM_BLOCK='0',
+        XNU_NATIVE_AES='0', XNU_NATIVE_VIRTIO_BLOCK='0', XNU_NATIVE_RAM_BLOCK='1',
     )
     run(UP / 'unixnu', 'build', 'kernel', '--skip-prelink', *out_args, env=env)
 

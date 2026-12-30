@@ -35,8 +35,10 @@ CONFIG_XNU_OWNER_CACHE_MOUNT=y
 CONFIG_XNU_OWNER_CACHE_STARTUP=y
 CONFIG_XNU_OWNER_BOOT_MANIFEST=y
 CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
-CONFIG_XNU_NATIVE_RAM_BLOCK=n
-CONFIG_XNU_OWNER_DATA_MOUNT=n
+# NativeRamBlock carries the writable Data seed (QEMU payload RAMDisk) and the
+# owner Data mount runs before launchd; apfs-boot-shim=1 uses the Data mount.
+CONFIG_XNU_NATIVE_RAM_BLOCK=y
+CONFIG_XNU_OWNER_DATA_MOUNT=y
 CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n
 CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n
 # macOS 27.3 26C5035r OS/SystemOS volume UUIDs (from sheng policy verification.json)
