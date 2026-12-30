@@ -298,6 +298,12 @@
   - `service_processes=[]`，尚未出现 syslogd 等用户态服务。
 - 判断：PID 4 是 Apple 原厂 `apfs_boot_util`（由 launchd 启动）。之前单卷 BaseSystem 路线的分析已表明它会在 `get_apfs_node` 等待 `AppleAPFSRecovery`/完整卷组；当前 root 配置有意关闭 `OWNER_DATA_MOUNT`/`NATIVE_RAM_BLOCK`，没有 Data/VM/Preboot 卷，因此 launchd 很可能正等 apfs_boot_util 完成卷组挂载。
 - 下一步（round 75）：在 root 配置与 QEMU 载荷中启用 `NativeRamBlock` + `OWNER_DATA_MOUNT`（数据盘用当前 1 GiB 空 APFS `owner-data-q8b.raw`，或先在 WSL/macOS 上按 gaokun3 方案生成带 `/private/var` 的 seed），观察 apfs_boot_util 是否因 Data 存在而继续，或用 GDB 断点确认 PID 4 的阻塞点；同时触发 CI 用新闭包重建 root input 以便把压缩 kext 固化到最终 candidate。
+
+### round 74b：新闭包 CI 重建验证
+
+- run `52744350497`（head `2eba8f4`，`mode=kernel` + `root_probe`/`root_drivers`/`root_build`）**success**；`Q8B-root-input` artifact id 18238797184（139,016,722 字节），经 `proxy.picx.top` 下载并解压到 `out/q8b-root/input-root-52744350497/`；`native.noctf` sha256 `04e7ebb3b1ebd0e546f219125d429a3365e42599a47c5aaa91d8dd1b053b25b3`，revision `2eba8f4...`。
+- 说明：CI 的输入本身仍是 host 树产出的 native 输入（不含预链接 kext）；真正的 kext 闭包在本地 XnuPrelink 组装时由 `scripts/prelink.py dependencies()`（已更新为 17 项闭包 / 10 members）带入，已验证正常。
+- 下一步（round 75）：在 QEMU root 路线中启用 `NativeRamBlock` + `OWNER_DATA_MOUNT`（需要新的 root 配置/CI 构建：`CONFIG_XNU_NATIVE_RAM_BLOCK=y`、`CONFIG_XNU_OWNER_DATA_MOUNT=y`，并链接 `libRamBlock.a`；数据盘用 1 GiB 空 APFS 或生成带 `/private/var` 的 seed），观察 apfs_boot_util 是否继续；同时用 GDB 断点确认 PID 4 的阻塞点。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
