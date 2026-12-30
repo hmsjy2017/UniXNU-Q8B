@@ -110,6 +110,22 @@
   - artifacts：`Q8B-root-drivers` id 18220715340（491,022 字节 zip）、`Q8B-root-driver-logs` id 18220237536（492,119 字节）；本地保留副本在 `out/q8b-root/ci-52700580678/`。
 - 相关提交：`e96ac7b`（脚本+CI）、`e4b8604`（首次 `vm_map_internal.h` 尝试）、`3d341b5`（适配副本+prelude）、`f3a5335`、`693d516`（prelude 修正，成功 run）。
 - 下一步：用 `q8b_root_defconfig` 或按 gaokun3 新管线（见 `Q8B-gaokun3-reference.md`）链接 root 内核，并加入 QEMU VirtIO MMIO 设备。
+
+## CI 里程碑：q8b_root_defconfig prelink 输入构建成功（2026-12-30，run 52704541698）
+
+- `configs/q8b_root_defconfig` 已从 host 草案改为 **prelink 输入** 配置：`KERNEL_CHAINED_FIXUPS=y`、`CRYPTO_BOOTSTRAP="prelinked"`、`TRUST_CACHE_RUNTIME=y`、`VERIFIED_ROOT_PROBE=y`、`OWNER_ROOT_AUDIT/ROOT_TRUST/CACHE_MOUNT/CACHE_STARTUP/BOOT_MANIFEST/UNION_SYSTEMOS=y`；首个候选暂不启用 `OWNER_DATA_MOUNT`/`NATIVE_RAM_BLOCK` 与 display（Data seed 接入后再开）。
+- 新增 `scripts/q8b_build_root_input.py`（`q8b.yml` 新增 `root_build` 输入，需与 `mode=kernel`、`root_probe=true`、`root_drivers=true` 同用）：
+  1. 用 host 树 recipe 编译 `Q8BSoftwareAES.cpp`（`-I variants['software']`）、编译并 `audit()` `NativeAES.o`，用 `llvm-objcopy` 去掉 `__DATA,__mod_init_func` 生成 `late.o`，再用 `q8b_aes_link.adapters()` 生成/编译 `methods.o`、`addresses.o`；编译 `ci/Q8BRamBlockStubs.S`（新增 `_native_ufs_block_authenticates` 返回 -1，供 NativeVirtioBlock 弱引用解析）。
+  2. `unixnu defconfig q8b_root_defconfig` → `unixnu build kernel --skip-prelink --out out/root-prelink-host`，环境：`XNU_EXTRA_CFLAGS=默认flags -DQ8B_SOFTWARE_AES=1 -DXNU_NATIVE_VIRTIO_BLOCK=1`；`XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,<libVirtioMmioBlock.a> Q8BSoftwareAES.o late.o methods.o addresses.o Q8BRamBlockStubs.o"`；`XNU_VERIFIED_ROOT_ARCHIVE=<libVerifiedRootProbe.a>`；`XNU_SOURCE_STORAGE=1`（仅用于满足 pinned build-xnu 的 OWNER_ROOT_TRUST 门控；补丁中无 `XNU_SOURCE_STORAGE` 编译宏，实际存储为 NativeVirtioBlock 的 verified 读取）；`XNU_NATIVE_AES=0`、`XNU_NATIVE_VIRTIO_BLOCK=0`、`XNU_NATIVE_RAM_BLOCK=0`。
+  - 为何如此：pinned `build-xnu-4k-baseline.sh` 规定 `XNU_NATIVE_VIRTIO_BLOCK=1` 需要 `XNU_NATIVE_AES=1`，但 Q8B 用 Q8BSoftwareAES（`install_provider` 要求 `lookup("NativeAES") == null`，若开启 generic NativeAES personality 会冲突），因此 NativeVirtioBlock personality 通过 `XNU_EXTRA_CFLAGS` 的 `-DXNU_NATIVE_VIRTIO_BLOCK=1` 注入（`native-aes-personality.patch` 在 KernelConfigTables.cpo 中生成 `IOClass=NativeVirtioBlock`）。
+  3. 修改 `scripts/prelink.py::export(output, variant, work=None)` 支持传入新 work 目录；调用 `export(out/input-root, {variant:'software', source_sha256: PREPARED, object_sha256}, work=ROOT_WORK)`。
+- 调试：run `52703127877`（head `c23dcda`）最终链接只缺 `_native_ufs_block_authenticates`（NativeVirtioBlock 弱引用在 arm64e authenticated pointer 下仍需定义）；提交 `8ccf323` 加桩后 **run `52704541698`（head `8ccf323`）success**。
+- 产物：
+  - `Q8B-root-input` artifact id 18221293153，139,015,311 字节 zip；
+  - 日志：`Q8B-root-build-logs` id 18222401045；`root-build.log` 显示 `native.noctf` sha256 `f0b3964f64bce4eb409c161f12537332ae31595747dd23ba09e99f5f71148bdd`，`provider={variant:'software', source_sha256:'7bf55cb0d8913a83941b05ea776defe5eb194cb1c29be805fbc7e3d2c8755479', object_sha256:'0f9e4d9baf678d9544c076d46f7a92df79c6fb53fefd5c7dd1c395b8ab3a103c'}`，revision `8ccf323...`；
+  - 本地保留 `out/q8b-root/ci-52704541698/root-build.log`。
+- 相关提交：`c23dcda`（root 配置/脚本/CI）、`8ccf323`（stub 修复，成功 run）。
+- 下一步：下载 `Q8B-root-input`，用 `scripts/prelink.py assemble <input.zip> --cache <mac17j kernelcache> --kit <XnuPrelink> --provider software --image4-service --output <新目录>` 生成最终 collection；再在 Q8B QEMU 命令/ADT 中加入两块只读 VirtIO block（OS/SystemOS）并启动验证 owner root/SystemOS union/launchd。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
