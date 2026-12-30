@@ -78,6 +78,8 @@ def main():
         source.write_text('\n'.join(lines) + '\n')
         run('xcrun', 'clang', '-target', 'arm64e-apple-ios27.0', '-c', str(source),
             '-o', str(source.with_suffix('.o')))
+    run('xcrun', 'clang', '-target', 'arm64e-apple-ios27.0', '-c',
+        str(ROOT / 'ci/Q8BRamBlockStubs.S'), '-o', str(work / 'Q8BRamBlockStubs.o'))
 
     # 2) Build q8b_root_defconfig as a prelink input.
     armcpu = subprocess.check_output(['python3', str(ROOT / 'scripts/q8b_armcpu.py')], text=True).strip()
@@ -94,7 +96,8 @@ def main():
         XNU_EXTRA_LD_ARCHIVES=' '.join([
             '-Wl,-force_load,' + str(virtio),
             str(work / 'Q8BSoftwareAES.o'), str(late),
-            str(work / 'methods.o'), str(work / 'addresses.o')]),
+            str(work / 'methods.o'), str(work / 'addresses.o'),
+            str(work / 'Q8BRamBlockStubs.o')]),
         XNU_VERIFIED_ROOT_ARCHIVE=str(probe),
         # The pinned build script gates the NativeVirtioBlock env on XNU_NATIVE_AES
         # and owner-root trust on NativeVirtioBlock or XNU_SOURCE_STORAGE. Q8B uses

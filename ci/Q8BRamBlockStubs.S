@@ -28,6 +28,11 @@ _native_ufs_store_write_cached:
 _native_ufs_store_sync:
  movn w0, #0
  ret
+// NativeVirtioBlock weak hook: -1 means this device is not a UFS window.
+.globl _native_ufs_block_authenticates
+_native_ufs_block_authenticates:
+ movn w0, #0
+ ret
 .globl _native_ufs_store_gpt_check
 _native_ufs_store_gpt_check:
  mov w0, #0
