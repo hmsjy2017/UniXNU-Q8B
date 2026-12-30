@@ -98,6 +98,18 @@
   - 归档体积大是因为 `inputs.o` 通过 `.incbin` 嵌入了 113 MB OS manifest + 22.8 MB SystemOS manifest。
 - 注：本地 `gh run download` 262 MB artifact 长时间无进展已取消；artifact 在 Actions 端可复用，下一步 root 构建可直接在同一 CI job 内产生并消费该归档，无需本地下载。
 - 下一步：在 host 树上构建 `VirtioMmioBlock` verified bundle（含 original storage bindings）与 `RamBlock` archive → 用 `q8b_root_defconfig` 链接 root 内核 → QEMU ADT/命令加两块只读 VirtIO block（OS/SystemOS）与 Data seed → 启动验证 owner 校验、SystemOS union、Data 挂载与 launchd 服务。
+
+## CI 里程碑：root 块设备驱动归档（2026-12-30，run 52700580678）
+
+- `q8b.yml` 新增 `root_drivers` 输入；新脚本 `scripts/q8b_build_root_drivers.py` 在 host 树（`out/host/q8b/macos-27.3-26C5035r/q8b_macos/tree`）编译：
+  - `NativeVirtioBlock`（verified multi-policy bundle）：`NativeVirtioBlock.cpp:406` 调用 `vm_map_protect`。macOS 27.3 XNU 的声明在 kernel-private 的 `vm_map_internal.h`（`MACH_KERNEL_PRIVATE`）且参数顺序改为 `(map, start, end, set_max, new_prot)`（上游为 `(map, start, end, new_prot, set_max)`）。因此新增 Q8B 适配副本 `ci/Q8BNativeVirtioBlock.cpp`（仅此一处调整），并生成 C++ prelude：包含 `<vm/vm_kern_xnu.h>`（KMA/KMA 5 参数 `kmem_alloc`）与 `<mach/vm_prot.h>`，以 `extern "C"` 只声明 `vm_map_protect(vm_map_t, vm_map_offset_t, vm_map_offset_t, boolean_t, vm_prot_t)`；不能预包含 `vm/vm_map.h`（其 `vm/vm_protos.h` 与 IOKit 的 `thread.h` 在 C++ 下 linkage 冲突），也不能把整个内核头文件包进 `extern "C"`（`kern/startup.h` 模板会报 "templates must have C++ linkage"）。
+  - `NativeRamBlock`：继续用 sheng 的 IOStorageFamily 头文件、`TARGET_OS_OSX=1` 与 `ci/Q8BRamBlockBindings.S`/`Q8BRamBlockStubs.S`。
+- 结果（run `52700580678`，head `693d516`，`mode=kernel` + `root_drivers=true`，**success**）：
+  - `NativeVirtioBlock`：376 个 undefined，其中 39 个 `IOBlockStorageDevice` 导入，全部被现有 60 个 mac17j 绑定覆盖（`missing_storage_bindings: []`）→ `libVirtioMmioBlock.a`。
+  - `NativeRamBlock`：398 个 undefined，其中 43 个 `IOBlockStorageDevice` 导入，全部覆盖 → `libRamBlock.a`。
+  - artifacts：`Q8B-root-drivers` id 18220715340（491,022 字节 zip）、`Q8B-root-driver-logs` id 18220237536（492,119 字节）；本地保留副本在 `out/q8b-root/ci-52700580678/`。
+- 相关提交：`e96ac7b`（脚本+CI）、`e4b8604`（首次 `vm_map_internal.h` 尝试）、`3d341b5`（适配副本+prelude）、`f3a5335`、`693d516`（prelude 修正，成功 run）。
+- 下一步：用 `q8b_root_defconfig` 或按 gaokun3 新管线（见 `Q8B-gaokun3-reference.md`）链接 root 内核，并加入 QEMU VirtIO MMIO 设备。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
