@@ -126,6 +126,14 @@
   - 本地保留 `out/q8b-root/ci-52704541698/root-build.log`。
 - 相关提交：`c23dcda`（root 配置/脚本/CI）、`8ccf323`（stub 修复，成功 run）。
 - 下一步：下载 `Q8B-root-input`，用 `scripts/prelink.py assemble <input.zip> --cache <mac17j kernelcache> --kit <XnuPrelink> --provider software --image4-service --output <新目录>` 生成最终 collection；再在 Q8B QEMU 命令/ADT 中加入两块只读 VirtIO block（OS/SystemOS）并启动验证 owner root/SystemOS union/launchd。
+
+### 本地组装前置与 QEMU 接线调查（2026-12-30）
+
+- 本地已核验 `scripts/prelink.py check` 通过：mac17j kernelcache `D:\GitHub\UniXNU-Q8B\out\v07\ipsw\26C5035r\kernelcache.decompressed` sha256 `d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9`；kit `D:\GitHub\UniXNU-Q8B\out\XnuPrelink-0ac4483f0ae82dda136c6fb831e43ddeb7924c30`；运行 `prelink.py` 需设置 `UNIXNU=D:\GitHub\UniXNU-Q8B\out\UniXNU`（默认 `ROOT.parent/UniXNU` 在本机不存在）与 `PYTHONPATH=D:\GitHub\UniXNU-Q8B\out\tools;D:\GitHub\UniXNU-Q8B\out\dev\inspect-lib`。
+- `Q8B-root-input` artifact 本地下载通过 GitHub API artifact zip 直连（约 60 KB/s），后台 job `pwsh-afb91a8609b14854` 续传中（`out/q8b-root/Q8B-root-input.zip`）。
+- QEMU 接线调查：
+  - Q8B 现有 QEMU 探针 `tests/qemu_system.py` 通过 `tests/qemu_md0.vm_command()`（`qemu-system-aarch64 -machine virt,gic-version=3 -cpu max,cntfrq=19200000 -icount shift=0,align=off,sleep=off -accel tcg -m 4160 -nodefaults ...`）和 `qemu_md0.prepare()` 构造 `start.bin`/`img`（`img` 含 kernel 段、boot_args、ADT blob、md0 disk、trustcache）；ADT 取自 `out/strict/usb/EFI/UniXNU/Payloads/kernel.macho.adt`（13,604 字节，当前 **无任何 virtio 节点**，`virtio_count=0`）。
+  - 要测试 owner-root 候选，需要：①由 `Q8B-root-input` 组装含 `NativeVirtioBlock`（verified bundle）与 VerifiedRoot probe 的最终 collection；②生成带 `virtio_mmio` platform device 节点的 ADT（参考 `out/references/UniXNU-qemu/scripts/make-qemu-adt.py --virtio-mmio-fdt ...` 与 `UniXNU/scripts/qemu-entry/make-dt.py`）；③QEMU 命令追加两份只读 VirtIO block 设备（`-global virtio-mmio.force-legacy=false`、`-drive if=none,id=os,file=<OS raw>,readonly=on,format=raw -device virtio-blk-device,drive=os`，SystemOS 同理），并保证 MMIO 地址窗口与 ADT 中节点一致。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
