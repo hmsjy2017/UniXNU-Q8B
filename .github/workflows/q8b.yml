@@ -30,6 +30,10 @@ on:
         description: After a kernel-mode build, download the Q8B owner policies and build the VerifiedRoot probe archive
         type: boolean
         default: false
+      root_drivers:
+        description: After a kernel-mode build, compile NativeVirtioBlock (verified bundle) and NativeRamBlock for the Q8B host tree
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -123,6 +127,30 @@ jobs:
           path: |
             device/out/ci/verified-root-probe.log
             device/out/q8b-root/verified-root-os-xnu-bundle/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Build Q8B root block drivers
+        if: inputs.root_drivers && inputs.mode == 'kernel'
+        env:
+          Q8B_STORAGE_SOURCE: ${{ github.workspace }}/IOStorageFamily
+        run: |
+          python3 scripts/q8b_build_root_drivers.py 2>&1 | tee out/ci/root-drivers.log
+      - name: Save Q8B root block drivers
+        if: success() && inputs.root_drivers && inputs.mode == 'kernel'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-root-drivers
+          path: device/out/q8b-root/drivers/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Save Q8B root block driver logs
+        if: always() && inputs.root_drivers && inputs.mode == 'kernel'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-root-driver-logs
+          path: |
+            device/out/ci/root-drivers.log
+            device/out/q8b-root/drivers/
           if-no-files-found: warn
           retention-days: 7
       - name: Save native input for local prelink
