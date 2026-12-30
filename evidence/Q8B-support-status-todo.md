@@ -195,3 +195,9 @@
 - 在 QEMU-only 的 `qemu_md0_probe.py` 中把内存 ADT 的 `boot-uuid`/`root-matching` 对齐到 `full1700d.apfs` 实际卷 UUID `614CE7EA-9026-43A9-BEAD-BA306439835E` 后，`apfs_boot_util` 不再 abort `Boot device lookup`；当前 `stop=sample_end`、无 panic，PID2 `apfs_boot_util 1` 存活，`NativeRamBlock` reads=77/writes=0。
 - 已解析 PID2 用户态调用链：阻塞在 `apfs_boot_util.get_apfs_node` 的 `CFRunLoopRunInMode`，等待 `AppleAPFSRecovery`（Content Hint `52637672-7900-11AA-AA11-00306543ECAC`）IOKit 节点；原因是单卷 BaseSystem 镜像 `Q8BBase` 的 `apfs_role=0`，缺 VM/Preboot/Data/Recovery 等多卷。
 - 下一步：构造多卷 APFS 容器（或复用 sheng 镜像准备脚本）满足 `apfs_boot_util` 卷角色；以上均为 QEMU-only 结论，不代表实机挂载通过。
+
+### 4.3 QEMU 路线修正（参考 UniXNU-qemu）
+
+- 现有 `out/references/UniXNU-qemu` 已用 `qemu_root_defconfig` 跑通 QEMU 用户态：两块只读 VirtIO block（OS/SystemOS）+ owner root 策略链（`CONFIG_XNU_VERIFIED_ROOT_PROBE`、`OWNER_ROOT_AUDIT/TRUST`、`OWNER_CACHE_MOUNT/STARTUP`、`OWNER_UNION_SYSTEMOS`、`OWNER_BOOT_MANIFEST`）+ `NativeRamBlock` Data seed（`OWNER_DATA_MOUNT`）+ `NativeLegacyDisplay`。内核在 launchd 前完成根/SystemOS/Data 挂载，不依赖 `apfs_boot_util` 的卷组发现。
+- 本仓库已有 macOS 27.3 26C5035r 原始 IPSW 镜像（OS `141-22233-021.dmg.aea` 10.88GB、SystemOS `141-22145-021.dmg.aea` 2.37GB、BaseSystem `022-22253-021.dmg.aea` 1.2GB）以及 sheng `scripts/policies/macos-27.3-26C5035r/{OS,SystemOS,App}` 策略头/信任根。
+- 下一步：按 `UniXNU-qemu/scripts/build-os-root.py` + `qemu_root_defconfig` 的流程，为 Q8B 增加 `q8b_root_defconfig`（VirtIO block ×2、owner root/SystemOS union、Data mount、legacy display），在 macOS CI 上构建 owner 策略、验证块表与镜像、组装 QEMU payload；这是比继续补 `apfs_boot_util` 卷组更接近现有成功项目的路线。
