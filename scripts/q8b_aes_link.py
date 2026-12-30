@@ -10,6 +10,8 @@ from ci_usb import ROOT, UP, require, sha
 from prelink import WORK, export, spec
 from q8b_aes import META, PREPARED, audit, bindings, compile_command, prepare_variants
 
+STORAGE_REVISION = '7edb88fbae296fb7c8ce2f64e115e116e566d51c'
+
 
 def adapters():
     code, absolute = ['.text', '.p2align 2'], []
@@ -24,6 +26,18 @@ def adapters():
 
 def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
+
+
+def storage_headers(tree):
+    """Prepare the pinned macOS IOStorageFamily headers (same input as sheng)."""
+    out = tree/'build/storage-abi'
+    header = out/'include/IOKit/storage/IOBlockStorageDevice.h'
+    if not header.is_file():
+        source = Path(os.environ.get('Q8B_STORAGE_SOURCE', UP/'refer/IOStorageFamily')).resolve()
+        run('python3', UP/'scripts/prepare-storage-headers.py', '--source', source,
+            '--revision', STORAGE_REVISION, '--output', out)
+    require(header.is_file(), 'macOS IOStorageFamily headers missing')
+    return out/'include'
 
 
 def build():
@@ -47,8 +61,20 @@ def build():
         if (ram/name).is_file():
             shutil.copyfile(ram/name, work/name)
     shutil.copyfile(ram/'NativeRamBlock.cpp', work/'NativeRamBlock.cpp')
-    run(*compile_command(recipe, tree, work, 'NativeRamBlock'),
-        '-I', str(tree/'build/storage-abi/include'), cwd=recipe['directory'])
+    # The kernel keeps the iOS target triple, so TargetConditionals gives
+    # TARGET_OS_OSX 0. The macOS IOStorageFamily has the TARGET_OS_OSX
+    # members (doLockUnlockMedia, reportLockability, reportPollRequirements,
+    # doDiscard); without them every later IOBlockStorageDevice vtable slot
+    # sits early and the original IOBlockStorageDriver fails PAC on its calls.
+    headers = storage_headers(tree)
+    macos_target = work/'macos-target.h'
+    macos_target.write_text('/* Generated: the macOS IOStorageFamily ABI on the iOS-triple kernel. */\n'
+                            '#include <TargetConditionals.h>\n'
+                            '#undef TARGET_OS_OSX\n'
+                            '#define TARGET_OS_OSX 1\n')
+    command = compile_command(recipe, tree, work, 'NativeRamBlock')
+    command = [command[0], '-I', str(headers), '-include', str(macos_target), *command[1:]]
+    run(*command, cwd=recipe['directory'])
     for stem, src in (('Q8BRamBlockBindings', ROOT/'ci/Q8BRamBlockBindings.S'),
                       ('Q8BRamBlockStubs', ROOT/'ci/Q8BRamBlockStubs.S')):
         run('xcrun', 'clang', '-target', 'arm64e-apple-ios27.0', '-c', src, '-o', work/(stem+'.o'))

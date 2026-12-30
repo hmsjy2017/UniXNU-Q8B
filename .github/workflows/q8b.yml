@@ -62,6 +62,13 @@ jobs:
           path: UniXNU
           persist-credentials: false
           submodules: recursive
+      - name: Fetch pinned macOS IOStorageFamily headers
+        uses: actions/checkout@v7
+        with:
+          repository: apple-oss-distributions/IOStorageFamily
+          ref: 7edb88fbae296fb7c8ce2f64e115e116e566d51c
+          path: IOStorageFamily
+          persist-credentials: false
       - name: Select Python
         uses: actions/setup-python@v7
         with:
@@ -102,6 +109,8 @@ jobs:
           retention-days: 5
       - name: Relink Q8B provider and self-test negative control
         if: github.event_name == 'push' || (inputs.mode == 'prelink' && inputs.aes_link)
+        env:
+          Q8B_STORAGE_SOURCE: ${{ github.workspace }}/IOStorageFamily
         run: python3 scripts/q8b_aes_link.py
       - name: Save software provider input
         if: always() && hashFiles('device/out/input-software/input.json') != ''
