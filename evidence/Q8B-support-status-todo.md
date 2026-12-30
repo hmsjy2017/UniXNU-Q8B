@@ -188,3 +188,10 @@
 - provider 四组报告：`out/v09/beta7/52534619450/provider/provider.json`
 - Actions 原生构建：https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52534619450
 - Actions 主机检查：https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52540303727
+
+### 4.2 QEMU 最新进展（2026-12-30，QEMU-only）
+
+- 复用 sheng `prepare-storage-headers.py` + `TARGET_OS_OSX=1` 修复 NativeRamBlock vtable/PAC；Actions run `52667889022`（提交 `230d691`）成功，`NativeRamBlock` vtable 与原厂 mac17j 逐槽一致。
+- 在 QEMU-only 的 `qemu_md0_probe.py` 中把内存 ADT 的 `boot-uuid`/`root-matching` 对齐到 `full1700d.apfs` 实际卷 UUID `614CE7EA-9026-43A9-BEAD-BA306439835E` 后，`apfs_boot_util` 不再 abort `Boot device lookup`；当前 `stop=sample_end`、无 panic，PID2 `apfs_boot_util 1` 存活，`NativeRamBlock` reads=77/writes=0。
+- 已解析 PID2 用户态调用链：阻塞在 `apfs_boot_util.get_apfs_node` 的 `CFRunLoopRunInMode`，等待 `AppleAPFSRecovery`（Content Hint `52637672-7900-11AA-AA11-00306543ECAC`）IOKit 节点；原因是单卷 BaseSystem 镜像 `Q8BBase` 的 `apfs_role=0`，缺 VM/Preboot/Data/Recovery 等多卷。
+- 下一步：构造多卷 APFS 容器（或复用 sheng 镜像准备脚本）满足 `apfs_boot_util` 卷角色；以上均为 QEMU-only 结论，不代表实机挂载通过。
