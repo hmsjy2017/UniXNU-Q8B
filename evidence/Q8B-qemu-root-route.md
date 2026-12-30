@@ -57,3 +57,21 @@
   真实挂载链”的路径限制。
 - 参考 UniXNU-qemu 的成功路线，应优先做 owner-root + VirtIO OS/SystemOS + RamBlock Data 的
   QEMU 启动，而不是继续在单卷 BaseSystem 上补 `apfs_boot_util` 的卷组。
+
+## Owner 策略产物（2026-12-30，WSL 生成并核验）
+
+- owner key：`out/dev/aes-full/verified-root-host-q8b/keys/owner.pem` + `owner-public.pem`
+  （RSA-3072，仅本地/不进 git）。
+- `out/dev/aes-full/verified-root-os-q8b/`：
+  - `manifest.bin` 113,230,368 字节（160 header + 384 RSA 签名 + 3,538,432×32 块哈希表）
+  - `trusted-key.bin` 395 字节，sha256 `32ab4d565ff922e13a6b7ccd868fc99ca1a23bf3f8053308cfff11ebfdafeb4b`
+  - `image_sha256=40d8282eb8650da9b4d7437a981764c48d47ee4bdc5b8b362248f25ecbce0e70`、
+    `volume_uuid=84581E99-85BE-4957-AC53-2947E887B3E4`、`hash_table_sha256=f10b77a0b2f0475c296a66c69ec3c1d26598dbca3e6b09751a0b1cc31af533b0`
+  - 逐块重算 3,538,432 个 4 KiB 块哈希与 `hashes.bin` 全部一致；`signature_verified_by_openssl: true`；已写 `verification.json` 与 `original-samples.bin`。
+- `out/dev/aes-full/verified-root-systemos-q8b/`：
+  - `manifest.bin` 22,790,688 字节（544 + 712,192×32）
+  - 同 anchor `32ab4d56...`，`image_sha256=14330ed990fe7022114b10718f4defe3049d49b6e5d52fd3ac71a487541cd1f3`、
+    `volume_uuid=6678E466-2F88-4C56-9408-DC7361BAA0BA`、`hash_table_sha256=48402d8eccea26cd5e226830f97a08fe3c1d8d2265bdd38977c39b761a79d608`
+  - 712,192 块哈希全部一致。
+- 注意：WSL 无 libssl-dev，未编译 VerifiedRoot 的 C host verifier，`real_c_signature_and_block_verification` 暂标 false；签名由 `openssl dgst -verify` 实际校验，块表由 Python 独立重算校验。在 macOS CI 上可用 `kits/VerifiedRoot/tests/check.py` 构建 dylib 后再跑 C 校验。
+- 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
