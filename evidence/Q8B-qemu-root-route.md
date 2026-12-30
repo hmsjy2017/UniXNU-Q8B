@@ -322,3 +322,13 @@
   - 卷名 `Q8BData`，卷 UUID `2A1EBF29-2E49-4859-9ECC-6F39E383CE8F`（APSB block 0x3f7，role 0）
 - 已把该卷 UUID 写入 `configs/q8b_root_defconfig` 的 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID`。
 - 注意：这是 mkapfs 新建的空 APFS 卷（尚未拷入原 OS 的 `/private/var` 内容）；后续在 macOS CI 上可参考 `prepare-owner-data-fixture.py` 用 OS 镜像的 `/private/var` 生成正式 Data seed，UUID 可保持或重新生成并同步配置。
+
+### round 75：launchd 启动序列与当前用户态阻塞点
+
+- 开启 `Q8B_TRACE_SPAWN=1` 重跑 candidate `eb61d26f...`（`out/q8b-root/qemu/run-root-spawn-trace.json`），捕获 launchd 的真实启动序列：
+  1. `posix_spawn /sbin/fsck` → `execve /sbin/fsck_apfs ['fsck_apfs','-ql','/dev/rdisk3s1']` → 退出（PID 3，rv=0）；
+  2. `posix_spawn /sbin/mount` → `execve .../apfs.fs/Contents/Resources/apfs_boot_util ['apfs_boot_util','1']`（PID 4，仍存活）。
+- 与之前单卷 BaseSystem 分析一致：原厂 `apfs_boot_util` 阶段 1 等待 `AppleAPFSRecovery`/完整 APFS 卷组，而当前 OS/SystemOS 是单卷角色 0 镜像且 root 配置关闭了 `NativeRamBlock`/`OWNER_DATA_MOUNT`，因此 launchd 停在用户态早期（等待 PID 4 `apfs_boot_util` 完成）。
+- 下一步方向：
+  1. 在 QEMU 载荷中提供 Data seed：启用 `CONFIG_XNU_NATIVE_RAM_BLOCK=y`、`CONFIG_XNU_OWNER_DATA_MOUNT=y` 并在 root 输入链接 `libRamBlock.a`；但 NativeRamBlock 需要 ADT `/chosen/memory-map` 的 `RAMDisk` 或 `PackedRAMDisk` 指向一个真实种子（当前 Q8B QEMU 探针直接以 `start.bin` 跳内核，memory-map 为空），需扩展 QEMU 启动脚本在内存镜像/ADT 中放置堆叠的 seed 并填 `RAMDisk` 区间；同时 `owner-data-q8b.raw` 目前是 `mkapfs` 空卷（无 `/private/var` 模板内容）。
+  2. 参照 gaokun3 的 `tools/make_shared_apfs.py`（macOS 主机）用 `/System/Library/Templates/Data` 生成正式 Data 卷，并把 OS/Data/SystemOS 组织成同一卷组；或其 `apfs_boot_util.c` shim + `shared-apfs-*` 补丁路线，在 QEMU 以外/以内替代原厂 `apfs_boot_util` 的卷组要求。
