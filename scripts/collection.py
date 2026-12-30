@@ -137,7 +137,10 @@ def check_digests(data, statistics):
 
 
 def check_collection(data, expected):
-    require(32 <= len(data) <= 256 << 20, 'invalid collection size')
+    # Owner-root collections embed the full OS and SystemOS block-hash manifests
+    # (about 136 MiB) in a dedicated root segment, so the assembled image can
+    # legitimately exceed the previous 256 MiB cap.
+    require(32 <= len(data) <= 512 << 20, 'invalid collection size')
     entry, parents, members, _, subtype = header(data, 0, 12)
     require(set(members) == set(expected) | {KERNEL}, 'wrong fileset membership')
     for va, off in members.values():

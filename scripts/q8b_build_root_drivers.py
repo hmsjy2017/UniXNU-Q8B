@@ -132,7 +132,7 @@ def main():
     vobj = vdir / 'NativeVirtioBlock.o'
     vextra = ['-I', str(headers), '-I', str(UP / 'kits/VerifiedRoot/include'),
               '-I', str(UP / 'drivers/VirtioMmioBlock'), '-I', str(osfmk),
-              '-include', str(prelude),
+              '-include', str(macos_target), '-include', str(prelude),
               '-DNATIVE_VERIFIED_BLOCK=1', '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1', *warns]
     compile_driver('NativeVirtioBlock', vsource, vobj, recipe, vextra, vdir)
     vundef = undefined_symbols(vobj)
