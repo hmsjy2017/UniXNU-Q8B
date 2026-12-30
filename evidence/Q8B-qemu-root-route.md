@@ -183,6 +183,21 @@
   - 诊断：`NativeVirtioBlock.cpp` 编译时未加 `TARGET_OS_OSX=1` 覆盖，导致 `IOBlockStorageDevice` vtable 缺少 4 个 macOS-only 虚函数、槽位错位（与之前 NativeRamBlock 的 PAC 失败同类）；`q8b_build_root_drivers.py` 的 `vextra` 只有 `-I headers` 和 prelude，漏了 `-include macos-target.h`。
   - 修复提交 `a661a9f`：NativeVirtioBlock 编译追加 `-include macos-target.h`；同时提交 `collection.py` 512MiB 集合上限。CI run `52718054078`（head `a661a9f`）已触发；因 macOS runner 容量不足先排队约 10 分钟后进入运行（当前步骤 `Select Xcode and host tools`）。
 - 下一步：等 run `52718054078` 完成 → proxy 下载新 `Q8B-root-input` → 本地 `assemble_root_candidate.py` 组装 → 再跑 `run_root_probe.py`，观察 owner root/SystemOS union 是否启动到 launchd，以及后续是否还需要修正 IOStorageFamily 绑定或 ADT 节点属性。
+
+## owner-root QEMU 首次越过 PAC 并定位 SystemOS 挂载 panic（2026-12-30，round 66-67）
+
+- **TARGET_OS_OSX 修复生效**：run `52718054078`（head `a661a9f`）success，artifact `Q8B-root-input` id 18228916290（139,016,722 字节），经 `proxy.picx.top` 下载，本地 `assemble_root_candidate.py` 组装成功：candidate `out/root-candidate/52718054078/root-owner/`，sha256 `db52d72a...`，`kernel.macho` 280,117,248 字节。
+- 用该 candidate + 新 ADT + OS/SystemOS 两块只读 VirtIO block 启动 QEMU：
+  - 修复后的 `NativeVirtioBlock` 不再 PAC 失败，且内核计数器证明两块盘均已被 verified 路径接管：`_native_virtio_ready=1`、`_native_virtio_manifest_ready=1`、`_native_virtio_verified_devices=2`、`_native_virtio_verified_blocks=179`、`_native_virtio_mmio_physical=0x0a003c00`（对应 ADT virtio-mmio-30 窗口，见下注）；`_native_virtio_ambiguous_policies=0`、`_native_virtio_read_failures=0`、`_q8b_aes_state=6`。
+  - 随后在 `_load_init_program_at_path` 处 panic：`offline owner SystemOS mount failed: %d @kern_exec.c`。
+  - 通过 GDB 导出内核变量定位根因：panic 时 `_native_owner_cache_stage=0`、`_native_owner_cache_status=-1`、`_native_owner_cache_authorized=0`、`_native_verified_block_root_media_matches=0`，即 `native_owner_cache_prepare` 的 `root_authorized` 检查在第一步就失败——因为 Q8B QEMU 控制包 `unixnu.toml` 的 kernel args 仍是 `rd=md0 offline-apfs-load=1 -v serial=3`，根卷来自服务 RAMDisk md0，而不是 root-matching 选中的 owner-verified OS VirtIO 卷。
+- 启动参数修正实验：仅移除 `rd=md0`、保留 `offline-apfs-load=1`（`out/q8b-root/qemu/usb/EFI/UniXNU/unixnu.toml` 改为 `args = "offline-apfs-load=1 -v serial=3"`，本地脚本 `run_root_probe.py`/`qemu_trace_boot.py`/`qemu_hang_debug.py` 同步）：
+  - 不再出现 `offline owner SystemOS mount failed` panic；
+  - GDB 断点跟踪（`out/dev/aes-full/qemu_trace_boot.py`）显示约 4.8s 命中 `IOService::waitForService`（LR `0xfffffff00983ed38`，位于 AppleMobileFileIntegrity kext 区域），随后 75s 内未再命中其他断点（`_vfs_mountroot`/`_IOFindBSDRoot`/`_panic`/`_thread_setentrypoint` 均未到达）；
+  - 无 GDB 启动 60s 后 HMP 采样 PC 在 `_processor_idle+0x128`（经 `_ml_get_timebase+0x28`），且 `_rootvnode`、`_native_virtio_*`、`_native_verified_block_*` 在该次采样中均为 0，说明该配置下启动仍停在很早的等待阶段（尚未进入 IOKitBSDInit 的 root 匹配），需进一步用 `-v serial=3` 串口日志或更早的 IOKit 断点定位它在等哪个服务。
+- 核对 pinned UniXNU 原件（commit `32f40716`）`patches/xnu-12377/offline-owner-systemos-mount.patch` 第 153 行：**已经**使用 `XNU_OWNER_ROOT_VOLUME_UUID` 调用 `native_owner_publish_boot_manifest`（本地 `out/UniXNU/patches/xnu/offline-owner-systemos-mount.patch` 是旧副本，硬编码 `04769D26...`，构建不读取它）。因此无需为该处新增补丁；Q8B 构建时 `XNU_OWNER_ROOT_VOLUME_UUID` 由 `build-xnu` 生成的 `build/xnu/owner-data-volume.h` 提供（值为 `84581E99-85BE-4957-AC53-2947E887B3E4`）。
+- 新增本地调试工具（未进 Git，均在 `out/dev/aes-full/`）：`qemu_trace_boot.py`（GDB 关键断点跟踪）、`qemu_hang_debug.py`（无 GDB 启动 + HMP 寄存器/全局变量采样）、`assemble_root_candidate.py`（QEMU-only 组装封装）。
+- 下一步：定位去 `rd=md0` 后 `IOService::waitForService` 等待的具体服务（读 `x0` 指向的 matching 字典内容，识别是 IOBSD resource、Image4 还是别的）；确认该等待是正常异步超时（几十秒后继续）还是死等；若为死等，比较带 `rd=md0` 时为何相同等待能被满足，并据此修正 Q8B root 路径（可能需要保留 md0 但让 owner 挂载路径不依赖 md0，或调整 IOKitBSDInit/root-matching 顺序）。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
