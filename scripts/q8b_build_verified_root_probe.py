@@ -127,6 +127,12 @@ def main():
                 command.append(value)
             index += 1
         command += ['-I' + str(UP / 'kits/VerifiedRoot/include'), '-Werror', '-Wno-missing-include-dirs']
+        if source.name == 'verified-root-probe.c':
+            # macOS 27.3 XNU moved the 5-argument kmem_alloc/KMA_* declarations
+            # to the kernel-private vm_kern_xnu.h (public vm_kern.h only has the
+            # 3-argument form, and only when XNU_KERNEL_PRIVATE is not set).
+            command += ['-include', 'vm/vm_kern_xnu.h']
+        (out / (source.stem + '-command.json')).write_text(json.dumps(command, indent=2) + '\n')
         result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
         (out / (source.stem + '.log')).write_text(result.stdout + result.stderr)
         if result.returncode:
