@@ -235,6 +235,19 @@
 
 - stdout 日志（panic 现场变量）：由 run_root_probe 打印，已保存在 `out/q8b-root/qemu/`（未进 Git）；关键变量见上。
 - 相关提交：`d15083d`（上一轮记录）、本轮新增 `--skip-storage-init` 与调试脚本均为本地 `out/dev/aes-full/` 未进 Git。
+
+## 突破 EAUTH：owner boot manifest 发布成功，launchd exec 进入新阶段（2026-12-30，round 70）
+
+- 用 `scripts/q8b_build_root_input.py` 生成的 root input 重新组装了一个 **不带 `--image4-service`** 的 candidate（`out/root-candidate/52718054078/root-owner-noservice/`，sha256 `5b8d61697b1a6091b4290ba8e576dc312b14253301946fb9d7e48a301d3e1c37`，同样的 11 members，但不保留 Image4 旧服务 personality）：
+  - 本地 `assemble_root_candidate.py ... --provider software --md0-probe`（无 `--image4-service`）组装成功；`run_root_probe.py` 放宽为接受任意 `provider=software` candidate，并把 `qemu_manifest.SERVICE` 在不匹配时设为 `'0'*64`，让旧探针跳过需要 image4-service 的 magazine 方法采集与 `--manifest` 预置 hash 路径。
+  - 用 `--usb out/q8b-root/qemu/usb`（no-md0，`offline-apfs-load=1 -v serial=3`）启动后，panic 现场导出：
+    - `_native_owner_cache_stage=6`、`_native_owner_cache_status=0`（**无 EAUTH**）、`_native_owner_cache_authorized=1`、`_native_owner_cache_readonly=1`、`_native_owner_cache_native_union=1`、`_native_owner_cache_root_recheck=1`、`_native_owner_cache_mount_status=0`、`_native_owner_cache_device_path="/dev/disk3s1"`；
+    - `_native_owner_cache_dyld_flags=8`（owner 启动路径已设置 dyld no-ignition 位）；
+    - `_native_virtio_verified_devices=2`、`_native_virtio_verified_blocks=365`、`read_failures=0`；
+    - `native_owner_publish_boot_manifest` 通过 GDB 断点探针确认返回成功（函数返回时 `x0=0`）。
+  - 结论：**owner root、SystemOS union 和 owner boot-manifest 发布全部成功**，内核推进到 `load_init_program_at_path("/sbin/launchd")`，在 `execve` 返回 **errno 45 (ENOTSUP)** 后 panic：`Process 1 exec of /sbin/launchd failed, errno 45 @kern_exec.c`（panic 栈帧 qword `0x2d`=45）。
+- 对照：若用 image4-service candidate 且 ADT 预置 `boot-manifest-hash`，`native_owner_publish_boot_manifest` 因“已存在 identity”返回 0 导致 EAUTH；若用 noservice candidate 且不预置 hash，Image4 自己的 magazineInit 会 panic（旧服务 personality 缺失下的既有行为）。当前路线（noservice + 不预置 hash）绕开了两者的冲突，但 launchd exec 返回 ENOTSUP。
+- 下一步（round 71）：用 GDB 断点跟踪 `___mac_execve`/`execve` 的返回路径定位 ENOTSUP 来源。候选怀疑点：新 root 配置里 `CONFIG_XNU_NATIVE_CS_HASH_CACHE=y` 与 16K 页下的 `cs_native4k_prepare`/launchd code directory page size 组合、或 owner-root 下 launchd 的 AMFI/launch constraint 检查；需要用断点/返回值确认后再决定调整配置或补丁。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
