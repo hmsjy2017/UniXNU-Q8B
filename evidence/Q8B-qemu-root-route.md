@@ -332,3 +332,10 @@
 - 下一步方向：
   1. 在 QEMU 载荷中提供 Data seed：启用 `CONFIG_XNU_NATIVE_RAM_BLOCK=y`、`CONFIG_XNU_OWNER_DATA_MOUNT=y` 并在 root 输入链接 `libRamBlock.a`；但 NativeRamBlock 需要 ADT `/chosen/memory-map` 的 `RAMDisk` 或 `PackedRAMDisk` 指向一个真实种子（当前 Q8B QEMU 探针直接以 `start.bin` 跳内核，memory-map 为空），需扩展 QEMU 启动脚本在内存镜像/ADT 中放置堆叠的 seed 并填 `RAMDisk` 区间；同时 `owner-data-q8b.raw` 目前是 `mkapfs` 空卷（无 `/private/var` 模板内容）。
   2. 参照 gaokun3 的 `tools/make_shared_apfs.py`（macOS 主机）用 `/System/Library/Templates/Data` 生成正式 Data 卷，并把 OS/Data/SystemOS 组织成同一卷组；或其 `apfs_boot_util.c` shim + `shared-apfs-*` 补丁路线，在 QEMU 以外/以内替代原厂 `apfs_boot_util` 的卷组要求。
+
+### round 76：最新 CI root input 组装与 shim 门控确认
+
+- `scripts/prelink.py` 的 `KNOWN_PROVIDER_REVISIONS` 加入构建提交 `2eba8f4f6cdd9d323101a8ff712e2e606a5ae4ab`；用新闭包 CI 产物 `Q8B-root-input-2eba8f4.zip`（run 52744350497，artifact 18238797184）本地组装出最终 candidate `out/root-candidate/52744350497/root-owner-compression/`（sha256 `c2ed90ccb06bc2f420365452bc36774927d2c0d543e52d5917109a0b822c2944`，14 members）。
+- QEMU 50s 运行复验（`out/q8b-root/qemu/run-root-c2ed90cc.json`）：`launchd_main=true`、`dyld_el0=true`、`stop=sample_end`，`provider_status={state:6,kat:1,registered:1}`，PID 2 `fsck`、PID 3 `fsck_apfs` rv=0 退出；与旧 input 组装的 `eb61d26f...` 结果一致，说明 CI 新构建的 root input 端到端可用。
+- 关于 `apfs-boot-shim=1` 路线：核查 pinned 补丁 `macos-apfs-boot-shim.patch` 只挂在 `native_owner_macos_data_prepare` 尾部，而当前 candidate 的 root 配置关闭 `OWNER_DATA_MOUNT`，该函数整体未编入（符号表中无 `native_owner_macos_data_prepare` / `native_gpu_addon_*` / `apfs-boot-shim` 字符串），所以当前内核对 `apfs-boot-shim=1` 不响应；要走 shim 路线必须在 root 配置启用 `CONFIG_XNU_OWNER_DATA_MOUNT=y`（连带 NativeRamBlock、Data seed/ramdisk 与 GPU-addon/owner trust cache）并重新 CI 构建 root input。
+- 因此下一步明确为：在 `q8b_root_defconfig` 与 root 输入构建脚本中加入 `OWNER_DATA_MOUNT`/`NATIVE_RAM_BLOCK` 与 `libRamBlock.a` 链接，准备 QEMU 载荷中的 `RAMDisk`/`PackedRAMDisk` Data seed（可先用 1 GiB DB 格式或 raw seed 试探），并生成带 `/private/var` 模板内容的正式 Data seed（参考 gaokun3 `make_shared_apfs.py` / sheng `prepare-owner-data-fixture.py`）；随后可测试 `apfs-boot-shim=1` + 替代 `apfs_boot_util` shim 让 launchd 越过 mount-phase-1。

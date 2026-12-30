@@ -39,6 +39,7 @@ KNOWN_PROVIDER_REVISIONS = {
     '5d0c4857c7ce832295019dce9c17577697fa76fe',
     '8ccf323d9fd6c1c78a0b52084958a5961ef9ca94',
     'a661a9feb51e619c9b5e4078f44ac458ca320756',
+    '2eba8f4f6cdd9d323101a8ff712e2e606a5ae4ab',
 }
 STORAGE = {APFS, 'com.apple.driver.AppleEffaceableStorage', 'com.apple.iokit.IOStorageFamily'}
 # Python sources and fixtures in UniXNU's gitlink 0ac4483f0ae82dda136c6fb831e43ddeb7924c30.
