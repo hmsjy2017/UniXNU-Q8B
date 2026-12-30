@@ -7,7 +7,13 @@ from ci_usb import require
 CHAINED, MEMBER, SPLIT = 0x80000034, 0x80000035, 0x1e
 KERNEL = 'com.apple.kernel'
 AMFI = 'com.apple.driver.AppleMobileFileIntegrity'
-ROOTS = ('com.apple.security.AppleImage4', AMFI, 'com.apple.kec.corecrypto')
+ROOTS = ('com.apple.security.AppleImage4', AMFI, 'com.apple.kec.corecrypto',
+         # Real OS volume files (/sbin/launchd etc.) are decmpfs compressed; without
+         # these original kexts in the prelinked closure vnode_getattr/read returns
+         # ENOTSUP (KTRIAGE_DECMPFS_COMPRESSOR_NOT_REGISTERED).
+         'com.apple.AppleFSCompression.AppleFSCompressionTypeZlib',
+         'com.apple.AppleFSCompression.AppleFSCompressionTypeDataless',
+         'com.apple.kec.Compression')
 BASE = 0xfffffff007004000
 
 

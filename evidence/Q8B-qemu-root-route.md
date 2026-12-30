@@ -275,6 +275,20 @@
   2. 重新触发 CI 生成 root input（macOS 构建），本地 XnuPrelink 组装时应把该 kext 一起预链接；
   3. 验证 `vnode_getattr`/`vn_rdwr` 不再返回 ENOTSUP，继续到 dyld/launchd。
 - 同时 round 72 的证据：`launchd` 签名解析、`no-lc=1` 无效、返回值跟踪日志 `out/q8b-root/qemu/exec-retval-72c.log`。
+
+## 里程碑：owner-root QEMU 到达 `/sbin/launchd` 主程序并 spawn APFS 工具（2026-12-30，round 73）
+
+- 修改 `scripts/collection.py` 的 `ROOTS` 加入三个原厂压缩 kext：
+  `com.apple.AppleFSCompression.AppleFSCompressionTypeZlib`、`...TypeDataless`、`com.apple.kec.Compression`
+  （真 OS 卷上的 `/sbin/launchd` 是 decmpfs 压缩文件）；`scripts/prelink.py` 的闭包断言更新为 closure 17 / members 10（md0 扩展后 20 / 13）。本地 `scripts/prelink.py check` 通过。
+- 用旧 `Q8B-root-input-661a9f.zip` + 新闭包重新组装 **noservice candidate**（`out/root-candidate/52718054078/root-owner-compression/`，sha256 `eb61d26fdc5cd10d432814fa95c6b2c4f23b1bc41c720f2564b19e5b908c9503`，14 个 members，含 Zlib/Dataless/Compression）。
+- 本地 QEMU（`out/dev/aes-full/run_root_probe.py`，放宽 `qemu_md0_probe` 的 members 超集校验；no-md0、`offline-apfs-load=1 -v serial=3`、ADT 无预置 manifest）运行 60s 结果（`out/q8b-root/qemu/run-root-compression.json`）：
+  - **`launchd_main = true`，`dyld_el0 = true`**，`main_pc = 0x1028f6a90`，`launchd_base = 0x1028e0000`，`stop = sample_end`；
+  - `provider_status = {state: 6, kat: 1, registered: 1, hardware_key_uses: 0}`，`aes_instances = {at_getpid: 1, at_stop: 1}`；
+  - 进程列表：PID 1 `launchd`、PID 4 `apfs_boot_util`、PID 0 `kernel_task`；已成功 exec 的进程：PID 2 `fsck`、PID 3 `fsck_apfs` 均以 rv=0 退出，PID 1 launchd 在 60s 采样时仍存活（`stop=sample_end`，非 panic/exit）；
+  - 另有 `at_getpid` 时 `init` 过渡进程名、`service_processes=[]`（尚未采样到 syslogd 等服务进程，符合 60s 窗口）。
+- 结论：**owner-root 路线的 macOS 27.3 内核已在 QEMU 中跑通到 launchd 主程序并启动子进程**（launchd → fsck → fsck_apfs → apfs_boot_util），验证了 OS/SystemOS 双盘 owner 校验、SystemOS union、boot-manifest 发布、decmpfs 压缩 launchd 解压与 exec 全链路。
+- 下一步：观察 launchd 后续服务进程（延长采样、看 syslogd/其他 daemon）、接入 NativeRamBlock Data seed 与 `OWNER_DATA_MOUNT`，并准备 CI 重建带新闭包的 root input（用于最终打包候选）。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本

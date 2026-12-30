@@ -130,7 +130,7 @@ def dependencies(cache, kit, md0_probe=False):
     image = Image(cache.read_bytes())
     closure = dependency_closure(image, ROOTS)
     members = closure.intersection(image.entries)
-    require(len(closure) == 14 and len(members) == 7 and set(ROOTS) <= members,
+    require(len(closure) == 17 and len(members) == 10 and set(ROOTS) <= members,
             'unexpected security component dependencies')
     if md0_probe:
         extended = dependency_closure(image, (*ROOTS, APFS))
