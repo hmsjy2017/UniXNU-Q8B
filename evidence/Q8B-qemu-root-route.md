@@ -78,6 +78,11 @@
   - SystemOS：`PASS: real RSA signature and all 712192 original blocks verified by C; host only`（约 39.6s）
   - 两个策略目录的 `verification.json` 已合并 C 报告（`real_c_signature_and_block_verification: true`、`host_only: true`、`boot_root_authenticated: false`、`qemu_tested: false`、`hardware_tested: false`），另保留 `verification.c.json` 原始输出；`scripts/q8b_build_verified_root_probe.py` 现在也要求该标志为 true。
   - 说明：这是 Linux 主机上的真实 C 签名+块校验，不等同于 arm64e XNU 内核内探针或实机启动认证。
+
+### probe 脚本 macOS 构建细节修正
+
+- 对齐上游 `build-os-root.py`：编译前创建 `build/xnu/ios-obj/EXPORT_HDRS/libsa`（kernel build 只在 `build/xnu/obj` 下生成，bsd 编译记录引用 `ios-obj` 下的路径，`-Werror` 下缺目录会失败）。
+- 目标 triple 改为从 `bsd_init.o.json` 的 `-target` 参数提取（`kernel_target.py` 在未导出 `UNIXNU_IOS_VERSION` 时默认 `arm64-apple-ios17.0`，对 Q8B 的 iOS 27.0 / arm64e 不合适），仅在提取不到时回退到 `Q8B_TARGET_TRIPLE` / `arm64e-apple-ios27.0`。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本

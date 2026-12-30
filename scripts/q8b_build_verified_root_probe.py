@@ -8,7 +8,6 @@ iPadOS 17.7.11 image).
 """
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import struct
@@ -104,6 +103,10 @@ def main():
 
     recipe_path = TREE / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json'
     record = json.loads(recipe_path.read_text().strip().rstrip(','))
+    # The kernel build creates EXPORT_HDRS/libsa under build/xnu/obj only; the
+    # bsd compile record names the one under ios-obj, and the probe compiles
+    # with -Werror, so a missing include directory stops it (same as upstream).
+    (TREE / 'build/xnu/ios-obj/EXPORT_HDRS/libsa').mkdir(parents=True, exist_ok=True)
     sources = (UP / 'kits/VerifiedRoot/src/verified_root.c',
                UP / 'kits/VerifiedRoot/adapters/xnu_crypto.c',
                UP / 'scripts/qemu-entry/verified-root-probe.c')
@@ -130,10 +133,19 @@ def main():
             raise SystemExit(result.stderr[-3500:])
         objects.append(destination)
 
-    spec = importlib.util.spec_from_file_location('q8b_kernel_target', UP / 'scripts/kernel_target.py')
-    target = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(target)
-    triple = getattr(target, 'TRIPLE', 'arm64e-apple-ios27.0')
+    # Take the target triple from the same XNU compile recipe the kernel uses;
+    # kernel_target.py only defaults to iOS 17 when UNIXNU_IOS_VERSION is unset.
+    triple = None
+    compile_args = record['arguments']
+    for index, value in enumerate(compile_args):
+        if value == '-target' and index + 1 < len(compile_args):
+            triple = compile_args[index + 1]
+        elif value.startswith('-target='):
+            triple = value.split('=', 1)[1]
+        elif value.startswith('--target='):
+            triple = value.split('=', 1)[1]
+    if not triple:
+        triple = os.environ.get('Q8B_TARGET_TRIPLE', 'arm64e-apple-ios27.0')
     subprocess.run(['xcrun', 'clang', '-target', triple, '-c', str(assembly), '-o', str(out / 'inputs.o')], check=True)
     objects.append(out / 'inputs.o')
     for obj in objects:
