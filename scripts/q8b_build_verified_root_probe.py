@@ -126,7 +126,7 @@ def main():
             elif value not in ('-MD', '-MP'):
                 command.append(value)
             index += 1
-        command += ['-I' + str(UP / 'kits/VerifiedRoot/include'), '-Werror']
+        command += ['-I' + str(UP / 'kits/VerifiedRoot/include'), '-Werror', '-Wno-missing-include-dirs']
         result = subprocess.run(command, cwd=record['directory'], capture_output=True, text=True)
         (out / (source.stem + '.log')).write_text(result.stdout + result.stderr)
         if result.returncode:
