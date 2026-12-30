@@ -248,6 +248,17 @@
   - 结论：**owner root、SystemOS union 和 owner boot-manifest 发布全部成功**，内核推进到 `load_init_program_at_path("/sbin/launchd")`，在 `execve` 返回 **errno 45 (ENOTSUP)** 后 panic：`Process 1 exec of /sbin/launchd failed, errno 45 @kern_exec.c`（panic 栈帧 qword `0x2d`=45）。
 - 对照：若用 image4-service candidate 且 ADT 预置 `boot-manifest-hash`，`native_owner_publish_boot_manifest` 因“已存在 identity”返回 0 导致 EAUTH；若用 noservice candidate 且不预置 hash，Image4 自己的 magazineInit 会 panic（旧服务 personality 缺失下的既有行为）。当前路线（noservice + 不预置 hash）绕开了两者的冲突，但 launchd exec 返回 ENOTSUP。
 - 下一步（round 71）：用 GDB 断点跟踪 `___mac_execve`/`execve` 的返回路径定位 ENOTSUP 来源。候选怀疑点：新 root 配置里 `CONFIG_XNU_NATIVE_CS_HASH_CACHE=y` 与 16K 页下的 `cs_native4k_prepare`/launchd code directory page size 组合、或 owner-root 下 launchd 的 AMFI/launch constraint 检查；需要用断点/返回值确认后再决定调整配置或补丁。
+
+## round 71：ENOTSUP 断点跟踪
+
+- 已核验 launchd 代码签名：`com.apple.xpc.launchd`，LC_CODE_SIGNATURE superblob 23888 字节，CodeDirectory version 0x20400、flags 0、nCode 39、codeLimit 623744、hashSize 32、hashType SHA256、pageSizeLog2=14（16 KiB）、nSpecial 9、scatterOffset 0、identifierOffset 等正常——不在 `cs_native4k_prepare` 的显式 ENOTSUP 分支（pageSizeLog2=14、scatter=0）。
+- 启动参数加入 `no-lc=1`（`zzyc-owner-skip-launch-constraints.patch` 在 `mac_proc_check_launch_constraints` 中解析）后重新运行：仍为 `Process 1 exec of /sbin/launchd failed, errno 45 @kern_exec.c`（panic 栈帧 qword 0x2d），说明不是 launch constraint 拒绝。
+- GDB 断点跟踪（`out/dev/aes-full/qemu_exec_chain_trace.py`、`qemu_retval_trace.py`）：
+  - `load_init_program_at_path` 第一次调用（x2 → `launchd.debug`/`launchd.development`）→ `___mac_execve` 返回 `0x2`(ENOENT)，符合预期；
+  - 第二次调用（x2 = `/sbin/launchd`）→ `___mac_execve` 返回 `0x2d`(ENOTSUP=45)；
+  - 过程中 `vnode_authorize` 返回 0、`mac_vnode_check_exec` 返回 0，随后到达 `_panic`；`exec_mach_imgact`/`load_machfile`/`parse_machfile`/`cs_*`/`mac_vnode_check_signature` 在本次跟踪中未命中（本地 tracer 的返回地址断点存在重复触发/未回放问题，需要修正后继续）。
+- 结论：ENOTSUP 出在 exec 激活/加载阶段或 exec 后半段（签名/blob 检查、AMFI 或 image activation 的 errno 45），不是 launch constraint；`load_return_to_errno` 映射表本身不产生 45，需继续定位具体返回函数（可能为 exec_mach_imgact 内部或 process_signature 后的路径）。
+- 仍保持 owner root/SystemOS union/boot manifest 发布成功，仅 launchd exec 差最后一步。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
