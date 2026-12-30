@@ -35,7 +35,11 @@ LEGACY_PROVIDER_SOURCES = {
 }
 # Native builds of the restored complete upstream driver that may be assembled
 # after the branch HEAD advances with later documentation/test commits.
-KNOWN_PROVIDER_REVISIONS = {'5d0c4857c7ce832295019dce9c17577697fa76fe', '8ccf323d9fd6c1c78a0b52084958a5961ef9ca94'}
+KNOWN_PROVIDER_REVISIONS = {
+    '5d0c4857c7ce832295019dce9c17577697fa76fe',
+    '8ccf323d9fd6c1c78a0b52084958a5961ef9ca94',
+    'a661a9feb51e619c9b5e4078f44ac458ca320756',
+}
 STORAGE = {APFS, 'com.apple.driver.AppleEffaceableStorage', 'com.apple.iokit.IOStorageFamily'}
 # Python sources and fixtures in UniXNU's gitlink 0ac4483f0ae82dda136c6fb831e43ddeb7924c30.
 KIT_SHA = '1ef8d57fffb6a20302035e5a2991a7bee3e50730557c1c64000df246a8ccd710'

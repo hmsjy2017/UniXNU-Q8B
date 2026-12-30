@@ -169,6 +169,20 @@
   `-blockdev '{"driver":"raw","node-name":"os","read-only":true,"file":{"driver":"file","filename":"<OS raw>","read-only":true,"locking":"off"}}' -device virtio-blk-device,drive=os`、
   SystemOS 同理（node-name=systemos），并测试 owner root/SystemOS union。
 - 注：最新推送（commit `3e978be`）的 Linux/firmware host checks（run `52710638510`）仍为 0 steps failure，GitHub Actions 计费阻塞仍未解除。
+
+## 仓库公开后：owner-root collection 首次组装并 QEMU 实测（2026-12-30，round 65）
+
+- 用户将仓库设为公开后 GitHub Actions 恢复：
+  - run `52714224851`（commit `baf5b68`，`mode=kernel` + `root_probe` + `root_drivers` + `root_build`）**success**；`Q8B-root-input` artifact id 18226996090（139,016,628 字节），经 `proxy.picx.top` 下载；`native.noctf` sha256 `f62b2071cac999c2ef7d4855fc05142f70cedbe3d0e012f682fd75da1c42fa0b`，revision `baf5b68...`。这说明 `8c5727a` 的 `__DATA,__vroot` 布局修复在 macOS CI 上链接成功。
+  - 本地 XnuPrelink 组装（`out/dev/aes-full/assemble_root_candidate.py`，QEMU-only 放宽 `collection.header` 的 254MiB DarwinBoot 窗口检查；`scripts/collection.py` 集合大小上限提升到 512MiB 并已提交）：**成功**，`kernel.macho` 280,117,248 字节，0 unresolved closure references、0 stubbed functions；candidate `out/root-candidate/52714224851/root-owner/` sha256 `fbea15b04cafc632fd41d019d636d9eb368ffa4b8b662d8156f96173e241e4be`，provider software、image4_service true、11 个 members。
+- QEMU 接入链路本地验证：
+  - `out/dev/aes-full/run_root_probe.py`：在 `qemu_system_probe.run` 上 monkeypatch pin 和 `vm_command`，追加 `-global virtio-mmio.force-legacy=false` 与两块只读 VirtIO block（OS raw 14.5GB、SystemOS raw 2.9GB）；`handoff_virtio()` 兼容 QEMU 用 arm-io ranges。
+  - 新 ADT 注入（单 ranges 窗口，size 0x02004000，32 个 virtio-mmio 节点，reg child 0x02000000+slot*0x200）经 QEMU 冒烟测试：原始 ADT（无 virtio）、新 ADT（无 virtio 设备）、新 ADT + 两块 VirtIO block 三次运行结果一致（`dyld_el0=true`、`image4_complete=true`、`stop=abort`，旧候选软件服务），说明 ADT/VirtIO 接线本身不破坏启动。
+- 真实 owner-root candidate 的首次 QEMU 启动（candidate `fbea15b0...`、新 ADT、两块 VirtIO block）在存储初始化阶段出现早期 panic：
+  - `PAC failure from kernel with IA key while branching to x8`，pc `0xfffffff00c1d0570`，x8 `0xfffffff00aeb9808`；
+  - 诊断：`NativeVirtioBlock.cpp` 编译时未加 `TARGET_OS_OSX=1` 覆盖，导致 `IOBlockStorageDevice` vtable 缺少 4 个 macOS-only 虚函数、槽位错位（与之前 NativeRamBlock 的 PAC 失败同类）；`q8b_build_root_drivers.py` 的 `vextra` 只有 `-I headers` 和 prelude，漏了 `-include macos-target.h`。
+  - 修复提交 `a661a9f`：NativeVirtioBlock 编译追加 `-include macos-target.h`；同时提交 `collection.py` 512MiB 集合上限。CI run `52718054078`（head `a661a9f`）已触发；因 macOS runner 容量不足先排队约 10 分钟后进入运行（当前步骤 `Select Xcode and host tools`）。
+- 下一步：等 run `52718054078` 完成 → proxy 下载新 `Q8B-root-input` → 本地 `assemble_root_candidate.py` 组装 → 再跑 `run_root_probe.py`，观察 owner root/SystemOS union 是否启动到 launchd，以及后续是否还需要修正 IOStorageFamily 绑定或 ADT 节点属性。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
