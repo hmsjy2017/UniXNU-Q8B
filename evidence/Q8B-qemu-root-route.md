@@ -157,6 +157,18 @@
   `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`
 - 同一提交的 Linux/firmware 任务（run `52709429385` 的 `host`、`firmware`）同样 0 steps 失败，注解相同：**整个账号 hmsjy2017 的 GitHub Actions 被计费/支出上限阻塞，不只是 macOS runner**。
 - 因此 `8c5727a` 的 `__DATA,__vroot` 修复无法通过 macOS CI 重新生成 root input 验证。用户需要在 GitHub 账号 Billing & plans 处理付款/提高 spending limit（或提供其他 macOS 构建环境）后，重新 dispatch `q8b.yml`（`mode=kernel`，`root_probe`/`root_drivers`/`root_build` 全 true），经 proxy 下载新 `Q8B-root-input` 并本地 assemble；若 assemble 通过，下一步即生成带 `virtio_mmio` 节点的 ADT 并接入两块 VirtIO block 启动 QEMU。
+
+### QEMU ADT virtio-mmio 注入工具（2026-12-30，本地可运行）
+
+- 新增 `scripts/q8b_make_qemu_adt.py`：解析 Q8B 硬件 ADT（`out/strict/usb/EFI/UniXNU/Payloads/kernel.macho.adt`），保持其余节点/属性不变，仅修改 `arm-io`：
+  - 原 `ranges` 解码为 `(child 0x0 -> parent 0x17000000, size 0x1000000)`（GIC 窗口）；追加 `(child 0x1000000 -> parent 0x0a000000, size 0x4000)` 映射 QEMU virt 的 32 个 virtio-mmio 传输窗口。
+  - 在 `arm-io` 下追加 32 个 `virtio-mmio-0..31` 节点：`compatible="virtio,mmio\0"`、`reg=<child 0x1000000+slot*0x200, 0x200>`、`dma-coherent` 空属性（与 `UniXNU-qemu/scripts/make-qemu-adt.py`/`qemu-entry/make-dt.py` 相同编码）。
+- 本地运行结果（`out/q8b-root/qemu/kernel.macho.adt`，19,900 字节）：ADT 解析/序列化往返一致；`arm-io` 子节点 34 个（原 intc/timer + 32 virtio）；`ranges` 2 项；`virtio-mmio-0` reg `[0x1000000, 0x200]`、`virtio-mmio-31` reg `[0x1003e00, 0x200]`；`compatible=b'virtio,mmio\0'` 且全部含 `dma-coherent`。
+- 下一步（待 root input 重新构建/组装成功）：本地 QEMU wrapper 用该 ADT 替换 `usb/.../kernel.macho.adt`，在 `qemu_md0.vm_command()` 基础上追加：
+  `-global virtio-mmio.force-legacy=false`、
+  `-blockdev '{"driver":"raw","node-name":"os","read-only":true,"file":{"driver":"file","filename":"<OS raw>","read-only":true,"locking":"off"}}' -device virtio-blk-device,drive=os`、
+  SystemOS 同理（node-name=systemos），并测试 owner root/SystemOS union。
+- 注：最新推送（commit `3e978be`）的 Linux/firmware host checks（run `52710638510`）仍为 0 steps failure，GitHub Actions 计费阻塞仍未解除。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
