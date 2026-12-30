@@ -79,7 +79,7 @@ def main():
     assembly = out / 'inputs.S'
     assembly.write_text(
         '// Generated ignored crypto inputs; never a boot-root authorization.\n'
-        '.section __DATA_CONST,__const\n.balign 8\n'
+        '.section __TEXT,__vroot\n.balign 8\n'
         '.globl _verified_root_manifest, _verified_root_manifest_bytes\n'
         '_verified_root_manifest:\n.incbin "' + str(os_dir / 'manifest.bin') + '"\n'
         '_verified_root_manifest_bytes:\n.quad . - _verified_root_manifest\n'
