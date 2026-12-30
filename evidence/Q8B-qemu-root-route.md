@@ -198,6 +198,43 @@
 - 核对 pinned UniXNU 原件（commit `32f40716`）`patches/xnu-12377/offline-owner-systemos-mount.patch` 第 153 行：**已经**使用 `XNU_OWNER_ROOT_VOLUME_UUID` 调用 `native_owner_publish_boot_manifest`（本地 `out/UniXNU/patches/xnu/offline-owner-systemos-mount.patch` 是旧副本，硬编码 `04769D26...`，构建不读取它）。因此无需为该处新增补丁；Q8B 构建时 `XNU_OWNER_ROOT_VOLUME_UUID` 由 `build-xnu` 生成的 `build/xnu/owner-data-volume.h` 提供（值为 `84581E99-85BE-4957-AC53-2947E887B3E4`）。
 - 新增本地调试工具（未进 Git，均在 `out/dev/aes-full/`）：`qemu_trace_boot.py`（GDB 关键断点跟踪）、`qemu_hang_debug.py`（无 GDB 启动 + HMP 寄存器/全局变量采样）、`assemble_root_candidate.py`（QEMU-only 组装封装）。
 - 下一步：定位去 `rd=md0` 后 `IOService::waitForService` 等待的具体服务（读 `x0` 指向的 matching 字典内容，识别是 IOBSD resource、Image4 还是别的）；确认该等待是正常异步超时（几十秒后继续）还是死等；若为死等，比较带 `rd=md0` 时为何相同等待能被满足，并据此修正 Q8B root 路径（可能需要保留 md0 但让 owner 挂载路径不依赖 md0，或调整 IOKitBSDInit/root-matching 顺序）。
+
+## 里程碑：owner root + SystemOS union 真实挂载成功（2026-12-30，round 68-69）
+
+### 断点跟踪与等待点识别
+
+- 更早断点的 GDB 跟踪（`qemu_trace_boot.py`，no-md0）显示：启动约 4.8s 命中 `IOService::serviceMatching(const char*)`，x0 指向字符串 `"IOPMPowerSource"`，返回地址 `0xfffffff00c171604` = `IOPMrootDomain::start+0x15e8` —— 这是 IOPM root domain 启动时对电源/电池服务的正常后台等待，并非 root 挂载路径上的致命等待。延长到 175s 未再命中 `_vfs_mountroot`/`_IOFindBSDRoot`/`_panic`/`_thread_setentrypoint`，说明 no-md0 + no-manifest 配置下内核在此之前就因为别的原因没有继续（见下）。
+- 串口：Q8B ADT 没有 PL011 串口节点（arm-io 只有 intc/timer），`-v serial=3` 无输出；Q8B 的阶段日志通过 `q8b-screen.patch` 写入 0xc6200000 的 1920x1080 框架缓冲（`q8b_log` 只在 `q8b_mapped()` 为真时绘制，QEMU 的 video_console 映射不同故框架缓冲只有 UEFI 残余像素，不能用它看阶段）。
+
+### 关键实验：跳过本地 magazine 测量钩子 + 注入 manifest 后 owner 挂载链全通
+
+- 本地 `run_root_probe.py` 新增 `--skip-storage-init`：跳过旧 `qemu_manifest.storage_init`（它会在 `_storageInit` 处暂停并测量 Image4 magazine 的旧路径）；不改任何内核代码。
+- 以 `candidate out/root-candidate/52718054078/root-owner` + `--usb out/q8b-root/qemu/usb`（no-md0、`offline-apfs-load=1 -v serial=3`）+ `--manifest D:\GitHub\UniXNU-Q8B\out\dev\p0` + `--skip-storage-init` 运行，内核状态变量（panic 现场导出，`out/q8b-root/qemu/run-root-nomd0-skipstorage.json` 的 stdout 日志）显示 owner 挂载链全部成功：
+  - `_native_owner_cache_stage = 6`（最后阶段）
+  - `_native_owner_cache_authorized = 1`
+  - `_native_owner_cache_readonly = 1`
+  - `_native_owner_cache_native_union = 1`
+  - `_native_owner_cache_root_recheck = 1`
+  - `_native_owner_cache_mount_status = 0`，`_native_owner_cache_mounted_device = 0x01000005`（major 1 minor 5）
+  - `_native_owner_cache_device_path = "/dev/disk3s1"`
+  - `_native_owner_cache_original_root = 0xfffffff511be29b0`，`_native_owner_cache_current_root = 0xfffffff511be11f0`（rootvnode 被 union 挂载替换为新的根）
+  - `_native_virtio_verified_devices = 2`、`_native_virtio_verified_blocks = 365`、`_native_virtio_read_failures = 0`、`_native_virtio_ambiguous_policies = 0`、`_q8b_aes_state = 6`。
+  - 结论：**NativeVirtioBlock 的 owner-verified OS 与 SystemOS 两块盘均通过校验并真实挂上了 OS 根与 SystemOS union**（`MNT_UNION` + 只读 + 挂载设备匹配）。
+- 随后在 `_load_init_program_at_path` 处 panic `offline owner SystemOS mount failed: 80`（EAUTH），变量 `_native_owner_cache_status = 80`：
+  - 原因：`native_owner_cache_prepare` 的正常路径成功挂载并校验了 root/cache 之后，调用 `native_owner_publish_boot_manifest(root_device, "84581E99-...", selected, "6678E466-...")`；但旧 QEMU 探针的 `--manifest` 参数通过 `qemu_manifest.add_manifest()` 已预先往 ADT `/chosen` 注入了 `boot-manifest-hash`（为满足旧 Image4 magazine 测量），而 `native_owner_publish_boot_manifest` 设计上**拒绝覆盖已存在的 boot-manifest-hash / owner-boot-manifest-domain**（`offline-owner-boot-manifest.patch`：`chosen->getProperty("boot-manifest-hash")` 存在时 `native_owner_boot_manifest_status = 3` 返回 0），因此返回 EAUTH → panic。
+- 对照：不传 `--manifest`（ADT 无 boot-manifest-hash）时，Image4 自己的 magazineInit 在早期就 panic `"Image4: unable to initialize magazine: %u"`（`IOKit.cpp`，x2 指向 hex 字节串），说明当前候选的 Image4 service 流程需要 boot-manifest-hash 在早期就存在，而这又与 owner 发布路径要求的“尚无 firmware identity”冲突。
+
+### 下一步（发布冲突的解决方向）
+
+1. 需要让 QEMU 的 Image4 magazine 测量不再依赖 ADT 预置 boot-manifest-hash，或让 owner-root 路径的 boot-manifest 发布发生在 Image4 magazineInit 之前。先查看 `qemu_manifest.py` 的 `manifest_hash`/`add_manifest` 与 `tests/qemu_system.py` 里 `storage_init` 对 `boot_manifest_hash` 的期望：旧探针要求 ADT 预置的 hash 与 `manifest_hash(manifest, cache)` 一致。可选做法（仅 QEMU 实验，不改认证语义）：
+   - 方案 A：保留预置 boot-manifest-hash 的旧探针路径不用于 owner-root；为 owner-root 单独写一个不预置 boot-manifest-hash 的 ADT，并在 Image4 测量时改用 owner 发布后的 hash（需要理解 Image4 magazineInit 的读取时机/来源，可能要在 owner publish 之后才启动 Image4 service）。
+   - 方案 B：在 QEMU-only 的 ADT 里不预置 `boot-manifest-hash`，但预置 `owner-boot-manifest-domain` 以外的机制让 Image4 通过 `amfi-only-platform-code` 等旧探针用的选项跳过 magazine（需先确认该 panic 的触发条件与 boot arg）。
+2. 验证 owner 发布成功且没有冲突后，继续到 `thread_setentrypoint` / dyld / launchd；之后再接 `NativeRamBlock` Data seed 与 `OWNER_DATA_MOUNT`。
+
+### 证据文件
+
+- stdout 日志（panic 现场变量）：由 run_root_probe 打印，已保存在 `out/q8b-root/qemu/`（未进 Git）；关键变量见上。
+- 相关提交：`d15083d`（上一轮记录）、本轮新增 `--skip-storage-init` 与调试脚本均为本地 `out/dev/aes-full/` 未进 Git。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
