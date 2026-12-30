@@ -39,7 +39,8 @@ def load_policy(folder, expected_sha, expected_blocks, expected_uuid):
             meta.get('volume_uuid') != expected_uuid):
         raise SystemExit(f'{folder}: policy does not describe the Q8B macOS 27.3 image')
     if not (meta.get('signature_verified_by_openssl') and
-            meta.get('block_table_verified_against_image')):
+            meta.get('block_table_verified_against_image') and
+            meta.get('real_c_signature_and_block_verification')):
         raise SystemExit(f'{folder}: policy signature/block table was not verified')
     if hashlib.sha256(key).hexdigest() != meta.get('trusted_key_sha256'):
         raise SystemExit(f'{folder}: trusted key hash mismatch')

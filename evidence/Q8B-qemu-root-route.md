@@ -73,7 +73,11 @@
   - 同 anchor `32ab4d56...`，`image_sha256=14330ed990fe7022114b10718f4defe3049d49b6e5d52fd3ac71a487541cd1f3`、
     `volume_uuid=6678E466-2F88-4C56-9408-DC7361BAA0BA`、`hash_table_sha256=48402d8eccea26cd5e226830f97a08fe3c1d8d2265bdd38977c39b761a79d608`
   - 712,192 块哈希全部一致。
-- 注意：WSL 无 libssl-dev，未编译 VerifiedRoot 的 C host verifier，`real_c_signature_and_block_verification` 暂标 false；签名由 `openssl dgst -verify` 实际校验，块表由 Python 独立重算校验。在 macOS CI 上可用 `kits/VerifiedRoot/tests/check.py` 构建 dylib 后再跑 C 校验。
+- 真实 C host verifier 已运行（2026-12-30）：在 WSL 安装 libssl-dev 3.5.10，用 `clang -std=c11 -Wall -Wextra -Werror -shared -fPIC -I include src/verified_root.c tests/openssl_provider.c -lcrypto` 编译出 `out/dev/aes-full/verified-root-host.so`（x86-64 Linux 主机库），再用 pinned VerifiedRoot `tools/verify_image.py` 对两份原始镜像逐块调用 C `vr_host_block`：
+  - OS：`PASS: real RSA signature and all 3538432 original blocks verified by C; host only`（约 3m58s）
+  - SystemOS：`PASS: real RSA signature and all 712192 original blocks verified by C; host only`（约 39.6s）
+  - 两个策略目录的 `verification.json` 已合并 C 报告（`real_c_signature_and_block_verification: true`、`host_only: true`、`boot_root_authenticated: false`、`qemu_tested: false`、`hardware_tested: false`），另保留 `verification.c.json` 原始输出；`scripts/q8b_build_verified_root_probe.py` 现在也要求该标志为 true。
+  - 说明：这是 Linux 主机上的真实 C 签名+块校验，不等同于 arm64e XNU 内核内探针或实机启动认证。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
