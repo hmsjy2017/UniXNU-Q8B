@@ -1,0 +1,45 @@
+# Q8B QEMU root configuration (draft; adapted from UniXNU-qemu/configs/qemu_root_defconfig
+# and UniXNU-sheng/configs/sheng_macos_defconfig for macOS 27.3 / 26C5035r / 16 KiB).
+#
+# Root route: two read-only VirtIO block devices carry the owner-verified OS and
+# SystemOS images; NativeRamBlock carries the writable Data seed. The owner
+# root/cache hooks mount OS, SystemOS and Data before launchd, so the boot does
+# not depend on apfs_boot_util discovering VM/Preboot/Data volumes.
+#
+# The archive paths and the Data volume UUID must be supplied by the Q8B QEMU
+# root build (analogous to UniXNU-qemu/scripts/build-os-root.py). This file is a
+# draft and is not yet selected by board.toml/package.defconfig.
+CONFIG_XNU_ARM64_16K_PAGES=y
+CONFIG_XNU_KERNEL_CHAINED_FIXUPS=n
+CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
+CONFIG_XNU_DT_PANIC_REGION=y
+CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
+CONFIG_XNU_NATIVE_AES=y
+CONFIG_XNU_TRUST_CACHE_RUNTIME=y
+CONFIG_XNU_NATIVE_ARCH_TIMER=y
+CONFIG_XNU_NATIVE_PAN=y
+CONFIG_XNU_ARMVIRT_PLATFORM=n
+CONFIG_XNU_SHENG_PMGR=n
+CONFIG_XNU_NATIVE_ADRENO=n
+CONFIG_XNU_NATIVE_UFS=n
+CONFIG_XNU_NATIVE_VIRTIO_BLOCK=y
+CONFIG_XNU_VERIFIED_ROOT_PROBE=y
+CONFIG_XNU_OWNER_ROOT_AUDIT=y
+CONFIG_XNU_OWNER_ROOT_TRUST=y
+CONFIG_XNU_OWNER_CACHE_MOUNT=y
+CONFIG_XNU_OWNER_CACHE_STARTUP=y
+CONFIG_XNU_OWNER_BOOT_MANIFEST=y
+CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
+CONFIG_XNU_NATIVE_RAM_BLOCK=y
+CONFIG_XNU_OWNER_DATA_MOUNT=y
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
+CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n
+CONFIG_XNU_BUILD_ARCHIVES=y
+# macOS 27.3 26C5035r OS/SystemOS volume UUIDs (from sheng policy verification.json)
+CONFIG_XNU_OWNER_ROOT_VOLUME_UUID="84581E99-85BE-4957-AC53-2947E887B3E4"
+CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="6678E466-2F88-4C56-9408-DC7361BAA0BA"
+# The Data UUID is per-seed; set CONFIG_XNU_OWNER_DATA_VOLUME_UUID in the build
+# environment (XNU_OWNER_DATA_VOLUME_UUID) after generating the Q8B Data seed.
+CONFIG_XNU_NATIVE_VIRTIO_BLOCK_ARCHIVE="{tree}/build/virtio-mmio-block-verified-bundle/libVirtioMmioBlock.a"
+CONFIG_XNU_VERIFIED_ROOT_ARCHIVE="{tree}/build/verified-root-os-xnu-bundle/libVerifiedRootProbe.a"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a"
