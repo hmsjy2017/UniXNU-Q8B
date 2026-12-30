@@ -134,6 +134,29 @@
 - QEMU 接线调查：
   - Q8B 现有 QEMU 探针 `tests/qemu_system.py` 通过 `tests/qemu_md0.vm_command()`（`qemu-system-aarch64 -machine virt,gic-version=3 -cpu max,cntfrq=19200000 -icount shift=0,align=off,sleep=off -accel tcg -m 4160 -nodefaults ...`）和 `qemu_md0.prepare()` 构造 `start.bin`/`img`（`img` 含 kernel 段、boot_args、ADT blob、md0 disk、trustcache）；ADT 取自 `out/strict/usb/EFI/UniXNU/Payloads/kernel.macho.adt`（13,604 字节，当前 **无任何 virtio 节点**，`virtio_count=0`）。
   - 要测试 owner-root 候选，需要：①由 `Q8B-root-input` 组装含 `NativeVirtioBlock`（verified bundle）与 VerifiedRoot probe 的最终 collection；②生成带 `virtio_mmio` platform device 节点的 ADT（参考 `out/references/UniXNU-qemu/scripts/make-qemu-adt.py --virtio-mmio-fdt ...` 与 `UniXNU/scripts/qemu-entry/make-dt.py`）；③QEMU 命令追加两份只读 VirtIO block 设备（`-global virtio-mmio.force-legacy=false`、`-drive if=none,id=os,file=<OS raw>,readonly=on,format=raw -device virtio-blk-device,drive=os`，SystemOS 同理），并保证 MMIO 地址窗口与 ADT 中节点一致。
+
+## 组装布局问题与 GitHub Actions 计费阻塞（2026-12-30，round 63）
+
+### 加速下载与本地组装
+
+- 按用户提示使用 `https://proxy.picx.top/<absolute-url>` 代理：先本地用 GitHub token 取 artifact 的签名重定向（Azure blob SAS URL，不把 token 发给代理），再经代理下载 `Q8B-root-input`（139,015,311 字节）约 35 秒完成（~4 MB/s）。artifact zip 根即 `input.json` + `native.noctf`；`native.noctf` sha256 `f0b3964f...` 与 CI 日志一致，本地解压到 `out/q8b-root/input-root-52704541698/`。
+- 本地用 `scripts/prelink.py assemble out/q8b-root/Q8B-root-input-proxy.zip --cache <mac17j kernelcache> --kit <XnuPrelink-0ac4483f...> --provider software --image4-service --md0-probe --output out/root-candidate/52704541698/root-owner`（需 `UNIXNU=D:\GitHub\UniXNU-Q8B\out\UniXNU`、`PYTHONPATH=D:\GitHub\UniXNU-Q8B\out\tools;D:\GitHub\UniXNU-Q8B\out\dev\inspect-lib`；并把构建提交 `8ccf323...` 加入 `KNOWN_PROVIDER_REVISIONS`）。
+- 组装在 XnuPrelink 布局阶段失败：
+  `ValueError: Native __DATA_CONST (0xfffffff007dc4000..0xfffffff0100d4000) overlaps a retained segment`
+  用 XnuPrelink `Layout` 实测：root `__DATA_CONST` 仅 `0xd08000`（约 13 MB），首个 retained kext 段在 `0xfffffe000804ee70`（距 const 起点仅 ~2.6 MB）；而 run 52704541698 的 native 输入把 OS/SystemOS 两份 manifest（`__DATA_CONST,__const` 0x82a5b28 = 136.99 MB）全放在 native `__DATA_CONST`（0x8310000），必然重叠。旧 native 输入 `__DATA_CONST` 去掉 manifest 部分后约 0x6a4d8，本可通过。
+
+### 布局修复演进
+
+1. 提交 `7615a45`：把 manifest 放到 `__TEXT,__vroot`，试图让 XnuPrelink `place_text_split()` 把它移到 `__NATIVE_RODATA` 根段。CI run `52707991531` 在 kernel 链接阶段失败：`ld: Found illegal text-relocations`（`__const` 指针表/重定位在 `__TEXT` 中非法）。
+2. 提交 `1bbd4ba`：raw blobs 放 `__TEXT,__vroot`，指针/长度表放 `__DATA_CONST,__const`（本地用 WSL clang 19 `-target arm64e-apple-ios27.0 -c inputs.S` 验证：`__vroot` 0x81bc5d0、`__const` 0x70、仅 `__DATA_CONST,__const` 有 2 个重定位、`__vroot` 无重定位）。但进一步检查 native 旧输入发现 `__TEXT` 已有 `__eh_frame`（flags 0x6800000b，含可执行属性），XnuPrelink `place_text_split()` 会因 “Refusing to move executable __TEXT section” 拒绝；且 `__DWARF` 属于未分类 segment，也会触发 “Unclassified native segment”。此方案未通过 CI（计费阻塞），已弃用。
+3. 提交 `8c5727a`（最终本地修复，**待 CI 验证**）：raw manifest blobs 改放 `__DATA,__vroot`（136 MB，无重定位），指针/长度表仍放 `__DATA_CONST,__const`（112 字节、2 个重定位）。XnuPrelink 的 `Layout.place_data()` 在 native `__DATA` 放不进 root `__DATA` hole 时会把它延迟到专用 `__NATIVE_DATA` 根段（`self.allocate` 在 retained kexts/元数据之后），从而不占用 2.6 MB 的 native `__DATA_CONST` 间隙。WSL clang 验证：`__vroot` 属于 `__DATA` 段（size 0x81bc5d0），`__const` 属于 `__DATA_CONST`；重定位仅在 `__DATA_CONST,__const`。代价：`__NATIVE_DATA` 段为 RW（manifest 嵌入源可写），但探针和 NativeVirtioBlock 在验证前都会把 manifest 复制到只读/受保护内存，QEMU 实验用可接受。
+
+### 阻塞：GitHub Actions 账号计费
+
+- 触发 run `52709430169`（commit `1bbd4ba`，`mode=kernel` + `root_probe=true` + `root_drivers=true` + `root_build=true`）及重跑均立即失败，job steps 数为 0；check-run 注解原文：
+  `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`
+- 同一提交的 Linux/firmware 任务（run `52709429385` 的 `host`、`firmware`）同样 0 steps 失败，注解相同：**整个账号 hmsjy2017 的 GitHub Actions 被计费/支出上限阻塞，不只是 macOS runner**。
+- 因此 `8c5727a` 的 `__DATA,__vroot` 修复无法通过 macOS CI 重新生成 root input 验证。用户需要在 GitHub 账号 Billing & plans 处理付款/提高 spending limit（或提供其他 macOS 构建环境）后，重新 dispatch `q8b.yml`（`mode=kernel`，`root_probe`/`root_drivers`/`root_build` 全 true），经 proxy 下载新 `Q8B-root-input` 并本地 assemble；若 assemble 通过，下一步即生成带 `virtio_mmio` 节点的 ADT 并接入两块 VirtIO block 启动 QEMU。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
