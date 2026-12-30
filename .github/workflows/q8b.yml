@@ -34,6 +34,10 @@ on:
         description: After a kernel-mode build, compile NativeVirtioBlock (verified bundle) and NativeRamBlock for the Q8B host tree
         type: boolean
         default: false
+      root_build:
+        description: After a kernel-mode build with root_probe and root_drivers, link the q8b_root_defconfig prelink input
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -151,6 +155,27 @@ jobs:
           path: |
             device/out/ci/root-drivers.log
             device/out/q8b-root/drivers/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Build Q8B root prelink input
+        if: inputs.root_build && inputs.root_probe && inputs.root_drivers && inputs.mode == 'kernel'
+        run: |
+          python3 scripts/q8b_build_root_input.py 2>&1 | tee out/ci/root-build.log
+      - name: Save Q8B root prelink input
+        if: success() && inputs.root_build && inputs.root_probe && inputs.root_drivers && inputs.mode == 'kernel'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-root-input
+          path: device/out/input-root/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Save Q8B root build logs
+        if: always() && inputs.root_build && inputs.mode == 'kernel'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-root-build-logs
+          path: |
+            device/out/ci/root-build.log
           if-no-files-found: warn
           retention-days: 7
       - name: Save native input for local prelink

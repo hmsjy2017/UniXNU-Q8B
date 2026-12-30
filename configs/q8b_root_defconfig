@@ -2,19 +2,25 @@
 # and UniXNU-sheng/configs/sheng_macos_defconfig for macOS 27.3 / 26C5035r / 16 KiB).
 #
 # Root route: two read-only VirtIO block devices carry the owner-verified OS and
-# SystemOS images; NativeRamBlock carries the writable Data seed. The owner
-# root/cache hooks mount OS, SystemOS and Data before launchd, so the boot does
-# not depend on apfs_boot_util discovering VM/Preboot/Data volumes.
+# SystemOS images; the owner root/cache hooks mount OS and SystemOS before
+# launchd. This is the Q8B prelink-input variant: CHAINED_FIXUPS and the
+# prelinked crypto bootstrap match q8b_prelink_defconfig so scripts/prelink.py
+# can export it for XnuPrelink assembly against the original mac17j kernelcache.
 #
-# The archive paths and the Data volume UUID must be supplied by the Q8B QEMU
-# root build (analogous to UniXNU-qemu/scripts/build-os-root.py). This file is a
-# draft and is not yet selected by board.toml/package.defconfig.
+# NativeVirtioBlock is linked through XNU_EXTRA_LD_ARCHIVES and its personality is
+# enabled with -DXNU_NATIVE_VIRTIO_BLOCK=1 in XNU_EXTRA_CFLAGS by
+# scripts/q8b_build_root_input.py. CONFIG_XNU_NATIVE_VIRTIO_BLOCK must stay unset:
+# the pinned build-xnu script requires XNU_NATIVE_AES=1 for it, but Q8B uses the
+# Q8BSoftwareAES provider and q8b_start_software_aes() rejects an already
+# instantiated NativeAES class.
+#
+# Data mount (NativeRamBlock) is deferred until the QEMU Data seed is wired into
+# the payload; the first candidate verifies owner root + SystemOS union only.
 CONFIG_XNU_ARM64_16K_PAGES=y
-CONFIG_XNU_KERNEL_CHAINED_FIXUPS=n
-CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
+CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
+CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
 CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
-# Q8B uses the SoftwareAES provider built by q8b_aes_link.py, not the generic NativeAES driver.
 CONFIG_XNU_TRUST_CACHE_RUNTIME=y
 CONFIG_XNU_NATIVE_ARCH_TIMER=y
 CONFIG_XNU_NATIVE_PAN=y
@@ -22,7 +28,6 @@ CONFIG_XNU_ARMVIRT_PLATFORM=n
 CONFIG_XNU_SHENG_PMGR=n
 CONFIG_XNU_NATIVE_ADRENO=n
 CONFIG_XNU_NATIVE_UFS=n
-CONFIG_XNU_NATIVE_VIRTIO_BLOCK=y
 CONFIG_XNU_VERIFIED_ROOT_PROBE=y
 CONFIG_XNU_OWNER_ROOT_AUDIT=y
 CONFIG_XNU_OWNER_ROOT_TRUST=y
@@ -30,16 +35,12 @@ CONFIG_XNU_OWNER_CACHE_MOUNT=y
 CONFIG_XNU_OWNER_CACHE_STARTUP=y
 CONFIG_XNU_OWNER_BOOT_MANIFEST=y
 CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
-CONFIG_XNU_NATIVE_RAM_BLOCK=y
-CONFIG_XNU_OWNER_DATA_MOUNT=y
-CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
+CONFIG_XNU_NATIVE_RAM_BLOCK=n
+CONFIG_XNU_OWNER_DATA_MOUNT=n
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n
 CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n
-CONFIG_XNU_BUILD_ARCHIVES=y
 # macOS 27.3 26C5035r OS/SystemOS volume UUIDs (from sheng policy verification.json)
 CONFIG_XNU_OWNER_ROOT_VOLUME_UUID="84581E99-85BE-4957-AC53-2947E887B3E4"
 CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="6678E466-2F88-4C56-9408-DC7361BAA0BA"
-# Q8B Data seed generated with mkapfs (out/dev/aes-full/owner-data-q8b.raw, 1 GiB, label Q8BData)
+# Data seed for the later NativeRamBlock/Data-mount step (out/dev/aes-full/owner-data-q8b.raw)
 CONFIG_XNU_OWNER_DATA_VOLUME_UUID="2A1EBF29-2E49-4859-9ECC-6F39E383CE8F"
-CONFIG_XNU_NATIVE_VIRTIO_BLOCK_ARCHIVE="{tree}/build/virtio-mmio-block-verified-bundle/libVirtioMmioBlock.a"
-CONFIG_XNU_VERIFIED_ROOT_ARCHIVE="{tree}/build/verified-root-os-xnu-bundle/libVerifiedRootProbe.a"
-CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a"

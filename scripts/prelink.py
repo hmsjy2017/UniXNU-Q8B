@@ -59,14 +59,15 @@ def spec():
     return settings
 
 
-def export(output=ROOT/'out/prelink-input', variant=None):
+def export(output=ROOT/'out/prelink-input', variant=None, work=None):
+    work = WORK if work is None else Path(work)
     sys.path.insert(0, str(UP/'scripts'))
     from unixnu.config import parse_config
-    config = parse_config((WORK/'.config').read_text())
+    config = parse_config((work/'.config').read_text())
     require(config['XNU_KERNEL_CHAINED_FIXUPS'] is True and config['XNU_ARM64_16K_PAGES'] is True
             and config['XNU_CRYPTO_BOOTSTRAP'] == 'prelinked'
             and config['XNU_TRUST_CACHE_RUNTIME'] is True, 'incorrect prelink configuration')
-    native = WORK/'tree'/spec()['kernel']
+    native = work/'tree'/spec()['kernel']
     data = native.read_bytes()
     check_input(data)
     select_kit(UP/'kits/XnuPrelink')
