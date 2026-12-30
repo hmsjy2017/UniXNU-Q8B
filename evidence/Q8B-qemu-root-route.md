@@ -259,6 +259,22 @@
   - 过程中 `vnode_authorize` 返回 0、`mac_vnode_check_exec` 返回 0，随后到达 `_panic`；`exec_mach_imgact`/`load_machfile`/`parse_machfile`/`cs_*`/`mac_vnode_check_signature` 在本次跟踪中未命中（本地 tracer 的返回地址断点存在重复触发/未回放问题，需要修正后继续）。
 - 结论：ENOTSUP 出在 exec 激活/加载阶段或 exec 后半段（签名/blob 检查、AMFI 或 image activation 的 errno 45），不是 launch constraint；`load_return_to_errno` 映射表本身不产生 45，需继续定位具体返回函数（可能为 exec_mach_imgact 内部或 process_signature 后的路径）。
 - 仍保持 owner root/SystemOS union/boot manifest 发布成功，仅 launchd exec 差最后一步。
+
+## round 72：ENOTSUP(45) 根因定位——decmpfs 压缩文件解压 kext 未预链接
+
+- 修正 GDB 返回值跟踪器后（`out/dev/aes-full/qemu_retval_trace_v2.py`），在 noservice candidate + no-md0 启动中捕获到完整 `exec_activate_image` 内部调用序列（第 2 次 `/sbin/launchd`）：
+  - `vnode_authorize` → 0；
+  - `vnode_getattr` → 0；
+  - `mac_vnode_check_exec` → 0；
+  - `vn_rdwr`/`vn_rdwr_64`（读取第一页 `PAGE_SIZE`）→ **0x2d（ENOTSUP）**；
+  - `exec_activate_image` 把该错误原样返回 → `___mac_execve` 返回 45 → panic。
+- `vn_rdwr_64` 内部调用栈返回地址 `0xfffffff00bc13c9c` 解析为 `_decmpfs_file_is_compressed + 0x19c`（位于 `_vn_rdwr_64` 的 vnode_getattr 分支），即：`/sbin/launchd` 在真实 macOS OS 卷上是 **decmpfs 压缩文件**，`vnode_getattr` 触发 decmpfs 检查，但 **解压器 kext 未注册**，`decmpfs.c` 返回 `ENOTSUP`（`KTRIAGE_DECMPFS_COMPRESSOR_NOT_REGISTERED` → `err = ENOTSUP`）。
+- 原因：Q8B prelink 闭包（`scripts/prelink.py` `ROOTS = (com.apple.security.AppleImage4, AMFI, com.apple.kec.corecrypto)` 加上 md0-probe 的 APFS/IOStorageFamily）只保留了 11 个 members；原厂 mac17j kernelcache 里存在 `com.apple.AppleFSCompression.AppleFSCompressionTypeZlib`、`...TypeDataless`、`com.apple.kec.Compression` 等 kext，但不在 Q8B 当前 prelink 闭包内，导致真实 OS 卷上的压缩 launchd 无法解压。旧 md0 服务镜像里的 launchd 是解压后文件，所以旧路径未暴露该问题。
+- 修复方向（下一步）：在 Q8B prelink 闭包中纳入 `com.apple.AppleFSCompression.AppleFSCompressionTypeZlib`（及必要时 Dataless / `com.apple.kec.Compression`）：
+  1. 修改 `scripts/prelink.py` 的 `ROOTS` 与 `dependencies()` 的数量断言；
+  2. 重新触发 CI 生成 root input（macOS 构建），本地 XnuPrelink 组装时应把该 kext 一起预链接；
+  3. 验证 `vnode_getattr`/`vn_rdwr` 不再返回 ENOTSUP，继续到 dyld/launchd。
+- 同时 round 72 的证据：`launchd` 签名解析、`no-lc=1` 无效、返回值跟踪日志 `out/q8b-root/qemu/exec-retval-72c.log`。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
