@@ -75,3 +75,12 @@
   - 712,192 块哈希全部一致。
 - 注意：WSL 无 libssl-dev，未编译 VerifiedRoot 的 C host verifier，`real_c_signature_and_block_verification` 暂标 false；签名由 `openssl dgst -verify` 实际校验，块表由 Python 独立重算校验。在 macOS CI 上可用 `kits/VerifiedRoot/tests/check.py` 构建 dylib 后再跑 C 校验。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
+
+## Q8B 适配版 VerifiedRoot probe 构建脚本
+
+- 新增 `scripts/q8b_build_verified_root_probe.py`（基于 pinned UniXNU `scripts/build-verified-root-probe.py` 适配）：
+  - 校验 `verified-root-os-q8b` / `verified-root-systemos-q8b` 的 macOS 27.3 摘要、块数（3,538,432 / 712,192）、卷 UUID、trusted-key sha256 与块表/签名核验标志；
+  - 生成 `inputs.S`（OS/SystemOS manifest、trusted-key、4 个 4096 字节采样块、bundle 策略表）；
+  - 用 pinned UniXNU 的 XNU 构建 recipe 编译 `kits/VerifiedRoot/src/verified_root.c`、`adapters/xnu_crypto.c`、`scripts/qemu-entry/verified-root-probe.c`，并生成 `libVerifiedRootProbe.a` 与 `inputs.json`；
+  - 目标 triple 取 pinned UniXNU `scripts/kernel_target.py` 的 `TRIPLE`（arm64e iOS 27），不再写死 iPadOS 17 的 `-target arm64-apple-ios17.0` 和 1536 字节末块。
+- 需在 macOS CI/xcode 环境运行（Windows 无 xcrun），并已把生成的 `verified-root-{os,systemos}-q8b` 放到脚本 `--policy-root`（默认 `out/dev/aes-full`）。
