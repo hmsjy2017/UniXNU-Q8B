@@ -264,15 +264,16 @@
       "uefi_qseecom_protocol": "GUID a74862ce-680f-4fe1-a311-df41f4030391 (Abm.dec:79); absent on board; UEFI-layer protocol distinct from kernel QSEECOM"
     }
   },
-  "forbidden_substitutes": [
-    "Local SHA-256 derivation from /chosen/unique-chip-id or AKS device ID (upstream SoftwareAES NativeAES.cpp:128-199,436-460; removed in Q8B build)",
-    "Fabricated device identity or synthetic keys",
+  "authentication_boundaries": [
+    "Original verification checks (Image4 manifest/signatures/policy/completion, AMFI, code-signing, StaticTrustCache, CSR, volume authentication) must remain enabled; never fabricate device identity, signed inputs or boot authorization.",
+    "Upstream SoftwareAES software compatibility is not proof of a hardware trusted service and does not replace the original authentication checks; restore and validate the full pinned upstream driver rather than continuing to strip it.",
     "Returning success from capability queries without a real provider",
     "Treating protocol presence, driver binding, or TA loading as proof of the specific 0x8a4 operation being supported"
   ],
   "project_state": {
     "xnu_driver_or_smc_client_for_these_services": false,
-    "softwareaes_policy": "accepts software key selector 0 only; refuses selector 2212 with kIOReturnUnsupported",
+    "softwareaes_policy_historical": "The old 6a5ae19 trimmed driver accepted only selector 0 and returned kIOReturnUnsupported for 2212; this was a porting choice, not a Q8B hardware limitation.",
+    "softwareaes_current_task": "Restore and validate the complete pinned upstream SoftwareAES (f0a748968973a1eb865d431e358cf1be902dbb11), including optional board/AKS hooks, device identity reads and derived-key paths for supported selectors including 0x8a4. Preserve original authentication checks and wait for real compile/link/QEMU evidence. See AGENTS.md.",
     "board_boot_endpoint": "beta.6 physical board stops at Image4 magazine error 7; nonce request only observed in QEMU manifest experiment"
   },
   "read_only_board_observation_plan": [
@@ -375,7 +376,7 @@
       "C_specific_app_ta_loaded": "partial: qcom.tz.tpm and qcom.tz.uefisecapp app_id lookup succeeded and clients created; fTPM TPM2 chip registered; no other TA/service name observed; QTEE FeatureVersions returned no non-zero version",
       "D_supports_selector_0x8a4_semantics": "still no evidence: no output mentions 0x8a4/2212/nonce/performAES/IOAESAccelerator; public QSEECOM clients only do TPM2 command frames and EFI variable Get/Set/GetNext/QueryVariableInfo; QTEE has no service contract; ICE has no instance and is block-only"
     },
-    "conclusion": "Runtime framework and the two public QSEECOM clients are confirmed bound on Q8B under this Ubuntu kernel, but no evidence shows any trusted service implementing Image4 selector 0x8a4. SoftwareAES key policy is unchanged; P0-1/P0-2 remain blocked on missing trusted service/authorization contract.",
+    "conclusion": "Runtime framework and the two public QSEECOM clients are confirmed bound on Q8B under this Ubuntu kernel, but no evidence shows any trusted hardware service implementing Image4 selector 0x8a4. This hardware-service observation does not prove the upstream open-source SoftwareAES incompatible with Q8B and is not a blocker for restoring and testing it per AGENTS.md. Preserve all original authentication checks.",
     "proves": [
       "QSEECOM version query success on physical board",
       "qcom.tz.tpm and qcom.tz.uefisecapp preloaded and their app_id resolvable",

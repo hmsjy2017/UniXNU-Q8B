@@ -1,4 +1,6 @@
-# beta.5 · PID 1 与 Image4 等待
+# beta.5 · PID 1 与 Image4 等待（历史裁剪版观测）
+
+> 当前任务以 [AGENTS.md](../AGENTS.md) 为准：恢复并验证固定上游完整 SoftwareAES，保留原始 Image4、AMFI、签名、StaticTrustCache、CSR、卷认证和失败自检。本页的“仅 selector 0”、KAT/注册、magazine 7、`0xe00002c7` 和不支持密钥计数是旧 `6a5ae19` 裁剪版的历史观测，不是 Q8B 硬件或上游完整实现不兼容的证明，也不是继续裁剪的限制。
 
 2026-12-29 在本机 ARM64 QEMU virt、单核 TCG、16 KiB 页上复测。使用 [beta.5](Q8B-md0.md#beta5-用户态入口) 的原包、v0.8 内核和未修改的 26C5035r 静态信任缓存。未重编内核，未测试 UEFI 或物理板。
 
@@ -36,19 +38,19 @@ beta.4 可跳过。beta.5 保留为实机对照，待新内核或新的可观察
 
 ## 独立驱动对象
 
-2026-12-29 完成主机准备与负对照。使用 UniXNU 固定的 [SoftwareAES 修订](https://github.com/UniXNU/SoftwareAES/tree/f0a748968973a1eb865d431e358cf1be902dbb11)。执行下列命令时，源码目录应含该提交的 NativeAES.cpp 和 OriginalAESABI.h。第一条仅在临时目录核对并处理源码。第二条另需已有的 Q8B prelink 构建树和对应编译工具链。
+2026-12-29 完成旧裁剪版主机准备与负对照。使用 UniXNU 固定的 [SoftwareAES 修订](https://github.com/UniXNU/SoftwareAES/tree/f0a748968973a1eb865d431e358cf1be902dbb11)。旧记录中的源码目录应含该提交的 NativeAES.cpp 和 OriginalAESABI.h。旧 `scripts/q8b_aes.py::prepare` 第一条命令会移除设备标识与派生密钥分支并只在临时目录生成裁剪副本，不能用于验收当前完整上游实现；第二条另需已有的 Q8B prelink 构建树和对应编译工具链。当前应按 [AGENTS.md](../AGENTS.md) 从固定上游完整恢复并实测。
 
 ```powershell
 python scripts/q8b_aes.py --source out/v09/beta5/SoftwareAES
 python scripts/q8b_aes.py --source out/v09/beta5/SoftwareAES --compile
 ```
 
-- **源码检查通过。** 对照两个上游文件的 SHA-256，在副本移除设备身份及派生密钥路径。查询与实际请求都只接受选择器 0。保留上游密钥长度、缓冲区和操作码检查，完整保留 knownAnswerTest 及其失败时禁止注册的条件。生成的源文件 SHA-256 为 `bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e`。
+- **旧裁剪版源码检查通过（历史）。** 当时对照两个上游文件的 SHA-256，在副本移除设备身份及派生密钥路径，查询与实际请求都只接受选择器 0；这是主动裁剪而不是上游要求或硬件限制。上游密钥长度、缓冲区和操作码检查、knownAnswerTest 及其失败时禁止注册的检查仍需保留。当时生成的源文件 SHA-256 为 `bc7c2207d4037388cbbdeadbe1ad4a56b7f196ad355fa8f43f93c3e343afd54e`；当前应验收完整上游 `f0a748968973a1eb865d431e358cf1be902dbb11`，不能再把该裁剪摘要视为完成条件。
 - **主机检查通过。** 用 Debian clang++ 19 单独编译查询和请求中的判断表达式，覆盖 10 个选择器和 7 个操作码，共 80 项常量断言。未执行 XNU 或 AES 自检。单测使用合成对象验证编译命令隔离、错误目标、截断、重定位、槽位认证信息和重载缺失的拒绝路径。
 - **静态接口基线。** 读取 26C5035r 原始集合及 beta.5 中 IOCryptoAcceleratorFamily 的 `__ZTV16IOAESAccelerator`，从符号后 16 字节起逐槽检查链式指针。两侧均为 285 个使用 IA 密钥并含地址区分的认证指针。按顺序连接每槽的小端 uint16 区分值，SHA-256 均为 `74f381c33f51aec05b898c4149f45043f975cfcf171c8ae818f56b8206e1bb47`。另见[同版接口对照](Q8B-references.md)。
 - **目标编译通过。** [Actions #7](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52342789423) 使用 6a5ae19 的 prelink 与 aes_object。产物 ZIP SHA-256 为 `7fbfbb1055462015b595629b48fddddce6824f44b07302a5595a75571b0d03c6`，NativeAES.o 为 `d9eed1f279578364ca8cd3f1e61b194a1302decda27c3f95efa76e9657d392ab`。本地复核 arm64e、iOS 27.0 内核目标及全部 285 个认证槽。11 个重载槽含 190 的 start、273 和 274 的 performAES、275 的 isKeySupported。
 - 317 个未定义符号中，306 个能在 beta.5 的内核符号表找到。使用原始 mac17j 集合独立提取其余 11 个家族符号相对集合基址的偏移，再与 beta.5 逐项核对。包含元类、构造、析构与 277 至 284 的八个继承方法。两份集合均通过 check_family，继承方法顺序与真实对象一致。
-- 可选 aes_link 延迟构造子类，限 IOBSD 已发布、父类已加载且层级和大小符合预期的情况。负对照仅将已知答案首字节 76 改为 77（十六进制），预期 KAT 为 2 且未注册。正常组需观测 KAT 为 1、注册和真实等待返回。两组均保留硬件选择器拒绝和原始系统认证。
+- 可选 aes_link 延迟构造子类，限 IOBSD 已发布、父类已加载且层级和大小符合预期的情况。负对照仅将已知答案首字节 76 改为 77（十六进制），预期 KAT 为 2 且未注册。旧组需观测 KAT 为 1、注册和真实等待返回；当时两组都仍用裁剪版拒绝硬件 selector，该限制是 `6a5ae19` 造成的，不继续保留。当前须恢复并实测完整上游的查询、请求和派生分支，同时保留原始系统认证和独立 bad-kat 负对照。
 - **原包回归通过。** `out/dev/20261228T164915.543937Z/summary.json` 记录 50 项单测、七组 QEMU 对照，所有同组比较均为 `unchanged`。另一次 120 秒系统采样在 getpid、Image4 gate 和窗口结束时均读到 0 个实例。未观察到 launchd 主程序。
 
 ## 同版服务与 Image4 对照
@@ -316,7 +318,7 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 
 - 分别读取四份 system.log 的末行和同目录 system.json，日志观测与报告相符。相同组两轮共同字段无变化。复测才增加 image4_complete_entered，两组均为 false。无清单组另增 ignition_handler_entered=false。首轮缺失字段不作否定证据。两组均提前 panic，120 秒是采样上限，四次均未达到 syslogd 目标。
 - 重新核对两工作树的 software-service 内核和原始 beta.5 ADT，重验 62 文件卷内容及摘要、原厂票据签名关系和八项原始摘要。两轮报告的内核及卷摘要与本机输入一致。实验组记录的清单摘要与原厂票据的 SHA-384 一致。未独立捕获运行中整棵 ADT，也未证明 Q8B 内核、ADT 和启动卷获得授权。
-- 两轮实验组均报告 `_darwin_el2_entangle_nonce` 处 `encryption failed`。从读取入口到 panic，unsupported_key 从 0 增至 1，bad_requests、nonce_key_uses、local_hw_key_uses 仍为 0。此关联无法确定 Q8B 实际设备是否具有兼容的受信任服务。未改动驱动密钥策略。
+- 两轮实验组均报告 `_darwin_el2_entangle_nonce` 处 `encryption failed`。从读取入口到 panic，unsupported_key 从 0 增至 1，bad_requests、nonce_key_uses、local_hw_key_uses 仍为 0。该结果只说明当时运行的是移除派生分支的裁剪版，无法确定 Q8B 实际设备是否具有兼容的受信任硬件服务，也不能证明上游完整软件实现不兼容。未改动当时驱动。
 - 内核分支的 doctor 对照 build.json 核验设备树，打包和启动前检查共享诊断策略。拒绝预置清单、所有者域、非空 manifest-properties 和与已固定空 CHRP 区不符的 NVRAM 代理。仅在旧包内存副本收紧 CSR。此限制适用于当前固定诊断包。
 - 独立运行 `python scripts/dev.py provider out/v09/beta6/52345175600 --usb out/strict/usb`。四组日志 `out/dev/20261229T061354.958337Z/` 对比 051306 轮，仅新增 nonce_key_uses 和 bad_requests，两项均为 0。诊断对照中不支持的密钥请求、异常请求、nonce 或本地硬件密钥使用计数任一非零均会使测试失败。
 - 内核分支 `out/dev/20261229T061659.219151Z/` 保存 pairs.json、board-audit.json 和 board.log。直接复测修正 UUID 的 60 文件 beta.6 诊断包，未见清单，CSR 为 0，仍为 magazine 7。与 054017 轮相比仅新增上述两项计数。完整回归 `out/dev/20261229T061718.251786Z/summary.json` 通过 87 项单测和七组 QEMU，对照终点均未变化。没有新增实机结论。
@@ -332,7 +334,7 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 **为什么需要新的观测**
 
 - 重新运行 `dev.py image4` 核对本地 051511 轮 beta.6 的 usb 目录。md0 和 ADT 卷 UUID 一致，静态信任缓存匹配，lp-sip1 为 0，NVRAM 代理为空，未预装 boot-manifest-hash。重链接集合与原厂不同，报告的 image4_policy_evaluated、boot_authenticated、handoff_written 均为 false。
-- 只读复核主工作树提交 e1f96ed 对应的四份 system.json。两种服务卷分别为 62 文件和多出 xpcproxy 的 63 文件。无清单组 062829、062854 轮均未进入 dyld，未见 nonce 请求。独立清单组 062840、062903 轮进入 dyld，两份 nonce_request 完全一致，选择器 2212、128 位、16 字节，返回 0xe00002c7。两轮从 Ignition 入口到 panic 的 unsupported_key 均从 0 增至 1，密钥查询、硬件密钥使用、nonce 密钥使用和非法请求均为 0。没有观察到 Image4 完成。保持驱动拒绝行为。
+- 只读复核主工作树提交 e1f96ed 对应的四份 system.json。两种服务卷分别为 62 文件和多出 xpcproxy 的 63 文件。无清单组 062829、062854 轮均未进入 dyld，未见 nonce 请求。独立清单组 062840、062903 轮进入 dyld，两份 nonce_request 完全一致，选择器 2212、128 位、16 字节，返回 0xe00002c7。两轮从 Ignition 入口到 panic 的 unsupported_key 均从 0 增至 1，密钥查询、硬件密钥使用、nonce 密钥使用和非法请求均为 0。没有观察到 Image4 完成。该拒绝是旧裁剪版主动移除上游兼容逻辑的结果，不继续保留；按 AGENTS.md 恢复固定上游完整实现后重新验收。
 - 现有实机照片只覆盖更早的 magazine 7。尚未找到与启动 nonce 操作对应的 Q8B 厂商接口或覆盖实际重链接集合的授权证据。[瑞莎资源页](https://docs.radxa.com/en/dragon/q8b/download)未提供这项接口说明。不能从模拟器上的驱动拒绝推断板载固件的能力。
 
 **检查范围**
@@ -375,7 +377,7 @@ python scripts/dev.py volumes @media --roundtrip $env:TEMP --progress --json
 - 本次 UEFI 报告安全启动未启用，处于设置模式。missing 保留为缺失。未操作 NVRAM 或密钥，未请求 TPM 命令。TCG2 注册不能证明 TPM 状态、测量结果或 Image4 授权。
 - 本地 DarwinBoot e27fa7b 的 DarwinBootPkg/Driver/DarwinBoot.c 在 ExitBootServices 成功后才进入 DarwinEnter。按 [UEFI 2.10 §7.4.6](https://uefi.org/specs/UEFI/2.10/07_Services_Boot_Services.html#efi-boot-services-exitbootservices)，交接后不能继续调用启动服务。当前没有已验证的运行时协议交接。ci/Q8BSoftwareAES.cpp 在 IOBSD 发布后初始化，不能直接依赖探针查到的 UEFI 接口指针。
 - [瑞莎提交的 Q8B 补丁讨论](https://lore-kernel.gnuweeb.org/linux-gpio/p3kffrgkkxa2gzszqa73rro6vcxtc3aho4srjvinq4cxfbierh@xm3esomojnns/T/)说明了 EFI 变量的用途。linux-radxa-qcom 的 linux-7.3.6 分支 [SCM 驱动](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2410)列出 radxa,dragon-q8b。[客户端列表](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_qseecom.c#L81-L89)包含 qcom.tz.tpm 和 qcom.tz.uefisecapp，能否注册还取决于固件加载和查询结果。UEFI 未查到 QSEECom 协议不排除内核通过 SCM 使用 QSEECOM。以上仅为静态对照，没有证明本机运行了这些客户端，也未找到选择器 2212 的受信任启动 nonce 操作。
-- 下一步需取得对应固件支持的运行期服务说明及授权范围，独立核对实际 Q8B 重链接内核、设备树和启动卷的授权。现有材料不足以用 TPM、EFI 变量或软件密钥替代该操作。保持原有拒绝行为，不发布参考清单，无需再次拍摄 v1。
+- 认证与硬件服务研究仍须独立核对实际 Q8B 重链接内核、设备树和启动卷的授权；现有材料不足以证明硬件的受信任操作或启动授权。该边界不改变当前任务：按 AGENTS.md 恢复固定上游完整 SoftwareAES（含派生密钥分支），实际编译并在 QEMU 验证，保留原始 Image4 等认证检查，不以历史拒绝为继续裁剪的依据。不发布参考清单，无需再次拍摄 v1。
 
 **QEMU 入口回验**
 
@@ -410,7 +412,7 @@ out/dev/20261229T071913.557632Z/summary.json 通过 94 项单测和七组回归�
 
 对照 linux-radxa-qcom 固定提交 d0f5deb35f581653130cb379ce594798941cd289 的 [SCM 初始化](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L3166-L3178)。QSEECOM、QTEE 和 SCM 存储分开初始化。[QSEECOM](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2423-L2469)先查询版本再匹配板型。其客户端分别接入 [TPM 子系统](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/char/tpm/tpm_qcom_qsee.c#L370)和 [EFI 变量操作](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_qseecom_uefisecapp.c#L794)。[SCM 存储](https://github.com/strongtz/linux-radxa-qcom/blob/d0f5deb35f581653130cb379ce594798941cd289/drivers/firmware/qcom/qcom_scm.c#L2724-L2779)另有板型列表，覆盖 SPI NOR。没有在板上发起这些调用。
 
-[QTEE 驱动说明](https://docs.kernel.org/tee/qtee.html)描述的是访问服务对象的通信机制。QSEECOM 静态客户端表无法枚举所有 QTEE 服务。上述资料没有给出固件 0x60260825 可供 XNU 使用的受信任启动 nonce 服务契约，也没有建立其与选择器 2212 的对应关系。仍需可核验的操作语义、调用方授权和失败约定，以及覆盖 Q8B 实际重链接载荷的签名与验证路径。维持原始拒绝行为。
+[QTEE 驱动说明](https://docs.kernel.org/tee/qtee.html)描述的是访问服务对象的通信机制。QSEECOM 静态客户端表无法枚举所有 QTEE 服务。上述资料没有给出固件 0x60260825 可供 XNU 使用的受信任启动 nonce 硬件服务契约，也没有建立其与选择器 2212 的对应关系。仍需可核验的操作语义、调用方授权和失败约定，以及覆盖 Q8B 实际重链接载荷的签名与验证路径。这些仅是认证与硬件服务的研究边界，不是继续裁剪或停做软件兼容性实验的理由；按当前 AGENTS.md 恢复固定上游完整实现并独立验证，保留原始认证检查。
 
 ### 第 9 次原生构建
 

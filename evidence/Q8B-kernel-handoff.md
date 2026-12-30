@@ -4,27 +4,13 @@
 
 **[SoftwareAES 原生构建 #9](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52473104112) 已成功，五份产物和四组 QEMU 对照均已核验。** [验收记录](Q8B-ignition.md#第-9-次原生构建)包含本地目录和逐组差异。直接复用内核树的 `out/v09/beta6/52473104112`，无需重新触发或下载。普通组解除服务等待，保留 Image4 匹配时仍为 magazine 7。#9 没有生成 USB 包。
 
-**暂不需要重复上板。** beta.6 实机停在 Image4 magazine 7。选择器 2212 的失败只见于主线独立清单实验。要推进认证，先核实实际启动集合的授权来源和受信任的运行期 nonce 服务。保留缺失输入、错误自检和不支持密钥的对照。
+**当前首要任务（优先于本页历史交接）**：按本树 [AGENTS.md](../AGENTS.md) 恢复并验证小米平板 6S Pro 同版（26C5035r）上游 `UniXNU/SoftwareAES` 固定版本 `f0a748968973a1eb865d431e358cf1be902dbb11` 的完整功能。旧 `6a5ae19` 和 `scripts/q8b_aes.py::prepare` 删除了设备标识读取、optional board/AKS hooks、派生密钥及查询/请求分支，只接受 selector 0；这些是旧会话的主动裁剪，不是用户要求或 Q8B 硬件限制。选择器 2212 的 `kIOReturnUnsupported` 仅描述旧裁剪版，不能证明上游完整实现不可用；不要再等受信任运行时服务或厂商答复才做软件兼容性验证。完整恢复与实际编译、链接、QEMU 复测并行保留原始 Image4、AMFI、签名、StaticTrustCache、CSR、卷认证、源码/对象审计和失败自检，分别记录 nonce 返回值、Image4 完成、`ignition_blob` 返回和 launchd；不伪造设备身份、签名、摘要或 `boot-manifest-hash`。保留缺失输入、错误自检、bad-kat 负对照，不把旧 #9 裁剪产物当完整上游基线。beta.6 实机结果与历史研究保留作证据，不把串口、换系统版本、xpcproxy、syslogd 当本轮前置条件；本轮仅修订指令与文档，未改驱动源码、重测或上板。
 
 ## 发给接手会话
 
-主项目 `UniXNU-Q8B` 的 `evidence/Q8B-deepseek.md` 是主会话提示词。下面保留同一份文本，方便从内核分支接手。已接到内核子任务时直接看「开始前核对」，只执行分配的部分。
+主会话接手提示词当前只以主项目 `UniXNU-Q8B/evidence/Q8B-deepseek.md` 和三项目 `AGENTS.md` 为准；本文件不再内嵌旧裁剪版的接手文本，避免旧范围限制被当作当前指令复制给新会话。已接到内核子任务时直接看当前规则、主接手提示词和下方「开始前核对」，只执行分配的部分。
 
-```text
-你是 UniXNU-Q8B 的主智能体，负责统筹移植、分配任务、复核证据和最终验收。主项目为 D:\GitHub\UniXNU-Q8B（main）。从这个目录开始，使用 pwsh 7+，首条命令执行 $PSVersionTable.PSVersion。读 AGENTS.md，运行 git worktree list、git status -sb 和 python scripts/dev.py context --json，先核对 goal、todo.P0、git 和最新验证记录。
-
-开工前告诉我目标、第一步和预计耗时或下次检查时间。由你统一在聊天里约每 60 秒汇报一次，阶段完成、报错或阻塞变化立即汇报。按「已完成 / 正在进行 / 当前问题 / 下一步」简报，发完继续。长任务放后台，每 30～60 秒检查，等待子任务时也要汇报并继续独立工作。无法中途发消息时，按 AGENTS.md 追加带时间戳的主项目 out/dev/progress.log。
-
-两个辅助工作树都由你调度。核对各树分支、未提交改动及 AGENTS.md，保留已有工作。内核、Image4、启动认证、驱动和构建使用 UniXNU-Q8B-kernel（port/q8b-kernel），读该树 evidence/Q8B-kernel-handoff.md 的「开始前核对」及后续证据。用户态和服务卷使用 UniXNU-Q8B-userspace（port/q8b-userspace），读该树 evidence/Q8B-userspace.md。各树使用自己的脚本和 out/，复用产物前先在对应树运行 doctor。
-
-可并行派发独立任务，写明问题、已有证据、允许修改的路径、验收和停止条件。避免同时写同一文件或输出目录。子智能体只向你回报关键发现、错误、改动和验证证据。除非你明确分配，由你统一维护进度文档、提交、推送和触发 Actions。复核差异、日志和实际终点后再整合。
-
-优先处理能推进启动终点的 P0。核对实际重链接内核、ADT 和启动卷的授权范围，对照小米同版方案检查 Image4 首次查询前的交接。区分 beta.6 实机 magazine 7 与主线独立 QEMU 实验的 nonce 请求失败。并行核实同版已安装封印卷及受信 nonce 服务的接口要求。已有 Linux 实板采集足够，无新证据不重复调查 Qualcomm 服务，不等厂商答复才做其他任务。
-
-保留签名、AMFI、Image4、CSR、卷认证和 SoftwareAES 密钥拒绝策略。复用内核树已验收的 Actions #9（52473104112）。按改动运行相关测试，用 scripts/dev.py diff 对比日志，阶段完成后跑完整回归。分别报告静态、QEMU 和实机结果。同步 STATUS.md、README.md、porting.toml、验证记录及 SHA256SUMS。按阶段提交，在已授权范围内推送和按需触发 Actions，不夹带其他工作。
-
-自主修复并复验，直到确实需要我介入。仅在新实机测试能区分不同原因时提供测试包、校验值、步骤和观察重点。
-```
+当前首要任务：恢复并验证小米平板 6S Pro 同版（26C5035r）固定上游 `UniXNU/SoftwareAES` `f0a748968973a1eb865d431e358cf1be902dbb11` 的完整实现（含 optional board/AKS hooks、设备标识读取、派生密钥函数及 `isKeySupported`、两个 `performAES` 重载中的对应分支，涵盖 `0x8a4` / 2212），实际编译、链接、预链接并用 QEMU 实测。旧 `6a5ae19` 后“仅 selector 0 / 仅普通软件密钥”的裁剪范围已撤销，旧 `0xe00002c7`、magazine 7 和硬件服务调研不能作为不兼容或停做的理由。同时保留原始 Image4、AMFI、代码签名、StaticTrustCache、CSR、卷认证、源码/对象审计和失败自检，不伪造设备身份、签名、摘要或 `boot-manifest-hash`；普通 AES 向量通过或服务注册成功不等于启动 nonce 已解决。旧 #9 仅用于历史复核，不是当前基线；未经用户明确要求不提交、不推送、不触发 Actions。
 
 [工作树](#开始前核对) · [启动证据](#证据与判断) · [认证待办](#下一步与验收) · [内核复现](#内核复现与缓存) · [普通 AES](#普通-softwareaes) · [构建验收](#第-9-次构建验收)
 
@@ -80,7 +66,7 @@ python scripts/dev.py doctor --usb static=out/strict/usb --usb ignition=out/stri
 ## 下一步与验收
 
 1. **启动认证**。读 [小米同版时序](Q8B-ignition.md#小米同版清单交接时序)、[首次查询](Q8B-ignition.md#逐次核对输入) 和 [离线核对代码](../scripts/image4_inputs.py)。小米发布位置晚于本分支模拟中的首次查询。先确认授权方、覆盖的实际字节及允许的重定位，再验证首次读取之前的交接。保留缺失或不匹配输入应被拒绝的对照。无授权依据不发布 `boot-manifest-hash`，实验清单不进实机包。
-2. **nonce**。读 [运行时服务范围](Q8B-ignition.md#运行时服务范围)、[驱动](../ci/Q8BSoftwareAES.cpp) 和 [观测点](../tests/qemu_provider.py)。需要固件 0x60260825 对应的服务文档、调用方授权、密钥用途、生命周期和错误语义，确认能否承接该操作。QTEE 通信能力和 QSEECOM 的 TPM、EFI 变量客户端都不足以证明兼容。保留 SoftwareAES 拒绝非软件密钥，不用本地密钥替代。仅改能力声明无法解决当前调用。
+2. **nonce**。读 [运行时服务范围](Q8B-ignition.md#运行时服务范围)、[驱动](../ci/Q8BSoftwareAES.cpp) 和 [观测点](../tests/qemu_provider.py)。首要路径是按 AGENTS.md 恢复并实测同版固定上游 `UniXNU/SoftwareAES` 的完整软件兼容实现，含设备标识、AKS hooks 与派生密钥分支（`0x8a4` / 2212），不要继续裁剪或等待硬件服务。旧裁剪版只接受 selector 0，不能用来判断上游是否兼容；QTEE/QSEECOM/固件调研仅说明公开资料没有确认硬件受信任服务，不是软件兼容层的阻塞条件，也不得伪造硬件身份或启动认证输入。仅改能力声明不够，必须真实集成完整上游并核对 nonce 返回值、KAT/注册、密钥使用计数、Image4 完成、ignition_blob 返回和 launchd，所有原始认证检查保留。
 3. **后续交接**。保持 Image4、AMFI、CSR、签名与卷认证检查。分别记录首次查询、Image4 完成、nonce 操作结果和 ignition_blob 返回。若出现新终点，保存旧对照并复核调用顺序，再由主会话安排用户态子任务验证 launchd main 和服务。只有新包可区分新的实机假设时才请用户上板，附摘要、操作和观察点。不要分发 Apple 载荷、照片或参考源码。
 
 ## 内核复现与缓存
@@ -117,7 +103,7 @@ python out/UniXNU/scripts/porting-record.py check --device .
 
 ## 普通 SoftwareAES
 
-**以下相对路径均从主工作树 `UniXNU-Q8B` 计算。** 该任务只处理普通软件密钥、正负自检、构建隔离和向量验证。继续保留认证、签名、完整性、权限判定、指针认证、源码摘要、非软件密钥拒绝和失败自检。若需要更改这些行为，先停下说明原因。保留测试阈值，不加无依据的等待或重试。存储、用户态、时钟、电源、DMA、MMIO 均不在普通 AES 任务范围。
+**以下相对路径均从主工作树 `UniXNU-Q8B` 计算。** 本段及后续各节是旧裁剪版的历史记录。此前“该任务只处理普通软件密钥、继续保留非软件密钥拒绝、需要更改就先停下”的范围限制已由当前用户要求和三项目 [AGENTS.md](../AGENTS.md) 撤销。当前首要任务是完整恢复固定上游 SoftwareAES（optional board/AKS hooks、设备标识读取、`derivedDeviceKey`、`deriveLocalHardwareKey`、`isKeySupported`、两个 `performAES` 重载及初始化/自检中的对应逻辑），真实编译、链接并运行 QEMU；不等待受信任运行时硬件服务，不沿用仅 selector 0 的准备逻辑作为目标。同时继续保留原始认证、签名、Image4/AMFI、CSR、卷认证、完整性、权限判定、指针认证、源码/对象审计及失败自检，不伪造设备身份、签名、摘要或 `boot-manifest-hash`。不要修改测试阈值、加入无出处的等待或重试，也不把存储、用户态、时钟、电源、DMA、MMIO 当成本轮前置条件。
 
 ### 源码和分支
 
@@ -226,10 +212,10 @@ if ($LASTEXITCODE) { throw 'regression failed' }
 
 - **SoftwareAES 主树成果整合**：提交 `2f056b3` 把主树未提交的 `prepare_variants`（正常组/bad-kat 源文件分别保留）、`q8b_aes_link.py` 的分组中间文件隔离以及 `tests/test_q8b_aes_vectors.py` 带入内核树，更新 `SHA256SUMS`。本机以 `out/dev/aes-tools/ziglang` 编译并运行 4 项向量测试通过（正负 KAT、CBC/ECB/CTR 分块/原地解密、拒绝路径）。推送触发 [Actions 52493631656](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52493631656)：host 100 tests OK、firmware OK。重跑 `dev.py regress`：7 组 QEMU 全 PASS 且全部 `unchanged`；重跑 `dev.py provider out/v09/beta6/52473104112 --usb out/strict/usb --json`（`out/dev/20261229T094900.619382Z/provider.json`）：四组全 PASS，与 #9 结论一致（software 自检 1/注册 1/服务等待返回，bad-kat 自检 2/注册 0，software-service magazine 7）。**没有重新触发原生构建，也没有生成新实机包。#7/#8/#9 产物未混用。**
 - **Image4 nonce 静态契约**：提交 `02349dd`（工具延迟导入修复 `0ee15f7`）。`scripts/image4_nonce_contract.py` 以只读方式校验固定内核缓存 SHA-256 与 33 个符号地址后反汇编：`_darwin_el2_entangle_nonce` 在栈上构造 `IOAESKeyData{bits=128, selector=0x8a4}`，op=0，IV 为 16 字节零，经 vtable+0x890 调用 `performAES(IOMemoryDescriptor...)`（调用点 `0xfffffe00095925dc`，返回点 +0x2fc，失败在 +0x440 `bl __panic_npx`，格式串 `panic: encryption failed: 0x%lx`）；`query_nonce` 不用 selector 也不用 AES；`_magazineEntangleSlots` 链经 `_encryptInit` 以 `/chosen/gid-aes-key` 门控才连接 `IOAESAccelerator`。`tests/test_image4_nonce_contract.py` 26 项；无 `kc_image`/`capstone` 的宿主机整体 skip。证据见 [Q8B-nonce-contract.md](Q8B-nonce-contract.md)。
-- **受信任运行时服务调研**：`evidence/Q8B-runtime-services.md` 与 `.json`。对照 `radxa/kernel@7c93d231`（与 `strongtz@d0f5deb` 逐字节一致）的 `qcom_scm/qcom_qseecom/qcomtee/ice/tpm` 及上游文档：SCM/QSEECOM/QTEE 只是通信框架，公开 QSEECOM 客户端仅 `qcom.tz.tpm`（仅 fTPM 透传）与 `qcom.tz.uefisecapp`（EFI 变量），ICE 仅块 I/O 内联加密且 SC8280XP DTS 无节点，KMS 实机 absent 且语义不符，TPM 不符。**公开渠道没有任何可核验的服务承接 selector 0x8a4**；私有固件能力无法从公开资料排除。§6 给出实机只读观测方案（dmesg 中 qseecom/QTEE/qcom-ice 日志、sysfs 绑定）与应向厂商索取的文档。未修改 SoftwareAES 策略，仍拒绝非软件密钥。
+- **受信任运行时服务调研（历史）**：`evidence/Q8B-runtime-services.md` 与 `.json`。对照 `radxa/kernel@7c93d231`（与 `strongtz@d0f5deb` 逐字节一致）的 `qcom_scm/qcom_qseecom/qcomtee/ice/tpm` 及上游文档：SCM/QSEECOM/QTEE 只是通信框架，公开 QSEECOM 客户端仅 `qcom.tz.tpm`（仅 fTPM 透传）与 `qcom.tz.uefisecapp`（EFI 变量），ICE 仅块 I/O 内联加密且 SC8280XP DTS 无节点，KMS 实机 absent 且语义不符，TPM 不符。**公开渠道没有任何可核验的硬件服务承接 selector 0x8a4**；私有固件能力无法从公开资料排除。§6 给出实机只读观测方案与厂商文档方向。当时没有修改 SoftwareAES；旧“仅 selector 0 / 拒绝非软件密钥”的裁剪范围已撤销，当前按 AGENTS.md 恢复固定上游完整实现并 QEMU 实测，不以该硬件调研替代或阻塞。
 - **系统卷封印只读核验**：`scripts/apfs_seal.py` 增量加入 OMAP 环检测、APSB 物理 B 树根（extentref subtype 15 / snapmeta 16 / fext 31）的校验和/类型/键值计数与 `num_snapshots` 一致性、volume role 检查，保留全部旧字段与退出码语义。`tests/test_apfs_seal.py` 4→9 项。对缓存三卷只读重算：OS 恢复卷 `141-22233-021.dmg` 未封印（sealed=false, integrity_oid=0, fext_oid=0, num_snapshots=0）；SystemOS `141-22145-021.dmg` 封印匹配 cssy（7765 节点 / 500175 叶记录，事务 23）；App `141-22106-021.dmg` 匹配 casy（321 / 15274，事务 18）。缓存中未发现同版已安装系统卷。**这不是整机启动认证，也未执行 Image4 策略。** 证据见 [Q8B-installed-volume.md](Q8B-installed-volume.md)。
 - **测试与 CI 现状**：本地 `python scripts/dev.py test` → 128 tests PASS（`out/dev/20261229T104637.502948Z/summary.json`）；`python -B -m unittest tests.test_apfs_seal tests.test_volume_policies tests.test_image4_nonce_contract` → 41 项 OK。首轮推送 `02349dd` 的宿主 CI 因 Ubuntu 无 `kc_image` 模块报 ImportError（[52502852824](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52502852824) host failure，firmware success）；修复提交 `0ee15f7` 后 [Actions 52504272423](https://github.com/hmsjy2017/UniXNU-Q8B/actions/runs/52504272423) host（105 tests，skipped=5）与 firmware 均 success。
-- **仍需用户/外部资料**：(1) 覆盖 Q8B 实际重链接内核、ADT 与启动卷的受信启动路径（仍不发布 `boot-manifest-hash`）；(2) 固件 0x60260825 是否提供受信任的启动 nonce 服务（需厂商文档或官方 Linux 实机只读日志）；(3) 同版已安装且有 APFS 封印的系统卷。无需重复 beta.6 与固件探针 v1 的同一终点。
+- **仍需用户/外部资料**：(1) 覆盖 Q8B 实际重链接内核、ADT 与启动卷的受信启动路径（不得将实验清单发布为受信 `boot-manifest-hash`）；(2) 公开资料仍未确认固件 0x60260825 的受信任启动 nonce 服务；(3) 同版已安装且有 APFS 封印的系统卷。这些是认证与实机资料的缺口，不是恢复固定上游完整 SoftwareAES 的前置条件；不要等待厂商答复才做软件兼容性编译、链接和 QEMU 验证，也不要重复 beta.6 与固件探针 v1 的同一终点。
 
 ## 2026-12-29 晚补充 · 实板 Linux 运行时只读观测
 
@@ -237,6 +223,6 @@ if ($LASTEXITCODE) { throw 'regression failed' }
 
 观测事实（行号指上述 txt）：`bios_version` 为 `6.0.260825.BOOT.MXF.1.1.c1-00167-MAKENA-1`（`bios_date` 08/25/2026），与 UEFI 探针 `FirmwareRevision 0x60260825` 格式不同，不能证明是同一固件修订/组件。dmesg 第 34–38 行：`qcom_scm: convention: smc arm 64`、`qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000`、`setting up client for qcom.tz.tpm`、`setting up client for qcom.tz.uefisecapp`、`scm storage size 33554432 bytes`；第 158–159 行：`qcomtee: QTEE version 0.0.0`、`qcom_scm_storage … scm storage 0x0 registered with size 33554432 bytes`。`journalctl -k -b` 与 dmesg 关键行逐条一致。sysfs：`/sys/bus/auxiliary/devices/qcom_qseecom.tpm.0` 与 `qcom_qseecom.uefisecapp.0`；`/sys/class/tee/tee0` 与 `/dev/tee0`；`/sys/bus/platform/drivers/qcomtee/` 已绑定（module `qcomtee` 已加载，`CONFIG_QCOMTEE=m`）；`/dev/tpm0`、`/dev/tpmrm0`、`/sys/class/tpm/tpm0` 位于 `qcom_qseecom.tpm.0` 之下且 `tpm_version_major=2`；`qcom-ice` 平台驱动已注册但 `/sys/bus/platform/devices/` 无匹配设备、`/proc/device-tree` 无 `inline-crypto` 节点。内核配置（`/boot/config-7.0.11-5-qcom` 与 `/proc/config.gz` 一致）：`CONFIG_QCOM_SCM=y`、`QCOM_QSEECOM=y`、`QCOM_QSEECOM_UEFISECAPP=y`、`TCG_QCOM_TPM_QSEE=y`、`QCOM_INLINE_CRYPTO_ENGINE=y`、`TEE=y`、`OPTEE=m`、`QCOMTEE=m`。
 
-判定：这确认了 A/B 层（协议/驱动/框架绑定）与 C 层两个公开 QSEECOM 客户端（`qcom.tz.tpm`、`qcom.tz.uefisecapp`）在实板真实加载绑定，fTPM 注册了 TPM2 芯片；`QTEE version 0.0.0` 由 `qcomtee_probe()` 无条件打印，而 `qcomtee_get_qtee_feature_list()` 为 `void` 且失败即返回，零值不能证明任何对象/TA 服务可用；ICE 仅块内联加密且未实例化。**D 层（支持 Image4 selector `0x8a4` 的受信任操作语义）仍无任何证据**：全部输出没有 `0x8a4`/`2212`/`nonce`/`performAES`/`IOAESAccelerator` 或设备密钥服务名称。SoftwareAES 密钥策略、P0-1/P0-2 阻塞判断均不变，无需重复本次同一组采集。
+判定：这确认了 A/B 层（协议/驱动/框架绑定）与 C 层两个公开 QSEECOM 客户端（`qcom.tz.tpm`、`qcom.tz.uefisecapp`）在实板真实加载绑定，fTPM 注册了 TPM2 芯片；`QTEE version 0.0.0` 由 `qcomtee_probe()` 无条件打印，而 `qcomtee_get_qtee_feature_list()` 为 `void` 且失败即返回，零值不能证明任何对象/TA 服务可用；ICE 仅块内联加密且未实例化。**D 层（支持 Image4 selector `0x8a4` 的受信任硬件操作语义）仍无任何证据**：全部输出没有 `0x8a4`/`2212`/`nonce`/`performAES`/`IOAESAccelerator` 或设备密钥服务名称。这只是公开资料与硬件服务边界，不决定 Q8B 能否运行上游开源 SoftwareAES，也不是继续保留旧裁剪的理由；无需重复本次同一组采集。
 
-仍需外部资料：向 Radxa/Qualcomm 确认该固件（UEFI 上报 `0x60260825`，DMI 字符串 `6.0.260825.BOOT…`）是否除 `qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 外还预加载了其它 QSEECOM 应用/QTEE 服务，或提供用设备绑定密钥对内存缓冲做带 IV AES 的受信任操作及调用契约；以及覆盖 Q8B 实际重链接内核/ADT/启动卷的受信启动路径与同版已安装系统卷。
+仍需外部资料（用于认证/硬件服务研究，不作为上游 SoftwareAES 兼容性实验的前置条件）：向 Radxa/Qualcomm 确认该固件（UEFI 上报 `0x60260825`，DMI 字符串 `6.0.260825.BOOT…`）是否除 `qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 外还预加载了其它 QSEECOM 应用/QTEE 服务，或提供用设备绑定密钥对内存缓冲做带 IV AES 的受信任操作及调用契约；以及覆盖 Q8B 实际重链接内核/ADT/启动卷的受信启动路径与同版已安装系统卷。

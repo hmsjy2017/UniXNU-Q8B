@@ -5,7 +5,9 @@
 
 > **性质**：只读桌面调研。本次没有连接实板、没有执行任何厂商 SCM/QSEECOM/QTEE 调用、没有写 NVRAM/固件、没有读取或派生任何密钥。参考仓库源码只读；新下载的公开源码缓存位于被 Git 忽略的 `out/dev/research-runtime/`。本文未修改任何现有文件、未改 `SHA256SUMS`、未提交。
 >
-> **2026-12-29 晚补充（实板 Linux 运行时只读观测）**：用户从 Q8B 上的 Ubuntu 26.04.1（内核 `7.0.11-5-qcom`）回传了只读采集文本，已归档为 [Q8B-runtime-linux-20261229.txt](Q8B-runtime-linux-20261229.txt) 并分析于 [Q8B-runtime-linux-20261229.md](Q8B-runtime-linux-20261229.md)。要点：SCM 初始化成功，`qseecom: found qseecom with version 0x1402000`，`qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 两个客户端均成功建立（fTPM 注册 TPM2 芯片 `/dev/tpm0`）；`qcomtee` 模块已绑定并注册 `/dev/tee0`，但 `qcomtee: QTEE version 0.0.0`（驱动以 void 方式查询 FeatureVersions，失败或未实现时打印零值，不能证明任何对象服务可用）；`qcom-ice` 驱动已注册但设备树无 `inline-crypto` 节点、未实例化。**这确认了 B 层（驱动/框架绑定）与 C 层的两个公开 QSEECOM 客户端，但 D 层（支持 selector 0x8a4 的受信任操作语义）仍无证据**；SoftwareAES 密钥策略不变，P0-1/P0-2 阻塞判断不变。注意 DMI `bios_version` 字符串 `6.0.260825.BOOT…` 与 UEFI 探针 `FirmwareRevision 0x60260825` 格式不同，不能证明是同一固件修订/组件。
+> **2026-12-29 晚补充（实板 Linux 运行时只读观测）**：用户从 Q8B 上的 Ubuntu 26.04.1（内核 `7.0.11-5-qcom`）回传了只读采集文本，已归档为 [Q8B-runtime-linux-20261229.txt](Q8B-runtime-linux-20261229.txt) 并分析于 [Q8B-runtime-linux-20261229.md](Q8B-runtime-linux-20261229.md)。要点：SCM 初始化成功，`qseecom: found qseecom with version 0x1402000`，`qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 两个客户端均成功建立（fTPM 注册 TPM2 芯片 `/dev/tpm0`）；`qcomtee` 模块已绑定并注册 `/dev/tee0`，但 `qcomtee: QTEE version 0.0.0`（驱动以 void 方式查询 FeatureVersions，失败或未实现时打印零值，不能证明任何对象服务可用）；`qcom-ice` 驱动已注册但设备树无 `inline-crypto` 节点、未实例化。**这确认了 B 层（驱动/框架绑定）与 C 层的两个公开 QSEECOM 客户端，但 D 层（支持 selector 0x8a4 的受信任硬件操作语义）仍无证据**。注意 DMI `bios_version` 字符串 `6.0.260825.BOOT…` 与 UEFI 探针 `FirmwareRevision 0x60260825` 格式不同，不能证明是同一固件修订/组件。
+>
+> **当前任务口径（优先于本文旧结论）**：本文的“拒绝非软件密钥/保持 selector 0”是旧 `6a5ae19` 裁剪版的实验范围，已被用户的当前要求和 [AGENTS.md](../AGENTS.md) 取代。恢复并验证开源 `UniXNU/SoftwareAES` 固定上游完整实现（含设备标识、AKS hooks、派生密钥及 `0x8a4` / 2212）是首要任务；它与保留 Image4、AMFI、代码签名、StaticTrustCache、CSR、卷认证和失败自检同时成立。没有确认硬件受信任服务，不等于上游软件实现与 Q8B 不兼容，也不能作为停做或继续裁剪的理由。本文保留作硬件服务调研，不作为恢复软件兼容性的阻塞清单。
 
 ## 0. 结论（先给）
 
@@ -16,9 +18,9 @@
 | 公开的内核客户端能否承接？ | **不能**。QSEECOM 仅注册 `qcom.tz.tpm`（只支持 fTPM 后端，仅 TPM2 命令透传）和 `qcom.tz.uefisecapp`（仅 Get/Set/GetNext/QueryVariableInfo）。QTEE 只提供通用对象调用框架，公开资料未给出任何预加载 TA、服务 UUID 或启动 nonce 操作契约。 | 源码事实 |
 | ICE / KMS / TPM(TCG2) 能否承接？ | **不能**。ICE 是块 I/O 内联加密（AES-256-XTS keyslot），SC8280XP/Q8B 设备树里没有启用 ICE 节点；UEFI KMS 协议探针 absent，且 KMS 语义是密钥生成/存取；TPM/TCG2 是测量/密封，不提供 Image4 启动 nonce 的内存 AES 操作。 | 源码事实 + 探针转录 |
 | 是否意味着固件“一定没有”私有能力？ | **不能这样推断**。QSEECOM `app_send` 可向任意已加载且能查到 ID 的 SEE 应用转发不透明请求，SCM 也可能有未公开的私有服务；公开渠道无法枚举，需厂商文档或实机只读观测。 | 事实边界 |
-| 当前项目能否用本地合成密钥绕过？ | **不能，且项目策略明确禁止**。QEMU 报告 `nonce_key_uses=0`、`local_hw_key_uses=0`，提供者只拒绝。 | 本地实验记录 |
+| 旧裁剪版是否触发了上游的本地派生兼容分支？ | **没有**。QEMU 报告 `nonce_key_uses=0`、`local_hw_key_uses=0`，该产物只接受 selector 0。旧会话曾将其写成项目范围限制，现已按 [AGENTS.md](../AGENTS.md) 改为恢复并验证固定上游完整 SoftwareAES，不把该历史结果等同于本地合成、绕过认证或硬件限制。 | 历史实验记录与当前规则 |
 
-**一句话**：在可公开核验的范围内，**没有任何服务可被认定为该启动 nonce 操作的受信任提供者**；应继续把 selector 0x8a4 视为“缺少受支持提供者”，而不是缺一个本地 AES 算法或能力声明修改。
+**一句话**：在可公开核验的范围内，**没有受信任硬件服务可被认定为该启动 nonce 操作的提供者**；这并不决定开源 SoftwareAES 的兼容性。当前首要任务是恢复并 QEMU 验证固定上游完整软件兼容层，不只改算法或能力声明；不得继续把旧“仅 selector 0”的裁剪当成任务边界。
 
 ## 1. 已有实机证据与本次观测边界
 
@@ -48,7 +50,7 @@
 - `aes_at_stop`：`unsupported_key=1`、`last_unsupported_selector=2212`、`last_unsupported_bits=128`、`bad_requests=0`、`nonce_key_uses=0`、`local_hw_key_uses=0`、`key_queries=0`。
 - `provider_status`：`kat=1`、`registered=1`、`hardware_key_uses=0`；`panic` 在 `_darwin_el2_entangle_nonce`，`image4_complete_entered=false`。
 
-**能证明**：当前 Q8B XNU 集合里唯一注册的 `IOAESAccelerator` 提供者是 SoftwareAES；它只接受软件密钥 selector 0，按设计拒绝了硬件 selector 2212，且没有走任何本地派生路径。
+**能证明**：当时 Q8B XNU 集合里唯一注册的 `IOAESAccelerator` 提供者是旧裁剪版 SoftwareAES；它只接受软件密钥 selector 0，按裁剪设计拒绝了 selector 2212，且没有走任何本地派生路径。这是 `6a5ae19` 及 `scripts/q8b_aes.py::prepare` 主动移除上游兼容逻辑的结果，不是 Q8B 硬件限制、上游不支持或继续裁剪的理由。
 **不能证明**：真实 Q8B 的固件是否具备可响应该操作的私有能力；也不能证明实机已经触发过该请求（实机 beta.6 停在 Image4 magazine 7，尚未到该调用点）。详见 [Q8B-ignition.md](Q8B-ignition.md) 的“运行时服务范围”“清单实验与诊断包隔离”两节。
 
 ## 2. 参考材料与固定版本
@@ -163,7 +165,7 @@
 | 接口/协议 | UEFI `EFI_TCG2_PROTOCOL`（标准 TCG PC Client 接口）用于哈希/PCR 扩展/事件日志；Linux TPM 子系统经 QSEE 客户端 `qcom.tz.tpm` 访问 fTPM（TPM2 命令集，见 §3.2 客户端 1） |
 | 实机 | UEFI `TCG2` present（§1.1）。但 present 只说明协议安装，不说明有可用 TPM 后端、也不说明已启用测量 |
 | 操作语义/生命周期 | PCR 测量、密封/解封、随机数、NV 存储；TPM 保护密钥的生成与使用由 TPM 命令集定义。没有任何标准 TPM 命令接收“XNU IOAESAccelerator selector 2212 + 16 字节缓冲 + IV”并返回加密结果 |
-| 满足 0x8a4？ | **否**。TPM 不能充当该 AES 操作提供者；项目此前已明确“EFI 变量、TPM 或软件密钥不能替代该操作”（[Q8B-ignition.md](Q8B-ignition.md#运行时服务范围) 等） |
+| 满足 0x8a4？ | **否**。TPM 不提供该内存 AES 操作；这是硬件/协议语义判断，不否定开源 SoftwareAES 的软件兼容实现，也不能用于继续裁剪或绕过原始认证检查 |
 | 补充 | Q8B DTS 中唯一出现 `TPM` 字样的地方是 GPIO 保留范围注释 `<125 5>; /* SPI (TPM) */`（`sc8280xp-radxa-dragon-q8b.dts` 第 1803 行），没有启用的 TPM 节点；defconfig 有 `CONFIG_TCG_TPM=y` 及 `TCG_TIS_SPI` 等通用传输，但无 `CONFIG_TCG_QCOM_TPM_QSEE` |
 | 证据 | [Q8B-firmware-v1.txt](Q8B-firmware-v1.txt)；`radxa/kernel@7c93d231` `drivers/char/tpm/{tpm_qcom_qsee.c,Kconfig}`、`arch/arm64/configs/defconfig` |
 
@@ -194,21 +196,21 @@
 
 **判定**：没有一个公开候选能同时满足“受信任 + 设备绑定密钥 + 对 16 字节内存缓冲做 AES(−) + 带 IV + 与 0x8a4 语义对应”。这不是算法实现缺口，而是**缺少受信任服务提供方及其契约**。
 
-### 4.3 禁止的替代路径（已有结论，重申）
+### 4.3 上游软件兼容分支与旧裁剪版对照（当前口径）
 
-- `UniXNU/SoftwareAES@f0a7489` `NativeAES.cpp` 第 128–199、436–460 行含依赖 `/chosen/unique-chip-id` 或 AKS 设备 ID 的 SHA-256 本地派生路径（label `UniXNU software AES key 0x8a4`），以及 FairPlay 0x899/0x89c 路径。这条路径是**本地合成密钥**，不提供受信任启动 nonce；Q8B 的 `scripts/q8b_aes.py` 已将其移除，QEMU 报告 `nonce_key_uses=0` 证实未触发。
-- 其他社区项目（如 `UniXNU-sheng-core` 记录的 Nezha / Baldur、`sqlsec/Snapdragon-Hackintosh` X1ESoftwareAES 的“能力查询全返回支持/本地合成密钥”）只能说明“在那些设备上用本地密钥可绕过启动后 panic”，**不能**作为 Q8B 固件存在受信任服务的证据，也不能移植到 Q8B。
-- 项目现有约束保持：Image4、AMFI、CSR、签名、卷认证、源摘要、非软件密钥拒绝与失败自检全部保留。
+- `UniXNU/SoftwareAES@f0a7489` `NativeAES.cpp` 第 38–58、96–199、217–234、428–467 行含上游的 optional board/AKS hooks、设备标识读取、`derivedDeviceKey`、`deriveLocalHardwareKey` 和 `isKeySupported`/`performAES` 中的兼容分支（含 0x8a4、0x899、0x89c 与可配置本地 selector）。这是小米同版开源驱动的组成部分；此前 Q8B 的 `scripts/q8b_aes.py::prepare` 裁剪了这部分，`nonce_key_uses=0` 只说明旧裁剪版未触发，不能用来断言上游与 Q8B 不兼容或证明硬件不兼容。
+- 小米/国光开源移植和 `UniXNU-sheng-core` 的记录用于核对同版源码和实现差异，不用于证明 Q8B 硬件存在受信任服务，也不等于实机认证。当前按 [AGENTS.md](../AGENTS.md) 完整恢复上游固定版本并实际编译、链接和 QEMU 验证，不能继续压缩为只保留普通 AES 或改一个能力返回值。旧版写作“不能移植到 Q8B”是未经实测的范围判断，现撤销；兼容性以完整上游实现的实际编译、链接和 QEMU 结果为准。软件兼容层与硬件信任服务分别判断，不将二者混为一谈。
+- 当前同时保留 Image4 清单/签名/策略与完成通知、AMFI、CSR、代码签名、StaticTrustCache、APFS 卷认证与封印、源码/对象审计和失败自检；不得伪造设备身份、签名、摘要或 `boot-manifest-hash`，不把实验清单发布为可信输入或写入实机包。旧“不移植/no local key/保留拒绝”的自我范围限制不再是规则。
 
 ## 5. 当前项目状态（只读核对）
 
 - 项目代码（内核树 `Q8bPkg/`、`ci/`、`patches/`、`soc/`、`scripts/`、`configs/`、`handoff/`）中**没有**任何 QSEECOM/QTEE/SCM/ICE/TPM 的 XNU 驱动或 SMC 客户端；grep `qseecom|qcomtee|qtee|qcom_scm|trustzone` 只命中 [Q8bTrust.c](../Q8bPkg/Q8bTrust.c) 的协议探针与 `porting.toml:30` 的探针结论记录。
-- `UniXNU-sheng` 的 `package/ShengScm.c`、`QcomScm.h` 只提供 PAS/PIL（SVC 0x02）调用的 SMC 编码与互斥锁；无 AES/nonce 调用。这印证参考项目也没有从 Q8B 或 SM8550 找到受信任 nonce 服务，而是依赖 SoftwareAES 本地路径。
-- 实机终点仍是 beta.6 的 Image4 magazine 7（见 [Q8B-ignition.md](Q8B-ignition.md#beta6-实机验证)）；0x8a4 的 0xe00002c7 仅为 QEMU 独立清单实验观察。
+- `UniXNU-sheng` 的 `package/ShengScm.c`、`QcomScm.h` 只提供 PAS/PIL（SVC 0x02）调用的 SMC 编码与互斥锁；无 AES/nonce 调用。这是 x86 参考项目的代码范围；当前 Q8B 的首要任务是按同版小米驱动恢复完整 SoftwareAES 兼容层并实测，不是等相同硬件服务。
+- 实机历史终点仍是 beta.6 的 Image4 magazine 7（见 [Q8B-ignition.md](Q8B-ignition.md#beta6-实机验证)）；0x8a4 的 0xe00002c7 来自旧裁剪版 QEMU 独立清单实验，不代表完整上游实现的结果。
 
-## 6. 下一步：Q8B 实机上最小、信息量最高的只读观测方案（若需要用户介入）
+## 6. 硬件受信任服务的后续只读资料清单（可选，不是恢复 SoftwareAES 的前置条件）
 
-**前提**：项目当前没有可上板的 Linux；需要用户从 Radxa 官方镜像（如 [Resource Downloads](https://docs.radxa.com/en/dragon/q8b/download) 的 `radxa-dragon-midstream_resolute_gnome_r8.output_*` 或 Arch 镜像）启动 Q8B，或有可用的 Linux root shell。下列命令全部只读（不写文件、不写 NVRAM/固件、不调用密钥、不发送 SCM 或 QTEE 请求）。建议先确认 Linux 内核版本与是否加载了 `qcom_qseecom`/`qcomtee` 模块；若官方内核未启用这些驱动，观测只能得到“未配置”的否定结果。
+**作用范围**：这是硬件服务可核验资料的后续清单，不是恢复完整上游 SoftwareAES 的前置步骤。用户已提供 `Q8B-runtime-linux-20261229.txt` 的实板只读采集，无需重复同一组观测。下列命令为只读基线；本轮指令修订未执行它们、未上板、未发送 SCM 或 QTEE 请求。
 
 | # | 观测（只读命令） | 能证明 | 不能证明 |
 |---|---|---|---|
@@ -220,16 +222,16 @@
 | 6 | `ls -l /sys/class/tee/ /dev/tee*`；`cat /sys/class/tee/tee0/…`（若存在） | 通用 TEE 设备节点是否注册（`tee0` 命名） | 任何对象/服务存在；`/dev/tee*` 是通用节点，不是“启动 nonce 服务” |
 | 7 | `ls -l /dev/tpm* /sys/class/tpm/tpm0/ 2>/dev/null; cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null` | 是否存在 TPM 字符设备及 TPM2（fTPM 客户端绑定成功的间接指标） | TPM 可提供 nonce AES（语义上不可能） |
 | 8 | `ls -l /sys/bus/platform/drivers/qcom-ice /sys/bus/platform/devices/*inline-crypto* 2>/dev/null`；`grep -rl 'inline-crypto' /proc/device-tree 2>/dev/null` | 运行 DT 是否有 ICE 节点、驱动是否绑定（结合 SCM `is_call_available` 只能由驱动日志间接看） | ICE 能承接 0x8a4（语义不符） |
-| 9 | `cat /proc/device-tree/chosen/unique-chip-id 2>/dev/null \| wc -c` **不建议**：只确认 ADT 是否有该属性；不读取、不使用其值。**也不要在 Linux 上发送任何 qcomtee/SCM/QSEECOM 请求或运行 Qualcomm 私有调试工具（qtee_supplicant、QSEECom 调试器等）** | — | 这类调用超出只读范围，且可能改变安全世界状态或触发未定义对象调用 |
+| 9 | `cat /proc/device-tree/chosen/unique-chip-id 2>/dev/null \| wc -c` 只确认 ADT 是否有该属性；此项仅是 Linux 只读观测，不用于从宿主或固件提取/伪造身份。本轮不执行该条，开发验证以固定上游在 QEMU 中的实际行为为准。 | — | 不是硬件受信任服务的证明，也不决定 SoftwareAES 源码能否在 Q8B 编译和运行 |
 
 **另外不需要做的**：无需重复 v1 固件探针（它已经给出 SCM/TCG2 present、QSEECom/KMS absent）；不要编写“调用 selector 8a4 的 SCM 命令”之类脚本——没有公开定义，属于猜测接口。
 
-**应向厂商/上游索取的具体文档**（比任何实机观测都更关键）：
+**如需继续核实硬件受信任服务，可向厂商/上游索取以下资料**（不是当前恢复并验证完整 SoftwareAES 的前置条件）：
 1. Radxa / Qualcomm 对固件 `0x60260825`（或对应 BIOS 包 `dragon-q8b_flat_build_wp_*`、ABL/TZ 镜像）的发布说明、安全启动/Image4 信任链说明、预加载 SEE 应用与 TA 列表、各服务的调用方授权、密钥来源与用途、生命周期和失败语义。
 2. 该固件是否提供与 Apple `IOAESAccelerator` 等价的“设备根密钥派生 + 16 字节带 IV 对称操作”服务；若有，其公开调用契约。
-3. Radxa 发行内核的最终 `.config` 与 `/boot/config-*`（确认 `CONFIG_QCOM_QSEECOM`、`CONFIG_QCOMTEE`、`CONFIG_TCG_QCOM_TPM_QSEE`、`CONFIG_QCOM_INLINE_CRYPTO_ENGINE` 实际取值）——仓库 defconfig 不等于发行配置。
+3. 如需继续核查硬件服务，Radxa 发行内核的最终 `.config` 与 `/boot/config-*`（确认 `CONFIG_QCOM_QSEECOM`、`CONFIG_QCOMTEE`、`CONFIG_TCG_QCOM_TPM_QSEE`、`CONFIG_QCOM_INLINE_CRYPTO_ENGINE` 实际取值）可用于对照；仓库 defconfig 不等于发行配置，已有实板只读日志已确认部分绑定，不重复采集。此项不阻塞完整上游 SoftwareAES 的恢复和 QEMU 验证。
 
-**给用户的极简结论**：如果只能做一件事，最有信息量的是第 3 项（`dmesg` 中 `qseecom:`/`QTEE version`/`qcom-ice` 日志）加上向厂商索取服务文档；即使全部显示成功，也只是“框架存在/驱动绑定”，仍然**不能**证明 0x8a4 语义受支持。
+**给用户的极简结论**：若继续核实固件是否有受信任硬件服务，可查看已采集的 `dmesg` 中 `qseecom:`/`QTEE version`/`qcom-ice` 日志；即使显示成功，也只是“框架存在/驱动绑定”。这项硬件研究不再是当前首要任务，不能用来阻止或替代固定上游完整 SoftwareAES 的源码恢复、编译、链接和 QEMU 验证。
 
 ## 7. 明确结论
 
@@ -237,7 +239,7 @@
 2. **不存在公开依据**：对“该操作受支持”的调用语义、调用方授权、设备绑定密钥来源、密钥生命周期、失败约定，公开渠道（Radxa 文档与 BIOS changelog、radxa/kernel 7.3.6 源码与配置、strongtz 分支、上游 QTEE 文档、quic-teec、UEFI 协议头）均无记载。
 3. **有传输、无契约**：SCM、QSEECOM、QTEE 只提供通信/框架；QSEECOM 的两个公开内核客户端（fTPM、UEFI 变量）和 QTEE 的通用对象调用都不能按公开文档承接该 AES 操作。SCM 的 ICE/STORAGE/TPM_INFO 等 ES 服务语义不符。
 4. **协议存在 ≠ 运行时可用 ≠ TA 已加载 ≠ 操作受支持**：四层必须分别举证；本次对 Q8B 最多只有第 1 层（UEFI 层的 SCM、TCG2 present）的实机证据。
-5. **行动**：保持 SoftwareAES 只接受软件密钥 selector 0、拒绝 selector 2212 的现状；不以本地派生/合成密钥或虚构设备身份替代；下一份有价值的资料是厂商文档或官方 Linux 实机只读观测（§6），且观测前需确认其能证明到哪一层。
+5. **行动**：以上是硬件服务公开资料与实机观测的边界，不是恢复软件兼容性的阻塞条件。按 [AGENTS.md](../AGENTS.md) 优先恢复并验证固定上游完整 SoftwareAES（含可选 board/AKS hooks、设备标识、派生密钥、查询及请求中的兼容分支），实际编译、链接并 QEMU 复测；保留原始 Image4、AMFI、CSR、签名、卷认证与失败自检，不伪造身份、摘要或启动认证输入。已有 Linux 只读采集无需重复；不再以“等厂商确认受信任服务”为由继续裁剪或停做。
 
 ## 8. 证据索引
 

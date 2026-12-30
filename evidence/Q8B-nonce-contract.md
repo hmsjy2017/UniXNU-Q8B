@@ -2,6 +2,8 @@
 
 本文记录只读静态分析工具 [`scripts/image4_nonce_contract.py`](../scripts/image4_nonce_contract.py) 对固定内核缓存中 `com.apple.security.AppleImage4` / `com.apple.security.Image4` 的反汇编结论。全部结论来自镜像字节，未修改内核缓存、驱动或任何策略；静态事实不包含实机运行结果。
 
+> **当前口径**：文中旧 `scripts/q8b_aes.py::prepare` 的“仅 selector 0”是被当前 [AGENTS.md](../AGENTS.md) 撤销的历史裁剪行为；本记录是固定 Image4 侧接口的只读事实，不构成继续拒绝 `0x8a4` / 2212、等待硬件受信任服务或停做完整上游 SoftwareAES 恢复/验证的依据。完整恢复软件兼容分支的同时继续保留原始 Image4、AMFI、签名、CSR、卷认证和失败自检。
+
 ## 1. 输入与运行命令
 
 工作目录：`D:\GitHub\UniXNU-Q8B-kernel`（powershell 7.7.1）。
@@ -73,7 +75,7 @@ python scripts/dev.py test
 - 因此对 `tests/qemu_manifest.py` 中偏移的准确理解是：**`+0x2fc` 是 `blraa` 的下一条指令（`cbnz`），也就是 `blraa` 写入 LR 的返回地址；调用本身在 `+0x2f8`。`+0x444` 是 `bl __panic_npx`（位于 `0xfffffe0009592724`，即 ENTANGLE+0x440）的下一条指令/返回地址，也是函数终点**。`__panic_npx` 把调用者的 LR 保存在 `[x29+8]`，所以 `/`tests/qemu_manifest.py` 里 `lr == ENTANGLE+0x444` 的判定与 `+0x440` 处的 panic 调用自洽，并非偏差；`0xfffffe0009592710`（ENTANGLE+0x42c）对应 `"panic: failed to complete memory descriptor: 0x%lx"`。主线测试未改动。
 - 其他 panic 调用：`+0x404 (0x...26e8)` `"panic: failed to allocate memory descriptor: len = %lu"`；`+0x418 (0x...26fc)` `"panic: failed to prepare memory descriptor: 0x%lx"`；`+0x42c (0x...2710)` `"panic: failed to complete memory descriptor: 0x%lx"`；cold.1 `0xfffffe00095a5674` `"panic: IOAESAccelerator"`。
 - 非 panic 早返回路径：`0xfffffe00095923a8..0xfffffe00095923bc` 当 nonce slot 不存在且 gate 位 `[state+0x10e]` 为 0 时，`_nonce_init_copy` 直接返回 0，不调用 AES；gate 位来自 `/chosen` 的 `"entangle-nonce"`（`_darwin_el2_boot` `0xfffffe0009591800..0xfffffe0009591820`）。
-- 对 `0xe00002c7`/`0xe00002c2` 的立即数只出现在 kext 其他函数（AppleImage4 `0xfffffe000958a300`/`0xfffffe000958a100`；Image4 `0xfffffe000b4ff12c`、`0xfffffe000b4ffc70`、`0xfffffe000b4fffd4`）。这两个 IOKit 返回值由 AES provider 产生；beta.5 `out/v09/beta5/SoftwareAES/NativeAES.cpp`（未修改源，仅阅读）中 `performAES(IOMemoryDescriptor...)` 先做参数校验，`badRequest()` 返回 `kIOReturnBadArgument`（0xe00002c2）；随后若 `(key->selector & 0x7fffffff) != 0 || op > 5` 且无派生密钥分支命中则返回 `kIOReturnUnsupported`（0xe00002c7）。**准备版本**（`scripts/q8b_aes.py::prepare`）把 `isKeySupported` 与 `performAES` 都收紧为仅接受 selector 0，故 selector 0x8a4、op 0、bits 128 的合法请求在准备版本中经 `key->selector != 0U` 分支返回 0xe00002c7。此为源码层结论，不是运行观测。
+- 对 `0xe00002c7`/`0xe00002c2` 的立即数只出现在 kext 其他函数（AppleImage4 `0xfffffe000958a300`/`0xfffffe000958a100`；Image4 `0xfffffe000b4ff12c`、`0xfffffe000b4ffc70`、`0xfffffe000b4fffd4`）。这两个 IOKit 返回值由 AES provider 产生；beta.5 `out/v09/beta5/SoftwareAES/NativeAES.cpp`（未修改源，仅阅读）中 `performAES(IOMemoryDescriptor...)` 先做参数校验，`badRequest()` 返回 `kIOReturnBadArgument`（0xe00002c2）；随后若 `(key->selector & 0x7fffffff) != 0 || op > 5` 且无派生密钥分支命中则返回 `kIOReturnUnsupported`（0xe00002c7）。**旧准备版本**（历史裁剪）曾把 `isKeySupported` 与 `performAES` 收紧为仅接受 selector 0，故该版本对 selector 0x8a4、op 0、bits 128 返回 0xe00002c7；该裁剪已按当前 AGENTS.md 撤销，现行 `scripts/q8b_aes.py::prepare` 原样保留 `derivedDeviceKey` 等完整上游分支，在有 `/chosen/unique-chip-id` 或 AKS 设备标识时由派生软件密钥处理 0x8a4。上述旧返回值为历史源码结论，新构建的实际请求结果以对象/QEMU 日志为准。
 - 工具同时确认 Image4 侧不先调用 `isKeySupported`：entangle 只通过 vtable +0x890 调用 `performAES`，没有 +0x8a8 的 `isKeySupported` 分派。
 
 ## 3. `_darwin_el2_query_nonce` 与 `_darwin_el2_get_magazine` / `storageRead`

@@ -84,6 +84,23 @@ def main():
             '-o', str(source.with_suffix('.o')))
     run('xcrun', 'clang', '-target', 'arm64e-apple-ios27.0', '-c',
         str(ROOT / 'ci/Q8BRamBlockStubs.S'), '-o', str(work / 'Q8BRamBlockStubs.o'))
+    # 1b) Fixed upstream AppleKeyStoreState + Q8B adaptation. q8b-keystore.patch
+    # calls native_keystore_probe() after IOKitBSDInit published IOBSD.
+    keystore = work / 'keystore'
+    keystore.mkdir()
+    for src, dst in ((ROOT / 'ci/AppleKeyStoreState/NativeKeyStoreEvents.cpp', 'NativeKeyStoreEvents.cpp'),
+                     (ROOT / 'ci/Q8BKeyStoreProbe.cpp', 'Q8BKeyStoreProbe.cpp')):
+        shutil.copyfile(src, keystore / dst)
+    for stem in ('NativeKeyStoreEvents', 'Q8BKeyStoreProbe'):
+        run(*compile_command(recipe, tree, keystore, stem),
+            '-I', str(ROOT / 'ci/AppleKeyStoreState'), '-I', str(ROOT / 'ci'),
+            cwd=recipe['directory'])
+    keyevents_late = keystore / 'late.o'
+    run(llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+        '--globalize-symbol=__GLOBAL__sub_I_NativeKeyStoreEvents.cpp',
+        keystore / 'NativeKeyStoreEvents.o', keyevents_late)
+    require(b'__mod_init_func' not in keyevents_late.read_bytes(),
+            'early KeyStore constructor retained')
 
     # 2) Build q8b_root_defconfig as a prelink input.
     armcpu = subprocess.check_output(['python3', str(ROOT / 'scripts/q8b_armcpu.py')], text=True).strip()
@@ -96,12 +113,14 @@ def main():
     require(flags and 'XNU_EXTRA_LD_ARCHIVES' in baseline, 'unexpected upstream build flags')
     env = dict(os.environ)
     env.update(
-        XNU_EXTRA_CFLAGS=flags[1] + ' -DQ8B_SOFTWARE_AES=1 -DXNU_NATIVE_VIRTIO_BLOCK=1 -DXNU_NATIVE_RAM_BLOCK=1',
+        XNU_EXTRA_CFLAGS=(flags[1] + ' -DQ8B_SOFTWARE_AES=1 -DQ8B_KEYSTORE_STATE=1'
+                          ' -DXNU_NATIVE_VIRTIO_BLOCK=1 -DXNU_NATIVE_RAM_BLOCK=1'),
         XNU_EXTRA_LD_ARCHIVES=' '.join([
             '-Wl,-force_load,' + str(virtio),
             str(ramblock),
             str(work / 'Q8BSoftwareAES.o'), str(late),
             str(work / 'methods.o'), str(work / 'addresses.o'),
+            str(keystore / 'Q8BKeyStoreProbe.o'), str(keyevents_late),
             str(work / 'Q8BRamBlockStubs.o')]),
         XNU_VERIFIED_ROOT_ARCHIVE=str(probe),
         # The pinned build script gates the NativeVirtioBlock env on XNU_NATIVE_AES

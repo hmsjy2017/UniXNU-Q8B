@@ -4,6 +4,8 @@
 
 **SoftwareAES 注册后，AppleImage4 对 IOAESAccelerator 的等待返回非空。PID 1 随后仍在等待 Ignition 数据。** 两组各采样 120 秒，均未命中 launchd 的 LC_MAIN，结束时只见 kernel_task 和 launchd。两次 `--goal syslogd` 均按预期返回退出码 1。没有实机启动结果。
 
+> 本页的注册成功、服务等待、magazine 7 与 nonce 拒绝属于历史裁剪版候选记录，不是 Q8B 硬件不兼容的证明。旧会话把任务缩为“仅普通软件 AES”的范围限制已按当前 [AGENTS.md](../AGENTS.md) 撤销：首要任务是恢复并验证小米同版固定上游完整 SoftwareAES，同时保留原始启动认证检查。
+
 ## 准备与复测
 
 沿用 [同版接口审计](Q8B-references.md) 和 [独立驱动](Q8B-ignition.md)。本地已有同一源码版本 `965cdd9` 的两份预链接集合，使用相同的 beta.5 ADT、原始 StaticTrustCache 和测试卷。仅在 QEMU 交接前选用候选集合和独立内存盘。保持现有七组回归及原包不变。
@@ -42,4 +44,4 @@ foreach ($kind in 'bad-kat', 'software') {
 
 另用保留原始 com.apple.security.Image4 匹配信息的 `software-service` 集合在同一服务卷复测。首次用户态系统调用前进入 `Image4::start` 相关 panic，消息为 `Image4: unable to initialize magazine: 7`。原 60 文件盘的四组对照见 `out/dev/20261228T174255.983823Z/provider.json`。该组的 storage 和 boot-manifest-hash 查询均返回 7。实际 beta.5 ADT 的 chosen 未提供 boot-manifest-hash。两份集合中 Image4 的匹配条件不同，不能据此推断补一个属性就能启动。
 
-优先核实同版可信启动清单及其认证后交接、Image4 存储初始化与完成通知。保留缺失输入的负对照，不伪造设备身份、摘要或就绪状态，不跳过 Ignition。只有原始读取返回后再核对共享缓存、服务配置发现及运行期依赖。当前测试卷只覆盖上述 62 个文件。
+按 [AGENTS.md](../AGENTS.md) 优先恢复并验证固定上游完整 SoftwareAES，保留原始 Image4、AMFI、签名、StaticTrustCache、CSR 与卷认证检查。复核同版可信启动清单及其认证后交接、Image4 存储初始化与完成通知；保留缺失输入和失败自检的负对照，不伪造设备身份、签名、摘要或就绪状态，不跳过认证检查或 Ignition。旧裁剪版驱动返回 `kIOReturnUnsupported` 的观测不继续作为任务范围限制。只有原始读取返回后再核对共享缓存、服务配置发现及运行期依赖。当前测试卷只覆盖上述 62 个文件。

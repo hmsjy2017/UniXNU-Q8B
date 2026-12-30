@@ -4,3 +4,4 @@ q8b-native-only.patch
 q8b-screen.patch
 q8b-stack.patch
 q8b-software-aes.patch
+q8b-keystore.patch

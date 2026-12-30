@@ -2,7 +2,7 @@
 
 **[支持状态与 TODO](STATUS.md)** · [内核与 SoftwareAES 交接](evidence/Q8B-kernel-handoff.md) · [启动进度](STATUS.md#启动进度) · [beta.6 实机诊断](ci/APFS-image4.txt) · [普通包操作说明](ci/USB.txt) · [构建工作流](.github/workflows/q8b.yml)
 
-目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**beta.6 已在实机复现 Image4 magazine panic 7，文件名和行号与 QEMU 一致。** 启动卷认证尚未完成，无需重复测试同一包。
+目标为 SC8280XP 上的 macOS 27.3（26C5035r）。**当前首要任务是按 [AGENTS.md](AGENTS.md) 恢复并验证同版固定上游完整 SoftwareAES，保留原始启动认证检查。** beta.6 是旧裁剪版诊断包，已在实机复现 Image4 magazine panic 7，启动卷认证尚未完成，不把它当作完整上游实现的结果。
 
 | 环境 | 最新进展 |
 | --- | --- |
@@ -13,10 +13,10 @@
 | ARM64 QEMU · beta.6 | [直接复测诊断包的载荷](evidence/Q8B-ignition.md#beta6-实机诊断包)。保留原始 Image4 匹配，CSR 为 0，在进程签名检查前触发 magazine 7。 |
 | ARM64 QEMU · 独立清单实验 | [复核两轮实验](evidence/Q8B-ignition.md#清单实验与诊断包隔离)。使用 62 文件服务卷和另含 xpcproxy 的 63 文件卷时均观察到启动 nonce 加密错误。尚无实际 Q8B 启动集合授权，实验输入不进入 USB 包。 |
 | 独立 UEFI 探针 v1 | [Q8B 实机报告](evidence/Q8B-firmware-v1.txt)显示 SCM、TCG2 已注册，QSEECom、KMS 未找到。交接后的服务能力待验证。 |
-| 下一步 | [四组 QEMU 对照](evidence/Q8B-ignition.md#同版服务与-image4-对照)确认 SoftwareAES 注册后服务等待返回。[逐次读取](evidence/Q8B-ignition.md#逐次核对输入)确认 IODTNVRAM 存在，清单哈希查询返回错误 7。[同版原厂票据核对](evidence/Q8B-ignition.md#同版原厂票据)未证明 Q8B 启动集合已获认证。[小米的清单发布位置](evidence/Q8B-ignition.md#小米同版清单交接时序)晚于 Q8B 模拟中首次读取。内核包暂不重测。[交接前后对照](evidence/Q8B-ignition.md#固件探针实机与内核交接)未找到兼容的受信任 nonce 操作。[查看待办](STATUS.md#todo) |
+| 下一步 | 以 [AGENTS.md](AGENTS.md) 为准，恢复并验证固定上游完整 SoftwareAES（optional board/AKS hooks、设备标识读取、派生密钥与查询/两个 `performAES` 重载），保留原始 Image4、AMFI、签名、StaticTrustCache、CSR 和卷认证检查；实际编译、链接并用 QEMU 复测后分别报告 nonce 返回值、KAT/注册、密钥使用计数、Image4 完成、`ignition_blob` 返回和 launchd。下表为旧裁剪版与历史研究；旧 `0xe00002c7`、未确认硬件服务不作为停做或继续裁剪的依据。[查看待办](STATUS.md#todo) |
 | 认证契约 · 静态 | [nonce 静态契约](evidence/Q8B-nonce-contract.md)：`_darwin_el2_entangle_nonce` 构造 `bits=128, selector=0x8a4`、op 0、16 字节零 IV 并调 `performAES`；`_magazineEntangleSlots` 经 `/chosen/gid-aes-key` 门控。只读反汇编，不代表实机行为。`python scripts/image4_nonce_contract.py --json`。 |
-| 运行时服务调研 | [公开资料核对](evidence/Q8B-runtime-services.md)：SCM/QSEECOM/QTEE 只是通道，公开 QSEECOM 客户端仅 fTPM/EFI 变量，ICE 仅块 I/O，KMS/TPM 语义不符；无公开可核验的服务承接 `0x8a4`。 |
-| 实板 Linux 运行时观测 | [只读采集与分析](evidence/Q8B-runtime-linux-20261229.md)（Ubuntu 26.04.1，7.0.11-5-qcom）：`qseecom: found qseecom with version 0x1402000`，`qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 两个客户端已绑定，fTPM 注册 TPM2 芯片；`qcomtee` 已绑定但 `QTEE version 0.0.0`；ICE 驱动已注册但设备树无节点、未实例化。确认框架与公开客户端绑定，**未发现支持 `0x8a4` 语义的服务**。 |
+| 运行时服务调研 | [公开资料核对](evidence/Q8B-runtime-services.md)：SCM/QSEECOM/QTEE 只是通道，公开 QSEECOM 客户端仅 fTPM/EFI 变量，ICE 仅块 I/O，KMS/TPM 语义不符；无公开可核验的硬件服务承接 `0x8a4`。该硬件服务边界不证明开源 SoftwareAES 与 Q8B 不兼容，也不是本轮恢复完整上游的前置条件。 |
+| 实板 Linux 运行时观测 | [只读采集与分析](evidence/Q8B-runtime-linux-20261229.md)（Ubuntu 26.04.1，7.0.11-5-qcom）：`qseecom: found qseecom with version 0x1402000`，`qcom.tz.tpm` 与 `qcom.tz.uefisecapp` 两个客户端已绑定，fTPM 注册 TPM2 芯片；`qcomtee` 已绑定但 `QTEE version 0.0.0`；ICE 驱动已注册但设备树无节点、未实例化。确认框架与公开客户端绑定，**未发现支持 `0x8a4` 语义的硬件服务**；该历史观测不等于 Q8B 不兼容上游 SoftwareAES。 |
 | 系统卷封印核验 | [增量校验与三卷复核](evidence/Q8B-installed-volume.md)：OS 恢复卷未封印，SystemOS/App 封印与票据根匹配，缓存无同版已安装系统卷。 |
 
 <details>

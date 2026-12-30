@@ -370,3 +370,25 @@
   - HMP 变量（25s）：`_native_owner_data_stage=5`、`_native_owner_firmlink_count=18`、`_native_owner_firmlink_skipped=1`、`_native_owner_firmlink_status=0`、`_native_owner_data_status=0`、`_native_owner_data_device=0x01000003`、`_native_owner_data_readonly=1`、`_native_owner_rosv_state=2`、`_native_owner_boot_shim_stage=1`、`_native_owner_boot_shim_status=2`。
   - 解析 `native_gpu_addon_mount`：stage 1 表示 `vnode_lookup(source=/private/var/ngpu/bootshim)` 失败，status=2（ENOENT）——即 Data seed（借用的 `service-62mount.apfs`）里还没有 `/private/var/ngpu/bootshim` 目录与 shim 文件，因此 bindfs union 未挂上，launchd 还是执行原厂 `apfs_boot_util`。
 - 需要准备：编译 pinned `scripts/macos-boot-shims/apfs_boot_util.c` 为 arm64e 可执行文件并放进 Data seed 的 `/private/var/ngpu/bootshim/apfs_boot_util`（并加 owner trust cache）；或者利用 `GpuAddon`（/chosen/memory-map 的 NGPUADD2 压缩 addon）在启动时由内核写入 Data 的 `/private/var/ngpu/bootshim`（当前 QEMU 直接 start.bin 启动无 GpuAddon 载荷）。之后验证 `native_owner_boot_shim_stage=5`、`native_owner_boot_shim_status=0`。
+
+## round 80：GpuAddon 注入 + 可执行 apfs_boot_util shim，launchd 越过 mount-phase-1/2（2026-12-30）
+
+- 之前 round 79 停在 `_native_owner_boot_shim_stage=1/status=2`：Data seed 无 `/private/var/ngpu/bootshim/apfs_boot_util`。本轮在 QEMU-only 探针中新增 `/chosen/memory-map/GpuAddon` 注入（`Q8B_GPU_ADDON` 环境变量），按 `NGPUADD2` 格式将压缩 shim 放入探针物理内存尾部并写入 `/private/var/ngpu/bootshim/apfs_boot_util`。
+- 本地编译 shim 曾遇到三个真实错误，逐一修复后验证：
+  1. 手工缩签名导致 Mach-O `__LINKEDIT` 段越界（`llvm-objdump` malformed object）：保留完整段长度并补零。
+  2. 自写 `_start` 缺 `LC_LOAD_DYLIB`：`execve` 返回 0 但 dyld abort `missing LC_LOAD_DYLIB (must link with at least libSystem.dylib)`。
+  3. `-lSystem.B` 生成相对 `libSystem.B.dylib`：改为用 Zig 自带 `libSystem.tbd` 链接出绝对 `/usr/lib/libSystem.B.dylib`。
+- 最终 shim（`out/dev/aes-full/shim-work/apfs_boot_util`，16864 字节，绝对 libSystem 路径，16 KiB CodeDirectory，CDHash `f03b409c8494a9ecc8c9b002df0b883428ee8ab2`）放入 GpuAddon（CDHash 加入 QEMU trust bundle 第三模块）后，QEMU 80s 采样结果（`out/q8b-root/qemu/run-root-shim-abs-spawn.json`）：
+  - `launchd_main=true`、`dyld_el0=true`、`stop=sample_end`（无 panic/abort）；
+  - `bootshim`: `_native_owner_data_stage=5, _native_owner_data_status=0, _native_owner_boot_shim_stage=5, _native_owner_boot_shim_status=0, _native_gpu_addon_files=1, _native_gpu_addon_written=1, _native_gpu_addon_failed=0`;
+  - `spawn_calls`：`/sbin/fsck` → `fsck_apfs` → `/sbin/mount` → `apfs_boot_util 1`（返回 rv=0）→ `init_data_protection` → `rc.temporaryDataVolume` → `/sbin/mount` → `apfs_boot_util 2`（返回 rv=0）→ `deferred_install`、`MobileAssetEarlyBootTask`、`cc_fips_test`、`applekeystored`；
+  - 采样停止时存活 PID 1 `launchd`、PID 11 `applekeystored`；`provider_status={state:6,kat:1,registered:1}`。
+- 这一结果首次证明 owner shim 可被执行、launchd 越过 phase-1 与 phase-2，并推进到 launchd 早期用户态任务；仍未观察到 syslogd/WindowServer/登录会话，部分 launchd/non-zero 退出（如 PID 6/8 launchd rv=1）和 `service_processes=[]` 待继续定位。长时 180s 采样运行中（`out/q8b-root/qemu/run-root-shim-abs-180s.json`）。
+
+## round 81：applekeystored SIGABRT 定位与 KeyStore 接入准备（2026-12-30）
+
+- 180s 长采样（`out/q8b-root/qemu/run-root-shim-abs-180s.json`）与 70s msgbuf 采样（`run-root-shim-klog.json`）确认：PID 11 `applekeystored` 以 namespace 2、subcode 0x6（SIGABRT）退出，随后打印 `MACH Reboot`；`aks=1 offline-key-events=1 gpu-addon=1` 参数对照仍复现，因为当前候选没有 `native_keyevents`/AppleKeyStore 服务。此前 `service_processes=[]` 是该退出导致的启动中断，而非单纯采样窗口太短。
+- 参考 `UniXNU-sheng-core` 中 `AppleKeyStoreState` 是固定提交 `f08daaacce161c5eb462c5fc29fc3aded248e1a9` 的子模块；已检出并冻结源码至 `ci/AppleKeyStoreState/`（上游 git blob 规范 LF 字节 `NativeKeyStoreEvents.cpp` SHA-256 `b639d5c0b1c3469bfb748d57074eb8d2b9eb4f4882a7586d9b9ab4ebf0ce43de`；Windows CRLF 检出字节为 `06ece18a…`）。参考组件说明其提供 AppleKeyStore 状态/selector 处理与软件包装层，不是硬件 SEP 密钥服务。
+- 在 Q8B 内核树加入 `ci/Q8BKeyStoreProbe.cpp`（参考 QEMU KeyStoreProbe 的 Q8B 适配，提供 `native_aks_*` 适配函数和诊断存储，不再依赖 sheng 的 `boot_progress_ext` 外部定义）与 `ci/AksDiagExport.h`；在 `scripts/q8b_build_root_input.py` 增加固定组件编译、移除 `__DATA,__mod_init_func` 的 late-init 对象、加入 `XNU_EXTRA_LD_ARCHIVES`，并以 `-DQ8B_KEYSTORE_STATE=1` 控制调用；新增独立 `patches/xnu/q8b-keystore.patch`，在 `bsd_autoconf` 的 `IOKitBSDInit` 返回后调用 `native_keystore_probe()`；原 `q8b-software-aes.patch` 保持字节不变。
+- 验证：`patches/xnu/q8b-keystore.patch` 已在原始 XNU 源码上顺序 `git apply --check` 通过；新增 `tests/test_q8b_keystore.py` 4 项通过，内核树完整单元测试 `Ran 156 tests ... OK (skipped=11)`；固定组件主机边界测试与 crypto/keybag 向量通过（Linux 下仅放宽 macOS 专用弱符号编译/链接选项，未改固定源码语义）。
+- 尚未完成：本机无 macOS XNU 构建树与完整 UniXNU XNU 工具链，无法在本机生成新的 arm64e KeyStore 对象、重链 prelink 输入或复跑新 QEMU 样本；因此不能把本接入写成已编译/已运行结果。下一台 macOS 构建机需用 `q8b_build_root_input.py` 重建根输入，再以 `apfs-boot-shim=1 gpu-addon=1 aks=1 offline-key-events=1`（及当前 QEMU 探针）验证 `native_keyevents_stage/status`、AppleKeyStore 打开/selector 计数、`applekeystored` 是否存活、`syslogd`/WindowServer/登录会话是否出现。
