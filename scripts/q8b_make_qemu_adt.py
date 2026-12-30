@@ -4,9 +4,11 @@
 The Q8B hardware ADT only maps the SC8280XP GIC window under arm-io. QEMU's
 virt machine places 32 virtio-mmio transports at 0x0a000000..0x0a004000 and
 the NativeVirtioBlock driver matches IOPlatformDevice nodes with
-compatible="virtio,mmio". This tool appends a second arm-io ranges entry
-(child 0x1000000 -> parent 0x0a000000, size 0x4000) and 32 virtio-mmio nodes;
-everything else in the ADT is preserved byte-for-byte in value.
+compatible="virtio,mmio". After qemu_md0_probe.handoff, arm-io ranges maps
+child 0 to QEMU's parent base 0x08000000. This tool widens that single ranges
+window to 0x02004000 bytes (covering 0x08000000..0x0a004000) and adds 32
+virtio-mmio nodes with child reg 0x02000000 + slot*0x200; everything else in
+the ADT is preserved byte-for-byte in value.
 
 The ADT parser/serializer mirrors UniXNU-qemu/scripts/make-qemu-adt.py.
 """
@@ -19,7 +21,8 @@ DEFAULT_BASE = ROOT / 'out/strict/usb/EFI/UniXNU/Payloads/kernel.macho.adt'
 VIRTIO_PARENT = 0x0A000000
 VIRTIO_WINDOW = 0x4000
 SLOT_SIZE = 0x200
-CHILD_BASE = 0x1000000
+RANGES_SIZE = 0x02004000
+CHILD_BASE = 0x02000000
 
 
 def parse(blob, at=0):
@@ -76,11 +79,9 @@ def main():
     ranges = dict(armio[1]).get('ranges')
     if not ranges or len(ranges) % 24:
         raise SystemExit('unexpected arm-io ranges')
-    entries = [struct.unpack_from('<QQQ', ranges, index) for index in range(0, len(ranges), 24)]
-    wanted = (CHILD_BASE, VIRTIO_PARENT, VIRTIO_WINDOW)
-    if wanted not in entries:
-        entries.append(wanted)
-    put(armio, 'ranges', b''.join(struct.pack('<QQQ', *entry) for entry in entries))
+    if len(ranges) != 24 or struct.unpack('<QQQ', ranges) != (0, 0x17000000, 0x1000000):
+        raise SystemExit('unexpected base arm-io ranges')
+    put(armio, 'ranges', struct.pack('<QQQ', 0, 0x17000000, RANGES_SIZE))
     armio[2][:] = [c for c in armio[2] if not c[0].startswith('virtio-mmio-')]
     for index in range(args.slots):
         name = 'virtio-mmio-%d' % index
@@ -102,7 +103,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(result)
     print(f'Q8B QEMU ADT: {len(result)} bytes, arm-io children {len(names)}, '
-          f'{len(virtio)} virtio-mmio nodes, ranges entries {len(entries)} -> {args.output}')
+          f'{len(virtio)} virtio-mmio nodes, ranges size {RANGES_SIZE:#x} -> {args.output}')
 
 
 if __name__ == '__main__':
