@@ -126,9 +126,9 @@ def main():
     prelude = out / 'native-virtio-prelude.h'
     prelude.write_text(
         '/* Generated: macOS 27.3 kernel-private VM declarations for the C++ block driver. */\n'
-        '#include <vm/vm_kern_xnu.h>\n#include <vm/vm_map.h>\n#include <mach/vm_types_unsafe.h>\n'
+        '#include <vm/vm_kern_xnu.h>\n#include <mach/vm_prot.h>\n'
         '#ifdef __cplusplus\nextern "C"\n#endif\n'
-        'kern_return_t vm_map_protect(vm_map_t, vm_map_offset_ut, vm_map_offset_ut, boolean_t, vm_prot_ut);\n')
+        'kern_return_t vm_map_protect(vm_map_t, vm_map_offset_t, vm_map_offset_t, boolean_t, vm_prot_t);\n')
     vobj = vdir / 'NativeVirtioBlock.o'
     vextra = ['-I', str(headers), '-I', str(UP / 'kits/VerifiedRoot/include'),
               '-I', str(UP / 'drivers/VirtioMmioBlock'), '-I', str(osfmk),
