@@ -363,3 +363,10 @@
   1. 若要继续走 `apfs-boot-shim=1`：给 QEMU 启动参数加 `apfs-boot-shim=1`（可选 `gpu-addon=1`），并让 Data 的 `/private/var/ngpu/bootshim/apfs_boot_util` 存在（编辑 Data seed 或用 `GpuAddon` 载荷写入）+ owner trust cache 接受该 shim；
   2. 生成正式 Data seed（UUID 与配置一致，带 `/private/var` 模板），放回 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID=2A1EBF29-...` 的 1 GiB 空/模板卷或服务镜像卷；
   3. 重新观察 launchd 是否越过 mount-phase-1/2，继而出现 syslogd 等服务。
+
+### round 79：apfs-boot-shim=1 已进内核；shim 文件本身缺失导致 stage 停在 1
+- 新 candidate（`root-owner-data-svcseed`，含 `native_owner_macos_boot_shims` 等符号）开启 `apfs-boot-shim=1 gpu-addon=1` 启动参数后 QEMU 运行 70s：
+  - `launchd_main=true`、`dyld_el0=true`、`stop=sample_end`；PID 2 `fsck`/PID 3 `fsck_apfs` rv=0；PID 4 `apfs_boot_util` 仍存活（仍是原厂程序）。
+  - HMP 变量（25s）：`_native_owner_data_stage=5`、`_native_owner_firmlink_count=18`、`_native_owner_firmlink_skipped=1`、`_native_owner_firmlink_status=0`、`_native_owner_data_status=0`、`_native_owner_data_device=0x01000003`、`_native_owner_data_readonly=1`、`_native_owner_rosv_state=2`、`_native_owner_boot_shim_stage=1`、`_native_owner_boot_shim_status=2`。
+  - 解析 `native_gpu_addon_mount`：stage 1 表示 `vnode_lookup(source=/private/var/ngpu/bootshim)` 失败，status=2（ENOENT）——即 Data seed（借用的 `service-62mount.apfs`）里还没有 `/private/var/ngpu/bootshim` 目录与 shim 文件，因此 bindfs union 未挂上，launchd 还是执行原厂 `apfs_boot_util`。
+- 需要准备：编译 pinned `scripts/macos-boot-shims/apfs_boot_util.c` 为 arm64e 可执行文件并放进 Data seed 的 `/private/var/ngpu/bootshim/apfs_boot_util`（并加 owner trust cache）；或者利用 `GpuAddon`（/chosen/memory-map 的 NGPUADD2 压缩 addon）在启动时由内核写入 Data 的 `/private/var/ngpu/bootshim`（当前 QEMU 直接 start.bin 启动无 GpuAddon 载荷）。之后验证 `native_owner_boot_shim_stage=5`、`native_owner_boot_shim_status=0`。
