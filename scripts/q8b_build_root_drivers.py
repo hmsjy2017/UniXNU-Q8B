@@ -119,13 +119,23 @@ def main():
     # --- NativeVirtioBlock: verified multi-policy bundle ---
     vdir = out / 'virtio-mmio-block-verified-bundle'
     vdir.mkdir(parents=True, exist_ok=True)
-    vsource = UP / 'drivers/VirtioMmioBlock/NativeVirtioBlock.cpp'
+    vsource = ROOT / 'ci/Q8BNativeVirtioBlock.cpp'
     if not vsource.is_file():
-        raise SystemExit('pinned VirtioMmioBlock source missing')
+        raise SystemExit('Q8B-adapted NativeVirtioBlock.cpp missing')
+    # C++ prelude: expose the macOS 27.3 kernel-private VM declarations with C linkage.
+    prelude = out / 'native-virtio-prelude.h'
+    prelude.write_text(
+        '/* Generated: macOS 27.3 kernel-private VM declarations for the C++ block driver. */\n'
+        '#ifdef __cplusplus\nextern "C" {\n#endif\n'
+        '#include <vm/vm_kern_xnu.h>\n#include <vm/vm_map.h>\n#include <mach/vm_types_unsafe.h>\n'
+        '#ifdef MACH_KERNEL_PRIVATE\n#include <vm/vm_map_internal.h>\n#else\n'
+        'extern kern_return_t vm_map_protect(vm_map_t, vm_map_offset_ut, vm_map_offset_ut, boolean_t, vm_prot_ut);\n'
+        '#endif\n'
+        '#ifdef __cplusplus\n}\n#endif\n')
     vobj = vdir / 'NativeVirtioBlock.o'
     vextra = ['-I', str(headers), '-I', str(UP / 'kits/VerifiedRoot/include'),
               '-I', str(UP / 'drivers/VirtioMmioBlock'), '-I', str(osfmk),
-              '-include', 'vm/vm_kern_xnu.h', '-include', 'vm/vm_map_internal.h',
+              '-include', str(prelude),
               '-DNATIVE_VERIFIED_BLOCK=1', '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1', *warns]
     compile_driver('NativeVirtioBlock', vsource, vobj, recipe, vextra, vdir)
     vundef = undefined_symbols(vobj)
