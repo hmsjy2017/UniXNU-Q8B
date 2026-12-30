@@ -38,8 +38,8 @@ CONFIG_XNU_BUILD_ARCHIVES=y
 # macOS 27.3 26C5035r OS/SystemOS volume UUIDs (from sheng policy verification.json)
 CONFIG_XNU_OWNER_ROOT_VOLUME_UUID="84581E99-85BE-4957-AC53-2947E887B3E4"
 CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="6678E466-2F88-4C56-9408-DC7361BAA0BA"
-# The Data UUID is per-seed; set CONFIG_XNU_OWNER_DATA_VOLUME_UUID in the build
-# environment (XNU_OWNER_DATA_VOLUME_UUID) after generating the Q8B Data seed.
+# Q8B Data seed generated with mkapfs (out/dev/aes-full/owner-data-q8b.raw, 1 GiB, label Q8BData)
+CONFIG_XNU_OWNER_DATA_VOLUME_UUID="2A1EBF29-2E49-4859-9ECC-6F39E383CE8F"
 CONFIG_XNU_NATIVE_VIRTIO_BLOCK_ARCHIVE="{tree}/build/virtio-mmio-block-verified-bundle/libVirtioMmioBlock.a"
 CONFIG_XNU_VERIFIED_ROOT_ARCHIVE="{tree}/build/verified-root-os-xnu-bundle/libVerifiedRootProbe.a"
 CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a"

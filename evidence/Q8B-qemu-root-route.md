@@ -84,3 +84,11 @@
   - 用 pinned UniXNU 的 XNU 构建 recipe 编译 `kits/VerifiedRoot/src/verified_root.c`、`adapters/xnu_crypto.c`、`scripts/qemu-entry/verified-root-probe.c`，并生成 `libVerifiedRootProbe.a` 与 `inputs.json`；
   - 目标 triple 取 pinned UniXNU `scripts/kernel_target.py` 的 `TRIPLE`（arm64e iOS 27），不再写死 iPadOS 17 的 `-target arm64-apple-ios17.0` 和 1536 字节末块。
 - 需在 macOS CI/xcode 环境运行（Windows 无 xcrun），并已把生成的 `verified-root-{os,systemos}-q8b` 放到脚本 `--policy-root`（默认 `out/dev/aes-full`）。
+
+## Q8B Data seed（2026-12-30，WSL mkapfs 生成）
+
+- 用 WSL 中 `out/v09/tools/usr/sbin/mkapfs` 生成 1 GiB APFS 容器 `out/dev/aes-full/owner-data-q8b.raw`：
+  - 文件大小 1,073,741,824 字节（262,144 × 4096），NXSB 容器 UUID `9BFF46D9-EFD0-42E4-ACAB-2BB0CC701B7E`
+  - 卷名 `Q8BData`，卷 UUID `2A1EBF29-2E49-4859-9ECC-6F39E383CE8F`（APSB block 0x3f7，role 0）
+- 已把该卷 UUID 写入 `configs/q8b_root_defconfig` 的 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID`。
+- 注意：这是 mkapfs 新建的空 APFS 卷（尚未拷入原 OS 的 `/private/var` 内容）；后续在 macOS CI 上可参考 `prepare-owner-data-fixture.py` 用 OS 镜像的 `/private/var` 生成正式 Data seed，UUID 可保持或重新生成并同步配置。
