@@ -289,6 +289,15 @@
   - 另有 `at_getpid` 时 `init` 过渡进程名、`service_processes=[]`（尚未采样到 syslogd 等服务进程，符合 60s 窗口）。
 - 结论：**owner-root 路线的 macOS 27.3 内核已在 QEMU 中跑通到 launchd 主程序并启动子进程**（launchd → fsck → fsck_apfs → apfs_boot_util），验证了 OS/SystemOS 双盘 owner 校验、SystemOS union、boot-manifest 发布、decmpfs 压缩 launchd 解压与 exec 全链路。
 - 下一步：观察 launchd 后续服务进程（延长采样、看 syslogd/其他 daemon）、接入 NativeRamBlock Data seed 与 `OWNER_DATA_MOUNT`，并准备 CI 重建带新闭包的 root input（用于最终打包候选）。
+
+### round 74：150 秒采样确认 launchd 存活但停在早期挂载阶段
+
+- 用同一 candidate（`eb61d26f…`，含压缩 kext）延长采样到 150 秒（`out/q8b-root/qemu/run-root-compression-150s.json`）：
+  - `launchd_main=true`、`dyld_el0=true`、`stop=sample_end`（无 panic、无 init 退出）；
+  - 进程仍为 PID 1 `launchd`、PID 4 `apfs_boot_util`、PID 0 `kernel_task`；PID 2 `fsck`、PID 3 `fsck_apfs` 已以 rv=0 退出；
+  - `service_processes=[]`，尚未出现 syslogd 等用户态服务。
+- 判断：PID 4 是 Apple 原厂 `apfs_boot_util`（由 launchd 启动）。之前单卷 BaseSystem 路线的分析已表明它会在 `get_apfs_node` 等待 `AppleAPFSRecovery`/完整卷组；当前 root 配置有意关闭 `OWNER_DATA_MOUNT`/`NATIVE_RAM_BLOCK`，没有 Data/VM/Preboot 卷，因此 launchd 很可能正等 apfs_boot_util 完成卷组挂载。
+- 下一步（round 75）：在 root 配置与 QEMU 载荷中启用 `NativeRamBlock` + `OWNER_DATA_MOUNT`（数据盘用当前 1 GiB 空 APFS `owner-data-q8b.raw`，或先在 WSL/macOS 上按 gaokun3 方案生成带 `/private/var` 的 seed），观察 apfs_boot_util 是否因 Data 存在而继续，或用 GDB 断点确认 PID 4 的阻塞点；同时触发 CI 用新闭包重建 root input 以便把压缩 kext 固化到最终 candidate。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
