@@ -54,6 +54,8 @@ def main():
                         help='directory containing verified-root-os-q8b and verified-root-systemos-q8b')
     parser.add_argument('--output', type=Path,
                         default=ROOT / 'out/q8b-root/verified-root-os-xnu-bundle')
+    parser.add_argument('--stage-only', action='store_true',
+                        help='validate policies and write inputs.S only; skip xcrun compile/ar')
     args = parser.parse_args()
     policy_root = args.policy_root.resolve()
     out = args.output.resolve()
@@ -94,6 +96,10 @@ def main():
         '.quad _verified_root_manifest, ' + str(len(os_manifest)) + '\n'
         '.quad _verified_root_systemos_manifest, ' + str(len(sys_manifest)) + '\n'
         '_verified_root_policy_count:\n.quad 2\n')
+
+    if args.stage_only:
+        print(assembly)
+        return
 
     recipe_path = TREE / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o.json'
     record = json.loads(recipe_path.read_text().strip().rstrip(','))
