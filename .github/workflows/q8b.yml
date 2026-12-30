@@ -26,6 +26,10 @@ on:
         description: Also relink software and bad-KAT prelink inputs (includes object audit)
         type: boolean
         default: false
+      root_probe:
+        description: After a kernel-mode build, download the Q8B owner policies and build the VerifiedRoot probe archive
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -88,6 +92,39 @@ jobs:
           MODE: ${{ inputs.mode || 'prelink' }}
         run: |
           bash scripts/build-native.sh "$MODE" 2>&1 | tee out/ci/native.log
+      - name: Download Q8B owner policies for the VerifiedRoot probe
+        if: inputs.root_probe && inputs.mode == 'kernel'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out/dev/aes-full
+          gh release download q8b-owner-policies-26C5035r --repo "${{ github.repository }}" \
+            --pattern 'verified-root-os-q8b.tar' --pattern 'verified-root-systemos-q8b.tar' --dir out/dev/aes-full
+          tar xf out/dev/aes-full/verified-root-os-q8b.tar -C out/dev/aes-full
+          tar xf out/dev/aes-full/verified-root-systemos-q8b.tar -C out/dev/aes-full
+      - name: Build Q8B VerifiedRoot probe archive
+        if: inputs.root_probe && inputs.mode == 'kernel'
+        run: |
+          python3 scripts/q8b_build_verified_root_probe.py --policy-root out/dev/aes-full \
+            --output out/q8b-root/verified-root-os-xnu-bundle 2>&1 | tee out/ci/verified-root-probe.log
+      - name: Save Q8B VerifiedRoot probe archive
+        if: success() && inputs.root_probe && inputs.mode == 'kernel'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-VerifiedRootProbe
+          path: device/out/q8b-root/verified-root-os-xnu-bundle/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Save Q8B VerifiedRoot probe logs
+        if: always() && inputs.root_probe && inputs.mode == 'kernel'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Q8B-root-probe-logs
+          path: |
+            device/out/ci/verified-root-probe.log
+            device/out/q8b-root/verified-root-os-xnu-bundle/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Save native input for local prelink
         if: success() && (github.event_name == 'push' || inputs.mode == 'prelink')
         uses: actions/upload-artifact@v7
