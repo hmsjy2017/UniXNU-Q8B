@@ -83,6 +83,21 @@
 
 - 对齐上游 `build-os-root.py`：编译前创建 `build/xnu/ios-obj/EXPORT_HDRS/libsa`（kernel build 只在 `build/xnu/obj` 下生成，bsd 编译记录引用 `ios-obj` 下的路径，`-Werror` 下缺目录会失败）。
 - 目标 triple 改为从 `bsd_init.o.json` 的 `-target` 参数提取（`kernel_target.py` 在未导出 `UNIXNU_IOS_VERSION` 时默认 `arm64-apple-ios17.0`，对 Q8B 的 iOS 27.0 / arm64e 不合适），仅在提取不到时回退到 `Q8B_TARGET_TRIPLE` / `arm64e-apple-ios27.0`。
+
+## CI 构建里程碑：macOS 上产出 `libVerifiedRootProbe.a`（2026-12-30）
+
+- owner 策略打包为 prerelease `q8b-owner-policies-26C5035r`（`verified-root-os-q8b.tar` 113 MB、`verified-root-systemos-q8b.tar` 22.8 MB），仅含公钥 anchor、签名 manifest、采样块与校验报告，不含私钥。
+- `q8b.yml` 新增手动输入 `root_probe`（需配合 `mode=kernel`）：编译 `q8b_macos_defconfig` host 树 → `gh release download` 策略 tar 并解包到 `out/dev/aes-full` → 运行 `scripts/q8b_build_verified_root_probe.py` → 上传 `Q8B-VerifiedRootProbe` artifact。
+- 调试过程中在真实 macOS 26.6 / Xcode 26.6 环境发现并修复两处适配问题：
+  1. `bsd_init.o.json` 的 `-I` 含 Xcode 26.6 SDK 中不存在的 `usr/local/include/iBoot` 与 `Kernel.framework/.../AppleFeatures`，在 `-Werror` 下触发 `-Wmissing-include-dirs`；probe 编译追加 `-Wno-missing-include-dirs`（提交 `95bb328`）。
+  2. macOS 27.3 XNU 的 `osfmk/vm/vm_kern.h` 只在 `!XNU_KERNEL_PRIVATE` 时声明 3 参数 `kmem_alloc`；5 参数 `kmem_alloc(..., KMA_KOBJECT | KMA_DATA, VM_KERN_MEMORY_SECURITY)` 与 `KMA_*` 已移到 `osfmk/vm/vm_kern_xnu.h`（`#ifdef XNU_KERNEL_PRIVATE`）。`verified-root-probe.c` 编译时追加 `-include vm/vm_kern_xnu.h`（提交 `85b1268`）。
+- **run `52693451053`（head `85b1268`，`mode=kernel` + `root_probe=true`）success**：
+  - `Compile and link native XNU`、`Download Q8B owner policies for the VerifiedRoot probe`、`Build Q8B VerifiedRoot probe archive` 全部通过；
+  - 日志确认输出 `device/out/q8b-root/verified-root-os-xnu-bundle/libVerifiedRootProbe.a`；
+  - artifacts：`Q8B-VerifiedRootProbe`（id 18217695261，262,056,592 字节 zip）、`Q8B-root-probe-logs`（id 18217770126，262,057,894 字节），保留 5 天；
+  - 归档体积大是因为 `inputs.o` 通过 `.incbin` 嵌入了 113 MB OS manifest + 22.8 MB SystemOS manifest。
+- 注：本地 `gh run download` 262 MB artifact 长时间无进展已取消；artifact 在 Actions 端可复用，下一步 root 构建可直接在同一 CI job 内产生并消费该归档，无需本地下载。
+- 下一步：在 host 树上构建 `VirtioMmioBlock` verified bundle（含 original storage bindings）与 `RamBlock` archive → 用 `q8b_root_defconfig` 链接 root 内核 → QEMU ADT/命令加两块只读 VirtIO block（OS/SystemOS）与 Data seed → 启动验证 owner 校验、SystemOS union、Data 挂载与 launchd 服务。
 - 后续：Q8B 适配版 build-verified-root-probe（改 macOS 27.3 摘要/块数与 iOS 27 target；OS 末块为 4096 字节而非 iPadOS 的 1536）→ VirtioMmioBlock/RamBlock archive → Data seed → ADT 加 VirtIO MMIO → 启动验证。
 
 ## Q8B 适配版 VerifiedRoot probe 构建脚本
